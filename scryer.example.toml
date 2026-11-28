@@ -1,0 +1,43 @@
+# Scryer user config. Copy to %LOCALAPPDATA%\scryer\scryer.toml, or to the
+# folder SCRYER_DATA_ROOT names, or point SCRYER_CONFIG at it.
+# Windows paths: use single quotes, so backslashes are taken literally.
+# %VARIABLE% references are expanded. Relative paths resolve against this
+# file's folder. The Claude Desktop extension's settings (SCRYER_CLIENT,
+# SCRYER_MODULE_<NAME>) win over the values here.
+
+# Where Scryer keeps its own data: extracted builds (out\), WTL and the
+# reference clones (vendor\), ui-source, kb.sqlite, profiles, caches.
+# Default: the folder holding this file.
+# data_root = '%LOCALAPPDATA%\scryer'
+
+# The WoW Forever flavor folder. Default: auto-detected from the Battle.net
+# registry entry or the stock install location. Set it when doctor reports
+# the wrong folder.
+# client = '<World of Warcraft folder>\_forever_'
+
+wtl_url = 'http://localhost:5080'
+
+# Python for the extraction pipeline (scryer\datamine\). Default: the
+# interpreter running Scryer.
+# python = '%LOCALAPPDATA%\Programs\Python\Python312\python.exe'
+
+# Where `scryer addon new` creates addon projects (one folder per addon).
+# projects_root = '%USERPROFILE%\projects'
+
+# A findings record (markdown with a '## Findings to verify' section) that
+# check_findings.py re-checks on patch day. Default: none.
+# findings = '%USERPROFILE%\notes\state-log.md'
+
+# luacheck.exe for addon lint.
+# luacheck = '%USERPROFILE%\tools\luacheck\luacheck.exe'
+
+profile = 'default'
+
+# The ## Interface number, once verified in game with
+# /dump select(4, GetBuildInfo()). Default: derived from the client version.
+# interface = 16001
+
+[modules]
+# Turn a module off with: <name> = false
+# Folders with more modules (each a module folder or a folder of them):
+# extra_paths = []

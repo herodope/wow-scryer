@@ -1,0 +1,9 @@
+name = "sim"
+version = "0.0.1"
+status = "parked"
+description = "Gear and rotation simulation (wowsims). Planned; reviewed after the first release."
+requires = []
+tools = []
+skills = []
+binaries = []
+long_running = true

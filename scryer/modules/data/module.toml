@@ -1,0 +1,9 @@
+name = "data"
+version = "0.0.1"
+status = "active"
+description = "Extracted game data: ID resolution, read-only SQL, history across builds, schema with relations and enums"
+requires = []
+tools = ["data_resolve", "data_query", "data_history", "data_schema"]
+skills = ["data"]
+binaries = []
+long_running = false

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "wow-scryer",
+  "description": "Scryer: grounded WoW Forever API, game-data and addon tools for Claude Code.",
+  "owner": {
+    "name": "herodope"
+  },
+  "plugins": [
+    {
+      "name": "scryer",
+      "source": "./",
+      "description": "Scryer MCP server (api, data, extract, addon and kb modules) and its skills: api, data, addon, patchday.",
+      "version": "0.0.1",
+      "category": "development"
+    }
+  ]
+}

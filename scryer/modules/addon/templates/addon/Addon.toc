@@ -1,0 +1,8 @@
+## Interface: {{INTERFACE}}
+## Title: {{NAME}}
+## Notes: {{NOTES}}
+## Author: {{AUTHOR}}
+## Version: 0.1.0
+## SavedVariables: {{NAME}}DB
+
+Core.lua

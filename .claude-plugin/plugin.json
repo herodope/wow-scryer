@@ -1,0 +1,33 @@
+{
+  "name": "scryer",
+  "version": "0.0.1",
+  "description": "Grounded WoW Forever tools: exact UI API answers, game data from your own client extraction, addon projects with rules, lint and review, and patch diffs.",
+  "author": {
+    "name": "herodope"
+  },
+  "license": "MIT",
+  "keywords": ["wow", "world-of-warcraft", "addon", "lua", "datamining", "mcp"],
+  "userConfig": {
+    "python": {
+      "type": "file",
+      "title": "Python",
+      "description": "python.exe 3.12 or newer with the mcp package installed (python -m pip install mcp). The same interpreter runs the extraction pipeline.",
+      "required": true
+    },
+    "data_root": {
+      "type": "directory",
+      "title": "Scryer data folder",
+      "description": "The folder that holds scryer.toml, extracted builds, WTL and caches. Usually %LOCALAPPDATA%\\scryer.",
+      "required": true
+    }
+  },
+  "mcpServers": {
+    "scryer": {
+      "command": "${user_config.python}",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/scryer/__main__.py", "serve"],
+      "env": {
+        "SCRYER_DATA_ROOT": "${user_config.data_root}"
+      }
+    }
+  }
+}

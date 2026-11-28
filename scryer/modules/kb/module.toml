@@ -1,0 +1,9 @@
+name = "kb"
+version = "0.0.1"
+status = "active"
+description = "Knowledge base of verified facts that apply to every addon: claim, source, build, measured or source-read"
+requires = []
+tools = ["kb_search", "kb_record"]
+skills = []
+binaries = []
+long_running = false

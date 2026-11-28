@@ -1,0 +1,9 @@
+name = "addon"
+version = "0.0.1"
+status = "active"
+description = "The user's addon projects in Claude Code: scaffold, per-addon rules, agents and hooks, lint, junctions"
+requires = ["api"]
+tools = ["addon_lint", "addon_new", "addon_install"]
+skills = ["addon"]
+binaries = ["luacheck"]
+long_running = false

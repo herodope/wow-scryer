@@ -1,0 +1,32 @@
+# User data: data_root holds scryer.toml, ui-source/, kb.sqlite, profiles/
+# and logs/. It lives outside the repo; these patterns stop a copy landing here.
+/scryer-data/
+scryer.toml
+ui-source/
+logs/
+
+# Extracted client data and third-party clones.
+out/
+vendor/
+
+# Databases. api.db is the one shipped data file.
+*.db
+!api.db
+*.sqlite
+*.sqlite-journal
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Local Claude Code state: machine-specific paths, notes and permissions.
+.claude/
+
+# Python and build output.
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+*.mcpb

@@ -1,0 +1,415 @@
+import http.server
+import importlib.util
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from scryer.core import profile as profile_mod
+from scryer.modules.api import lookup, regress, rules, scan, secrets, supplemental, ui_dump
+
+HAS_LUPA = importlib.util.find_spec("lupa") is not None
+
+SPELL_DOC = """
+local Spell =
+{
+	Name = "Spell",
+	Type = "System",
+	Namespace = "C_Spell",
+	Functions =
+	{
+		{
+			Name = "GetSpellName",
+			Type = "Function",
+			MayReturnNothing = true,
+			SecretArguments = "AllowedWhenTainted",
+			Arguments =
+			{
+				{ Name = "spellID", Type = "number", Nilable = false },
+			},
+			Returns =
+			{
+				{ Name = "name", Type = "string", Nilable = false },
+			},
+		},
+	},
+	Events =
+	{
+		{
+			Name = "SpellsChanged",
+			Type = "Event",
+			LiteralName = "SPELLS_CHANGED",
+		},
+	},
+	Tables =
+	{
+		{
+			Name = "SpellDemoKind",
+			Type = "Enumeration",
+			NumValues = 2,
+			MinValue = 0,
+			MaxValue = 1,
+			Fields =
+			{
+				{ Name = "First", Type = "SpellDemoKind", EnumValue = 0 },
+				{ Name = "Second", Type = "SpellDemoKind", EnumValue = 1 },
+			},
+		},
+	},
+};
+APIDocumentation:AddDocumentationTable(Spell);
+"""
+
+UNIT_DOC = """
+local Unit =
+{
+	Name = "Unit",
+	Type = "System",
+	Functions =
+	{
+		{
+			Name = "UnitHealthMax",
+			Type = "Function",
+			SecretWhenUnitHealthMaxRestricted = true,
+			SecretArguments = "AllowedWhenUntainted",
+			Arguments = { { Name = "unit", Type = "string", Nilable = false } },
+			Returns = { { Name = "maxHealth", Type = "number", Nilable = false } },
+		},
+	},
+};
+APIDocumentation:AddDocumentationTable(Unit);
+"""
+
+PRED_DOC = """
+local SecretPredicates =
+{
+	Predicates =
+	{
+		{
+			Name = "SecretWhenUnitHealthMaxRestricted",
+			Type = "Secret",
+			Documentation = { "Guarded APIs and events produce secret values when the unit isn't player-controlled." },
+		},
+	},
+};
+APIDocumentation:AddDocumentationTable(SecretPredicates);
+"""
+
+
+def build_fixture_db(folder: Path) -> Path:
+    from scryer.modules.api import index_build
+    docs = folder / "Blizzard_APIDocumentationGenerated"
+    docs.mkdir()
+    (docs / "SpellDocumentation.lua").write_text(SPELL_DOC, encoding="utf-8")
+    (docs / "UnitDocumentation.lua").write_text(UNIT_DOC, encoding="utf-8")
+    (docs / "SecretPredicatesDocumentation.lua").write_text(PRED_DOC, encoding="utf-8")
+    db = folder / "api.db"
+    stats = index_build.build(docs, db)
+    assert stats["n_errors"] == 0, stats
+    supp = folder / "supp"
+    supp.mkdir()
+    supplemental.load(db, supp, "client 1.0.0.1 Interface/AddOns/{path}:{line}")
+    return db
+
+
+@unittest.skipUnless(HAS_LUPA, "lupa not installed")
+class IndexAndLookup(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.tmp.name)
+        cls.db = build_fixture_db(cls.root)
+        cls.known = cls.root / "known.txt"
+        cls.known.write_text("# a note\nwipe\n", encoding="ascii")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def run_(self, cmd, q="", **kw):
+        return lookup.run(cmd, q, self.db, known_path=self.known, **kw)
+
+    def test_exact_get(self):
+        r = self.run_("get", "C_Spell.GetSpellName")
+        self.assertEqual(r.rc, 0)
+        self.assertIn("signature: C_Spell.GetSpellName(spellID: number) -> name: string", r.text)
+        self.assertIn("NOTE: may return nothing", r.text)
+
+    def test_bare_name_and_event_literal(self):
+        self.assertIn("C_Spell.GetSpellName", self.run_("get", "GetSpellName").text)
+        self.assertIn("literal: SPELLS_CHANGED", self.run_("get", "SPELLS_CHANGED").text)
+
+    def test_no_match_is_rc1(self):
+        r = self.run_("get", "C_Nope.Nothing")
+        self.assertEqual(r.rc, 1)
+        self.assertIn(lookup.NO_MATCH, r.text)
+
+    def test_known_global_is_rc2(self):
+        r = self.run_("get", "wipe")
+        self.assertEqual(r.rc, 2)
+        self.assertIn("known_globals", r.text)
+        self.assertIn("note: a note", r.text)
+
+    def test_enum_values_and_json(self):
+        r = self.run_("type", "SpellDemoKind")
+        self.assertIn("Second = 1", r.text)
+        js = self.run_("get", "C_Spell.GetSpellName", as_json=True)
+        self.assertTrue(js.text.lstrip().startswith("["))
+
+    def test_hit_limit(self):
+        self.assertTrue(self.run_("get", "Spell", limit=1).hit_limit)
+
+    def test_missing_index(self):
+        r = lookup.run("get", "x", self.root / "absent.db")
+        self.assertEqual(r.rc, 1)
+        self.assertIn("index not found", r.text)
+
+    def test_secret_flags_and_rule_lines(self):
+        res = secrets.lookup(self.db, ["UnitHealthMax", "C_Spell.GetSpellName"])
+        flags = {i["flag"] for i in res["UnitHealthMax"][0]["flags"]}
+        self.assertIn("SecretWhenUnitHealthMaxRestricted", flags)
+        self.assertIn("[secret predicate]", secrets.render(res))
+        self.assertEqual(secrets.by_flag(self.db, "SecretWhenUnitHealthMaxRestricted")[0][0], "UnitHealthMax")
+        lines = secrets.rule_lines({"SecretWhenUnitHealthMaxRestricted"})
+        self.assertTrue(lines and "SecretWhenUnitHealthMaxRestricted" in lines[0][1])
+
+    def test_scan_finds_core_and_house_style(self):
+        addon = self.root / "Demo"
+        addon.mkdir(exist_ok=True)
+        (addon / "Core.lua").write_text(
+            'local f = CreateFrame("Frame")\n'
+            'f:RegisterEvent("SPELLS_CHANGED")\n'
+            'f:RegisterEvent("NOT_AN_EVENT")\n'
+            'local n = C_Spell.GetSpellName(1)\n'
+            'C_Spell.Missing()\n'
+            'goto skip\n'
+            'f:SetScript("OnUpdate", nil)\n'
+            'local h = UnitHealthMax("target")\n'
+            'local p = UnitHealthMax("player")\n', encoding="utf-8")
+        rule = profile_mod.StyleRule("OnUpdate", __import__("re").compile(r"OnUpdate"), "banned")
+        res = scan.scan(addon, self.db, house_style=[rule], known_path=self.known)
+        got = {(f[0], f[3]) for f in res.findings}
+        self.assertIn(("MISSING", "C_Spell.Missing"), got)
+        self.assertIn(("EVENT", "NOT_AN_EVENT"), got)
+        self.assertIn(("STYLE", "goto"), got)
+        self.assertIn(("STYLE", "OnUpdate"), got)
+        self.assertIn(("NIL", "C_Spell.GetSpellName"), got)
+        secret_lines = [f[2] for f in res.findings if f[0] == "SECRET" and f[3] == "UnitHealthMax"]
+        self.assertEqual(secret_lines, [8])       # "player" is exempt by the predicate wording
+        self.assertGreater(res.blocking, 0)
+        no_house = scan.scan(addon, self.db, house_style=(), known_path=self.known)
+        self.assertNotIn(("STYLE", "OnUpdate"), {(f[0], f[3]) for f in no_house.findings})
+
+    def test_regress_same_db_is_identical(self):
+        counts, shown = regress.regress(self.db, self.db, sample=5)
+        self.assertEqual(counts["changed"], 0, shown)
+
+
+class Rules(unittest.TestCase):
+    def test_topic_matches_heading(self):
+        secs = rules.match("zero cost unless enabled")
+        self.assertTrue(secs)
+        self.assertEqual(secs[0].doc, "code-style")
+        self.assertIn("Zero cost unless enabled", secs[0].heading)
+
+    def test_doc_name_returns_doc(self):
+        secs = rules.match("addon-basics")
+        self.assertTrue(secs and all(s.doc == "addon-basics" for s in secs))
+
+    def test_house_rules_from_profile(self):
+        with tempfile.TemporaryDirectory() as t:
+            rules_md = Path(t) / "rules.md"
+            rules_md.write_text("# House\n\n## Popup helper\nUse the house popup.\n", encoding="utf-8")
+            prof = profile_mod.Profile("x", Path(t), rules_md=rules_md)
+            self.assertEqual(rules.match("popup helper", prof)[0].doc, "house")
+            self.assertIn("house", rules.contents(prof))
+
+
+class Profiles(unittest.TestCase):
+    def test_loads_style_rules_and_reports_bad_ones(self):
+        class Cfg:
+            pass
+        with tempfile.TemporaryDirectory() as t:
+            cfg = Cfg()
+            cfg.data_root, cfg.profile = Path(t), "mine"
+            folder = Path(t) / "profiles" / "mine"
+            folder.mkdir(parents=True)
+            (folder / "profile.toml").write_text(
+                "[[scan.style]]\nlabel = 'A'\npattern = '''\\bfoo\\('''\nmessage = 'no foo'\n"
+                "[[scan.style]]\nlabel = 'B'\npattern = '('\nmessage = 'bad'\n", encoding="utf-8")
+            prof = profile_mod.load(cfg)
+            self.assertEqual([r.label for r in prof.style], ["A"])
+            self.assertTrue(prof.style[0].pattern.search("foo(1)"))
+            self.assertEqual(len(prof.errors), 1)
+
+    def test_example_profile_parses(self):
+        class Cfg:
+            pass
+        cfg = Cfg()
+        cfg.data_root = Path(__file__).resolve().parent.parent
+        cfg.profile = "example"
+        prof = profile_mod.load(cfg)
+        self.assertEqual(prof.errors, [])
+        self.assertTrue(prof.style and prof.rules_md)
+
+
+class RegressNormal(unittest.TestCase):
+    def test_framexml_provenance_is_normalized(self):
+        a = ("X   [function]   (supplemental)\n  url: https://github.com/Gethe/wow-ui-source/blob/abc123/"
+             "Interface/AddOns/Blizzard_X/X.lua#L10\n  file: Blizzard_X/X.lua:10\n")
+        b = ("X   [function]   (supplemental)\n  url: client 1.60.1.71139 Interface/AddOns/"
+             "Blizzard_X/X.lua:12\n  file: Blizzard_X/X.lua:12\n")
+        self.assertEqual(regress._fx_normal(a), regress._fx_normal(b))
+        self.assertNotEqual(regress._fx_normal(a), regress._fx_normal(a.replace("X.lua#", "Y.lua#")))
+
+
+class _Handler(http.server.BaseHTTPRequestHandler):
+    missing = set()
+
+    def do_GET(self):
+        from urllib.parse import parse_qs, urlparse
+        u = urlparse(self.path)
+        if u.path == "/casc/buildname":
+            body = b'"1.0.0.1"'
+        elif u.path == "/casc/fdid":
+            fdid = parse_qs(u.query)["fileDataID"][0]
+            if fdid in self.missing:
+                self.send_response(404)
+                self.end_headers()
+                return
+            body = f"-- file {fdid}\n".encode()
+        else:
+            self.send_response(404)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+class UiDump(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.csv = self.root / "files.csv"
+        self.csv.write_text(
+            "fdid,path,size,encrypted,content_type\n"
+            "1,Interface/AddOns/Blizzard_A/A.lua,,,lua\n"
+            "2,Interface/AddOns/Blizzard_A/A.toc,,,toc\n"
+            "3,Interface/AddOns/Blizzard_B/Sub/B.xml,,,xml\n"
+            "4,Interface/AddOns/SomeoneElse/C.lua,,,lua\n"
+            "5,Sound/x.ogg,,,ogg\n", encoding="utf-8")
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        _Handler.missing = set()
+        self.tmp.cleanup()
+
+    def test_paths_filter(self):
+        self.assertEqual([p for _, p in ui_dump.ui_paths(self.csv)],
+                         ["Interface/AddOns/Blizzard_A/A.lua", "Interface/AddOns/Blizzard_A/A.toc",
+                          "Interface/AddOns/Blizzard_B/Sub/B.xml"])
+
+    def test_complete_dump_lands_in_place(self):
+        self.assertEqual(ui_dump.wtl_up(self.url), "1.0.0.1")
+        out = self.root / "ui" / "1.0.0.1"
+        res = ui_dump.dump(self.csv, out, "1.0.0.1", self.url)
+        self.assertTrue(res.complete)
+        self.assertEqual(res.root, out)
+        self.assertEqual((out / "Interface/AddOns/Blizzard_B/Sub/B.xml").read_text(), "-- file 3\n")
+        self.assertEqual(ui_dump.read_manifest(out)["written"], 3)
+
+    def test_incomplete_dump_stays_partial(self):
+        _Handler.missing = {"2"}
+        out = self.root / "ui" / "1.0.0.1"
+        res = ui_dump.dump(self.csv, out, "1.0.0.1", self.url)
+        self.assertFalse(res.complete)
+        self.assertFalse(out.exists())
+        self.assertEqual(res.root.name, "1.0.0.1.partial")
+        self.assertEqual(res.failed[0][:2], (2, "Interface/AddOns/Blizzard_A/A.toc"))
+
+    def test_wtl_down(self):
+        self.assertIsNone(ui_dump.wtl_up("http://127.0.0.1:9", timeout=0.5))
+
+
+class ModuleRegisters(unittest.TestCase):
+    def test_api_tools_match_manifest(self):
+        from scryer.core import registry
+        reg = registry.discover()
+        tools = registry.collect_tools(reg, None)
+        self.assertEqual(reg.modules["api"].state, "active", reg.modules["api"].reason)
+        self.assertEqual(sorted(t.name for t in tools if t.module == "api"),
+                         ["api_lookup", "api_search", "code_rules", "scan_addon", "secret_check"])
+        self.assertTrue(next(t for t in tools if t.name == "api_lookup").always_load)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class IndexChoiceTest(unittest.TestCase):
+    """paths.index_path: a local rebuild wins only while its build stamp is newer;
+    patch day step 4 skips when the shipped index covers the build or a local
+    rebuild is not set up."""
+
+    def setUp(self):
+        import sqlite3
+        import types
+        from scryer.modules.api import paths
+        self.paths, self.sqlite3, self.types = paths, sqlite3, types
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.data = self.root / "data"
+        self.data.mkdir()
+        self.shipped = self.root / "shipped.db"
+        saved = paths.API_DB
+        self.addCleanup(setattr, paths, "API_DB", saved)
+        paths.API_DB = self.shipped
+        self.cfg = types.SimpleNamespace(data_root=self.data)
+
+    def stamp(self, db, build):
+        con = self.sqlite3.connect(db)
+        con.execute("CREATE TABLE scryer_meta(key TEXT PRIMARY KEY, value TEXT)")
+        if build:
+            con.execute("INSERT INTO scryer_meta VALUES('index_build', ?)", (build,))
+        con.commit()
+        con.close()
+
+    def test_newer_stamp_wins(self):
+        p, local = self.paths, self.data / "api.db"
+        self.assertEqual(p.index_path(self.cfg), self.shipped)          # neither: the shipped path
+        self.stamp(local, "1.60.1.71200")
+        self.assertEqual(p.index_path(self.cfg), local)                 # no shipped index
+        self.stamp(self.shipped, "1.60.1.71139")
+        self.assertEqual(p.index_path(self.cfg), local)                 # local newer
+        local.unlink()
+        self.stamp(local, "1.60.1.71139")
+        self.assertEqual(p.index_path(self.cfg), self.shipped)          # as new: shipped
+        local.unlink()
+        self.stamp(local, None)
+        self.assertEqual(p.index_path(self.cfg), self.shipped)          # unstamped local
+
+    def test_patchday_step4_skips(self):
+        import contextlib
+        import io
+        from scryer.modules.extract import patchday
+        self.stamp(self.shipped, "1.60.1.71139")
+        ctx = self.types.SimpleNamespace(
+            config=self.cfg,
+            registry=self.types.SimpleNamespace(modules={"api": self.types.SimpleNamespace(state="active")}))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            patchday.step_api(ctx, "1.60.1.71139", dry=False, ship=False)
+            patchday.step_api(ctx, "1.60.1.71300", dry=False, ship=False)
+        text = buf.getvalue()
+        self.assertIn("skipped: the shipped API index already covers 1.60.1.71139", text)
+        self.assertIn("A local rebuild needs a Ketho/vscode-wow-api clone", text)
+        self.assertFalse((self.data / "api.db").exists())

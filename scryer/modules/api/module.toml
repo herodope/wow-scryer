@@ -1,0 +1,9 @@
+name = "api"
+version = "0.0.1"
+status = "active"
+description = "WoW UI API index: lookups, secret-value checks, code rules, addon scan, index rebuild"
+requires = []
+tools = ["api_lookup", "api_search", "secret_check", "code_rules", "scan_addon"]
+skills = ["api"]
+binaries = []
+long_running = false

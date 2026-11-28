@@ -1,0 +1,9 @@
+name = "extract"
+version = "0.0.1"
+status = "active"
+description = "The extraction pipeline (patch day, extraction steps) and its build and hotfix diffs as data"
+requires = ["data"]
+tools = ["extract_status", "patch_diff", "hotfix_diff"]
+skills = ["patchday"]
+binaries = []
+long_running = false

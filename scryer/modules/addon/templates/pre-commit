@@ -1,0 +1,4 @@
+#!/bin/sh
+# Installed by Scryer (scryer addon install); rewritten on every install.
+# Runs luacheck and scan_addon on this addon and blocks the commit on problems.
+exec "{{PYTHON}}" "{{HOOKS}}/pre_commit.py"{{CONFIG_ARGS}}

@@ -1,0 +1,86 @@
+# Question set: what a grounded answer must contain.
+# Each question names the call that answers it and `facts`: substrings the
+# answer must include. Phase 8 measures token use and accuracy over the whole
+# set; tests/eval/check_api.py checks the api questions now.
+#
+# call: lookup <cmd>   (get, type, fx, search, ns, event)  |  secret
+
+[[question]]
+id = "api-spellinfo-return"
+area = "api"
+ask = "What does C_Spell.GetSpellInfo return, and can it return nothing?"
+call = "lookup get"
+query = "C_Spell.GetSpellInfo"
+facts = ["spellInfo: SpellInfo", "may return nothing"]
+
+[[question]]
+id = "api-spellinfo-fields"
+area = "api"
+ask = "Which fields does SpellInfo have?"
+call = "lookup type"
+query = "SpellInfo"
+facts = ["castTime", "spellID", "iconID"]
+
+[[question]]
+id = "api-global-moved"
+area = "api"
+ask = "Can I still call GetSpellInfo as a global?"
+call = "lookup get"
+query = "GetSpellInfo"
+facts = ["C_Spell.GetSpellInfo"]
+
+[[question]]
+id = "api-event-payload"
+area = "api"
+ask = "What is the payload of UNIT_SPELLCAST_START?"
+call = "lookup get"
+query = "UNIT_SPELLCAST_START"
+facts = ["unitTarget", "castGUID", "spellID"]
+
+[[question]]
+id = "api-auradata-undocumented"
+area = "api"
+ask = "Which AuraData fields are never secret?"
+call = "lookup type"
+query = "AuraData"
+facts = ["NOT IN BLIZZARD DOCS", "auraInstanceID", "NeverSecret"]
+
+[[question]]
+id = "api-secret-unithealth"
+area = "api"
+ask = "Can UnitHealth return a secret value?"
+call = "secret"
+query = "UnitHealth"
+facts = ["SecretReturns"]
+
+[[question]]
+id = "api-secret-event"
+area = "api"
+ask = "Is the UNIT_SPELLCAST_START payload secret for the player?"
+call = "secret"
+query = "UNIT_SPELLCAST_START"
+facts = ["SecretWhenUnitSpellCastRestricted", "castBarID"]
+
+[[question]]
+id = "api-framexml-template"
+area = "api"
+ask = "Which mixin does BackdropTemplate use?"
+call = "lookup fx"
+query = "BackdropTemplate"
+facts = ["BackdropTemplateMixin"]
+
+[[question]]
+id = "api-search-concept"
+area = "api"
+ask = "How do I get an aura by its instance ID?"
+call = "lookup search"
+query = "aura instance id"
+facts = ["GetAuraDataByAuraInstanceID"]
+
+[[question]]
+id = "api-not-in-build"
+area = "api"
+ask = "Does C_Spell.GetSpellNameFoo exist?"
+call = "lookup get"
+query = "C_Spell.GetSpellNameFoo"
+facts = ["no match"]

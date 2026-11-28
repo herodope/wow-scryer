@@ -1,0 +1,196 @@
+# extract module
+
+The extraction pipeline (`scryer/datamine/`, see
+[docs/datamine/](../datamine/repo-layout.md)) and its diffs returned as data.
+Requires the data module. Extraction and patch day are CLI commands; the MCP
+tools only read.
+
+## Tools
+
+| Tool | Does |
+|---|---|
+| `extract_status` | every retained Forever build and its parts (wow.db, db2/, db2_hotfixed/, files.csv, gametables, hotfixes.csv, manifest totals, hotfix snapshots, cached content diffs), NOT RETAINED builds, consecutive pairs, client build, WTL state |
+| `patch_diff` | two builds, shipped data (`db2/` vs `db2/`): changed tables, schema changes, spells by reachability, files and encryption, file contents, GameTables; `table=` or `kind=` for rows |
+| `hotfix_diff` | one build: live overlay vs shipped (`db2/` vs `db2_hotfixed/`), or with `since=` one hotfix wave (an earlier overlay vs the current one), with push IDs |
+
+`patch_diff` defaults to the newest Forever build with `db2/` and the retained
+build just before it; a NOT RETAINED build in between is never picked, and the
+answer names the ones the diff spans. `section=` picks `summary` (default),
+`tables`, `schema`, `spells`, `files` or `contents`. `kind=` takes the
+`data_history` kinds (spell, item, npc, quest, map, area, faction) and
+returns the rows of that kind's tables. `hotfix_diff since=` takes a snapshot
+name, its date suffix (`20261021`), or a retained build's version (that
+build's live overlay as the baseline). Caps: 60 tables in a summary, 25 rows
+per table (`kind=`: 10), 100 list entries, 80 lines per text diff; `full=true`
+lifts them. In row output, `fields` omits empty and `0` values.
+
+## Where each answer comes from
+
+Every comparison is a pipeline function, loaded in-process (source-read,
+`scryer/datamine/`):
+
+| Answer | Function |
+|---|---|
+| tables, rows, schema changes | `diff_builds.diff_table`, `load_layouthashes` (layout hash from `manifest.json`, CSV header, key on `ID`, content hash first) |
+| spells by reachability | `spell_reach.classify_changes` (reads `spell_reach` and `sod_tags` from both builds' `wow.db`) |
+| files, encryption | `diff_builds.diff_files` (`files.csv`) |
+| GameTables | `diff_builds.diff_gametables` |
+| overlay vs shipped | `diff_hotfixes.diff_table`, tables from the manifest's `hotfix_delta` flags |
+| hotfix wave | `extract/diff.py`: `snapshot_dir`, `scan_wave_tables` (every CSV of both overlays), `wave_attribution`, `client_tables_moved` |
+| push IDs | `diff_hotfixes.split_pushes`, `summarize_pushes`, `attribution_for` |
+
+Read by Scryer itself:
+
+- **File contents**: `out/<to>/content_diff_<from>.json`, the content-key diff
+  measured through WTL's `/casc/diff`. A pair without that file is NOT
+  MEASURED. `diff_builds.diff_contents` is not called by the tools: on a
+  missing or unreadable cache it queries WTL and writes the file into `out/`.
+  Measure a pair with `scryer extract run content-diff --from A --to B`.
+- **Push-ID attribution**: `out/<build>/hotfixes.csv`, WTL's
+  `/dbc/hotfixes/list` as `extract_db2.py` saved it at extraction (the same
+  rows `diff_hotfixes.fetch_hotfixes` reads live). WTL's live list is used
+  only when the file is missing, and then only records first seen up to the
+  overlay's extraction (the `db2_hotfixed/` folder time): the live list is
+  cumulative.
+- **firstDetected time zone**: WTL writes `firstDetected` in local time
+  (`DateTime.Now`, source-read in `HotfixManager.cs`). Scryer converts each
+  value to UTC (this machine's time zone rules for that date) when it reads
+  the list; `detected` values in the output are UTC.
+- **Wave window**: `wave_attribution` counts records first seen after the
+  baseline folder's time and no later than the overlay's extraction
+  (`db2_hotfixed/` folder time), both UTC; the answer gives both as `cutoff`
+  and `until`.
+
+The pipeline scripts are loaded with `scryer/datamine/` first on `sys.path`
+and stay loaded under their bare names (`config`, `diff_builds`, ...); their
+`config` is pointed at the server's scryer.toml. A different module already
+holding one of those names is an error. They reload when a script file
+changes. Nothing is written into `out/`.
+
+## Cache
+
+A pair summary reads every CSV of both builds and both `files.csv` (measured
+70959 -> 71139: 15 s, with the files already in the OS cache); a wave scan
+reads every CSV of both overlays. Both are cached as JSON in
+`data_root/cache/extract/`, keyed on the size and modification time of the
+inputs (each build's `manifest.json`, `files.csv`, `wow.db`, `gametables/`,
+the content-diff file, `hotfixes.csv`, the snapshot folder), of the pipeline
+scripts and of `extract/diff.py`. Row-level output (`table=`, `kind=`) is
+computed per call. Patch day warms the cache for the new build.
+
+## CLI
+
+```
+scryer extract status
+scryer extract run <step> [--build B] [--dry-run] [-- script args]
+scryer extract run content-diff --from A --to B [--refresh]
+scryer extract patch-diff [--from A] [--to B] [--table T | --kind K] [--section S] [--full] [--refresh]
+scryer extract hotfix-diff [--build B] [--since S] [--table T] [--full] [--refresh]
+scryer patchday --dry-run | [--hotfix-only] [--build B] [--ship-api]
+```
+
+`extract run` steps: `fetch_builds`, `sync_refs`, `extract_db2`, `inventory`,
+`extract_gametables`, `build_db`, `check_findings`, `add_build`,
+`content-diff`. Each runs the pipeline script with `scryer.toml`'s `python`,
+the repository root as working directory, `SCRYER_CONFIG` set to the same
+scryer.toml, and the output streamed. `extract_db2`, `inventory` and
+`extract_gametables` first check that WTL is reachable and serving the build
+(default: the build WTL serves); `add_build` and `content-diff` check that
+WTL is reachable. A failed check stops with what to do. Scryer never starts
+WTL: it needs WoW closed and Battle.net idle, and is started with
+`scryer/datamine/run-wtl.ps1`.
+
+## Patch day
+
+`scryer patchday` runs from an interactive PowerShell window after Battle.net
+has finished patching, the client has been launched once and closed, and
+Battle.net is idle. `--dry-run` runs only `fetch_builds.py --dry-run` (reads
+the version service, writes nothing) and prints every other step.
+
+New build:
+
+1. `fetch_builds.py`: buildConfig/cdnConfig into the data folder's
+   `builds.json` first (read together with the shipped one). The
+   new build is the live-product Forever version that appeared; with none, a
+   client build that is not extracted yet; otherwise patch day stops.
+2. `sync_refs.py`; wait for WTL to serve the build (stops if it serves
+   another); `/dbc/updateDefs`; the manual Extract DBCs step in WTL's builds
+   page, verified with `/dbc/info`.
+3. `extract_db2`, `inventory`, `extract_gametables`, `build_db`, and the
+   content-key diff against the newest retained build before it.
+4. `ui_dump` and the API index rebuild (index and FrameXML supplemental
+   together, `data_root/api.db`; `--ship-api` writes the repo's shipped index),
+   then the lookup regression against the previous index. Without
+   `--ship-api` the step is skipped when the shipped index already covers the
+   build, or when a local rebuild is not set up (Ketho clone, `lupa`); see
+   docs/modules/api.md.
+5. Managed addons, through the addon module's patch-day step when that module
+   is active.
+6. `check_findings.py --build <version>` (scryer.toml `findings`).
+7. The patch_diff and hotfix_diff caches for the new build.
+8. Where the new hashes are (the data folder's `builds.json`: back it up, it
+   is the way back to a build once Blizzard rotates it off the version list),
+   and for the maintainer the commands that copy them into the shipped
+   `builds.json` (`fetch_builds -- --ship`) and commit it, plus the shipped
+   index for `--ship-api`. Scryer commits nothing.
+
+Hotfix-only day (`--hotfix-only`, the newest extracted build or `--build`):
+`db2_hotfixed/` is copied to `db2_hotfixed.snapshot-<YYYYMMDD>` before
+anything is re-extracted (file and folder times kept: the folder time is the
+wave's cutoff), then `extract_db2 --restart` and `build_db`, then
+`check_findings.py`; ask for `hotfix_diff since=<date>`. An existing snapshot
+of the same day stops patch day; `--build` resumes with it.
+
+`--build B` resumes a run for B and skips detection. No reports are written
+(D7): the diff tools answer instead.
+
+## Checks
+
+```
+python -m tests.eval.check_extract --reference <wow-datamine checkout> [--pairs A:B,...] [--builds B,...]
+python -m tests.eval.check_isolation --forbid <folder>
+python -m tests.eval.check_pipeline
+```
+
+`check_extract` runs a reference wow-datamine checkout's own
+`diff_builds.py --no-contamination`, `diff_hotfixes.py --no-attribution
+--no-contamination` and `render_patchnotes.py --since --no-icons` in a child
+process over that checkout's `out/`, with their output in a temporary folder,
+parses what they write and compares it with `patch_diff` and `hotfix_diff`
+over `data_root/out/`: changed tables and each table's added / removed /
+changed / row counts, the totals, schema-changed tables and their reasons,
+spells by reachability (skipped for a pair whose build has no `wow.db` in
+`data_root`, Q9), files, encryption, file contents and GameTables. With WTL
+running, a wave's push IDs are compared with a window computed from WTL's
+live list (local time converted to UTC, after the snapshot folder's time, up
+to the overlay's extraction). The reference `render_patchnotes.py`'s own push
+count is printed, not compared: it reads the times as UTC and counts every
+record WTL saw after the snapshot, including later hotfixes. The check fails
+if any file under either `out/` or the reference's `reports/` changed.
+
+`check_isolation` runs every tool, doctor and `scryer patchday --dry-run`
+under an audit hook that records any file open, directory listing, SQLite
+connection or subprocess touching a forbidden folder. `check_pipeline` runs
+the pipeline's sod_tags and spell_reach checks against the newest extracted
+`wow.db`.
+
+Measured 2026-11-27, WTL up, wave 1.60.1.70532 since 20261021: 33 real push
+IDs (544 records) from `hotfixes.csv`, the same 33 from the live list;
+`render_patchnotes.py --since` run the same day attributes 1,283.
+
+## Known limits
+
+- Push IDs in a wave can be checked only with WTL running.
+- The local-to-UTC conversion uses this machine's time zone; a WTL run on a
+  machine in another time zone is not covered.
+- `hotfixes.csv` is WTL's list as of the extraction; records WTL saw later are
+  not in it.
+- A content-key diff exists only for pairs measured with WTL running (patch
+  day measures the new build against the retained build before it).
+- Spells by reachability need both builds' `wow.db`: for a pair with an older
+  build that keeps only CSVs (Q9) the spell partition is NOT MEASURED, or
+  covers only the added and changed spells (`removed_spells_unmeasured`).
+- Row keys follow `diff_hotfixes.key_index`: the `ID` column, else the
+  column the `.dbd` marks `$id$`, else column 0; the `.dbd` is read from
+  `vendor/WoWDBDefs`, so a missing clone changes the key of tables whose ID
+  column is not named `ID`.

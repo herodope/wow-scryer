@@ -1,0 +1,198 @@
+# Installing Scryer
+
+Windows only. Commands are for PowerShell. Every user installs from a git
+clone: the clone is where the `scryer` command, the extraction pipeline and
+the hooks of your addon projects run from, and Claude Code runs the MCP server
+from the same folder.
+
+## 1. Requirements
+
+| Need | For | Get it |
+|---|---|---|
+| Windows 10 or 11 | everything | |
+| Python 3.12 or newer | everything | python.org installer; tick "Add python.exe to PATH" |
+| git, with `user.name` and `user.email` set | everything; addon projects commit on creation | git-scm.com, then `git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"` |
+| Claude Code, or Claude Desktop | everything | claude.com/download |
+| The WoW Forever client | game data, patch day, addons | Battle.net |
+| .NET 10 SDK | game data, patch day (it builds WTL) | dotnet.microsoft.com |
+| luacheck | addon lint (optional) | github.com/lunarmodules/luacheck releases, `luacheck.exe` |
+
+API answers work right after step 4. Game data and patch diffs work after
+step 6, once you have extracted a build.
+
+## 2. Get Scryer
+
+```powershell
+git clone https://github.com/<owner>/wow-scryer $env:USERPROFILE\wow-scryer
+cd $env:USERPROFILE\wow-scryer
+python -m pip install -e .
+scryer version
+```
+
+`pip install -e .` installs the `mcp` package and the `scryer` command,
+running from this clone. To update later: `git pull` in the clone.
+
+Note the full path of the Python you used; the next steps ask for it:
+
+```powershell
+python -c "import sys; print(sys.executable)"
+```
+
+## 3. Data folder and scryer.toml
+
+Scryer keeps its data (extracted builds, WTL, caches, kb) outside the clone,
+by default in `%LOCALAPPDATA%\scryer`:
+
+```powershell
+New-Item -ItemType Directory -Force $env:LOCALAPPDATA\scryer
+Copy-Item scryer.example.toml $env:LOCALAPPDATA\scryer\scryer.toml
+notepad $env:LOCALAPPDATA\scryer\scryer.toml
+```
+
+The client folder is auto-detected; set `client` only if `scryer doctor`
+reports the wrong folder. Set `luacheck` if you have it. Every key is
+explained in the file. To keep the
+data elsewhere, put `scryer.toml` in that folder and set the user environment
+variable `SCRYER_DATA_ROOT` to it.
+
+```powershell
+scryer doctor
+```
+
+`client`, `config` and `api index` should be `ok`. `WTL` and the game-data
+checks warn until step 6.
+
+## 4. Claude Code
+
+```powershell
+claude plugin marketplace add $env:USERPROFILE\wow-scryer
+claude plugin install scryer@wow-scryer --config python=<python.exe path> --config data_root=$env:LOCALAPPDATA\scryer
+```
+
+Or, inside a Claude Code session: `/plugin marketplace add <clone path>`, then
+`/plugin install scryer@wow-scryer`, which asks for the two values.
+
+Restart Claude Code. `/mcp` lists `plugin:scryer:scryer` as connected, and
+the skills show as `scryer:api`, `scryer:data`, `scryer:addon` and
+`scryer:patchday`. The plugin is read in place from the clone, so `git pull`
+updates it at the next session start.
+
+- Add the marketplace from your clone, not from GitHub. A GitHub marketplace
+  runs a cached copy that moves on every update, which breaks the hooks your
+  addon projects point at; `scryer doctor` warns about it.
+- Do not also register the server with `claude mcp add`: you would get every
+  tool twice.
+
+## 5. Claude Desktop (Chat tab)
+
+1. Get `scryer-<version>.mcpb` from the release page, or build it from the
+   clone: `python packaging\build.py` (writes `dist\`).
+2. Open the `.mcpb` with Claude Desktop (double-click it, or Settings >
+   Extensions > install from file).
+3. Fill in the settings: **Python** (the path from step 2) is required. Leave
+   the data folder empty for `%LOCALAPPDATA%\scryer`. The client folder is
+   optional (scryer.toml or auto-detect). The module switches turn tool groups
+   on or off; addon project tools are off, because addon projects are set up
+   from Claude Code.
+4. Skills: upload each `dist\skills\scryer-*.zip` under Settings >
+   Capabilities > Skills.
+
+The Chat tab gets the tools and skills only: no hooks, subagents or project
+rules. Develop addons in Claude Code; use Chat for questions.
+
+## 6. Extract your build (game data)
+
+Scryer ships no game data. You extract it from your own client with
+wow.tools.local (WTL) and Scryer's pipeline. Close WoW and leave Battle.net
+idle while WTL runs.
+
+1. Clone WTL into the data folder (`--recursive`: it has submodules):
+
+   ```powershell
+   git clone --recursive https://github.com/Marlamin/wow.tools.local $env:LOCALAPPDATA\scryer\vendor\wow.tools.local
+   ```
+
+2. Fetch the reference files (WoWDBDefs, TACTKeys, listfile) into
+   `vendor\`:
+
+   ```powershell
+   scryer extract run sync_refs
+   ```
+
+3. Write `vendor\wow.tools.local\config.json` with this content. Replace the
+   two `<...>` paths, writing each backslash twice (JSON), and set `region`:
+   `definitionDir` is `<data folder>\vendor\WoWDBDefs\definitions`;
+   `wowFolder` is your World of Warcraft folder, the one holding
+   `.build.info`, not `_forever_`.
+
+   ```json
+   {
+     "config": {
+       "definitionDir": "<data folder>\\vendor\\WoWDBDefs\\definitions",
+       "wowFolder": "<World of Warcraft folder>",
+       "wowProduct": "wowf",
+       "region": "us",
+       "locale": "enUS",
+       "listfileURL": "https://github.com/wowdev/wow-listfile/releases/latest/download/community-listfile-withcapitals.csv",
+       "tactKeyURL": "https://github.com/wowdev/TACTKeys/raw/master/WoW.txt",
+       "dbcFolder": "dbcs",
+       "manifestFolder": "manifests",
+       "extractionDir": "extract",
+       "cdnFolder": "",
+       "showAllFiles": "false",
+       "additionalCDNs": "casc.wago.tools,cdn.arctium.tools,archive.wow.tools",
+       "defaultFilesSearch": "",
+       "tagRepo": "",
+       "readOnly": "false",
+       "bnetClientID": "",
+       "bnetClientSecret": "",
+       "useWago": "true",
+       "useTACTChannels": "false"
+     }
+   }
+   ```
+
+   `scryer doctor` warns when `definitionDir` points anywhere else.
+
+4. Start WTL in its own PowerShell window and leave it running. The first
+   start builds WTL, downloads definitions and indexes the build: several
+   minutes and 3-5 GB of RAM.
+
+   ```powershell
+   & $env:USERPROFILE\wow-scryer\scryer\datamine\run-wtl.ps1
+   ```
+
+   It is up when http://localhost:5080 opens.
+
+5. Run patch day in a second window: a dry run first, then the real one. It
+   prompts for the one manual step (Extract DBCs on WTL's builds page) and
+   checks it.
+
+   ```powershell
+   scryer patchday --dry-run
+   scryer patchday
+   ```
+
+6. Stop WTL with Ctrl+C when patch day is done, so you can play.
+
+Run `scryer patchday` again on every new client build, and `scryer patchday
+--hotfix-only` after a hotfix downtime. More detail:
+[docs/datamine/patch-day.md](docs/datamine/patch-day.md) and
+[docs/datamine/wtl-setup.md](docs/datamine/wtl-setup.md).
+
+## 7. Check the install
+
+```powershell
+scryer doctor
+```
+
+In Claude Code, ask for a spell ID (`data_resolve`) or an API signature
+(`api_lookup`) and check that the answer names a build.
+
+## Known limits
+
+- Steps 2-5 and `scryer extract run sync_refs` are tested from a fresh clone,
+  virtual environment and data folder. The WTL setup in step 6 (clone, build,
+  `config.json`, first start), a first real `scryer patchday`, and the skill
+  upload in Claude Desktop are not yet tested on a machine that never had
+  them. Report what breaks.

@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "scryer"
+dynamic = ["version"]
+description = "Grounded WoW Forever API, game-data and addon tools for Claude"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp",
+]
+
+[project.optional-dependencies]
+# Rebuilding the API index only; the MCP server does not need it.
+index = ["lupa"]
+
+[project.scripts]
+scryer = "scryer.core.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "scryer.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["scryer*"]
+
+[tool.setuptools.package-data]
+"*" = ["module.toml", "README.md"]
+"scryer.modules.api" = ["data/api.db", "data/known_globals.txt", "references/*.md"]
+"scryer.modules.addon" = ["hooks/*.py", "templates/*", "templates/agents/*.md", "templates/addon/*"]
+"scryer.modules.data" = ["references/*.md"]
+"scryer.datamine" = ["*.ps1"]
+
+# Tests use the standard library: python -m unittest discover -s tests -t .

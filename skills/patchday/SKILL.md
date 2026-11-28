@@ -1,0 +1,34 @@
+---
+name: patchday
+description: WoW Forever patch day and patch notes from the user's own extraction with Scryer. Use for "what changed in this patch / build / hotfix / downtime", comparing two client builds, hotfix waves and push IDs, whether a build is extracted, and running patch day (scryer patchday). Never describe a patch from memory or from websites.
+---
+
+# Patch day and diffs (Scryer)
+
+| You want | Call |
+|---|---|
+| Which builds are extracted, snapshots, WTL state | `extract_status` |
+| What changed in the client between two builds | `patch_diff` (default: newest vs the retained build before it) |
+| Rows of one table, or one kind (spell, item, npc, ...) | `patch_diff table=` / `kind=` |
+| Schema changes, spells by reachability, files, file contents | `patch_diff section=schema|spells|files|contents` |
+| What Blizzard changed live in a build (hotfixes) | `hotfix_diff build=` |
+| One hotfix wave (a downtime with no new build) | `hotfix_diff since=<snapshot date or build>` |
+| One record across every build | `data_history` |
+
+Reading results:
+
+- `patch_diff` is shipped data only; hotfixes are `hotfix_diff`. Say which.
+- `NOT RETAINED` builds between the two sides: the diff spans them and cannot
+  say which build a change shipped in.
+- Schema-changed tables have no field deltas: the columns may have moved.
+- Spells `unreachable` means no player path was found (creature, server-side),
+  not "cut"; `sod` means a cut Season of Discovery tier.
+- `NOT MEASURED` (contents, files, push IDs) means not checked, never zero.
+- A synthetic push ID (`*bulk*`, 2^24 + record ID) is a bulk load, not a push.
+- Then `data_resolve` the IDs you quote.
+
+Patch day is the user's to run, in an interactive PowerShell window, with WoW
+closed and Battle.net idle: `scryer patchday --dry-run`, then
+`scryer patchday` (new build) or `scryer patchday --hotfix-only`. It needs WTL
+running (`scryer/datamine/run-wtl.ps1`) and one manual step in WTL (Extract
+DBCs). Never run extraction steps yourself unless the user asks.

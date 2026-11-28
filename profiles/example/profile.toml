@@ -1,0 +1,14 @@
+# House scan rules for this profile's own addons. scan_addon adds each
+# [[scan.style]] as a STYLE check unless house_rules is off (third-party addons).
+# pattern is a Python regular expression; use ''' quotes so backslashes and
+# quotes stay literal.
+
+[[scan.style]]
+label = "OnUpdate"
+pattern = '''(?:SetScript|HookScript)\s*\(\s*["']OnUpdate["']'''
+message = "OnUpdate polling is a house-rule violation; use events"
+
+[[scan.style]]
+label = "StaticPopup"
+pattern = '''\bStaticPopup_Show\b|\bStaticPopupDialogs\b'''
+message = "use the house confirmation helper"

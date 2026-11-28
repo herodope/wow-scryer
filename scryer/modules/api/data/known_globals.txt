@@ -1,0 +1,48 @@
+# Globals that exist in the retail client but are NOT in Blizzard's generated API docs.
+# scan_addon leaves these out of VERIFY; api_lookup answers from them. One name per line; add your own as you confirm them.
+# Only add a name after confirming it in-game (/dump type(NAME)) on the target build.
+
+# frame / security core
+CreateFrame
+hooksecurefunc
+securecall
+securecallfunction
+issecurevariable
+InCombatLockdown
+SecureCmdOptionParse
+RegisterStateDriver
+UnregisterStateDriver
+RegisterAttributeDriver
+
+# group
+IsInGroup
+IsInRaid
+GetNumGroupMembers
+
+# misc
+PlaySound
+PlaySoundFile
+StopSound
+
+# Blizzard Lua string/table extensions
+strtrim
+strsplit
+strjoin
+strconcat
+strlenutf8
+wipe
+tinsert
+tremove
+tContains
+tIndexOf
+CopyTable
+format
+date
+time
+debugprofilestop
+
+# runtime globals missing from the generated docs, confirmed present in the
+# Forever FrameXML source (wow-ui-source forever branch); names taken from the
+# wowlua-ls RuntimeMissingGlobals list, see NOTICES.md
+ENABLE_COLORBLIND_MODE
+SystemFont_NamePlate_Outlined
