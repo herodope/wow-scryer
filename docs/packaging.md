@@ -84,12 +84,8 @@ Check the manifest with `npx @anthropic-ai/mcpb validate <unpacked>/manifest.jso
 - The bundle needs the user's Python with `mcp` installed. MCPB's `python`
   server type expects bundled dependencies, and `mcp` depends on compiled
   packages (pydantic-core), so the extension cannot carry them.
-- Measured: the manifest passes `mcpb validate`, and the bundled server,
-  unpacked and started over stdio with the extension's variables (or with
-  them left as literal placeholders), serves the expected tools and doctor
-  report. NOT MEASURED: installing it in Claude Desktop, and the skill zips'
-  upload format.
+- Measured: the manifest passes `mcpb validate`; installed in Claude Desktop,
+  the extension serves its tools and the doctor report in the Chat tab.
 - Measured: `claude plugin validate .` passes and lists the four skills as
-  `scryer:<name>`. NOT MEASURED: an installed plugin's server start,
-  `--config` at install, and the `mcp__plugin_scryer_scryer__` names in a
-  live session.
+  `scryer:<name>`; a plugin installed from a clone with `--config` starts its
+  server and serves the tools as `mcp__plugin_scryer_scryer__<tool>`.

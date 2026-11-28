@@ -188,11 +188,3 @@ scryer doctor
 
 In Claude Code, ask for a spell ID (`data_resolve`) or an API signature
 (`api_lookup`) and check that the answer names a build.
-
-## Known limits
-
-- Steps 2-5 and `scryer extract run sync_refs` are tested from a fresh clone,
-  virtual environment and data folder. The WTL setup in step 6 (clone, build,
-  `config.json`, first start), a first real `scryer patchday`, and the skill
-  upload in Claude Desktop are not yet tested on a machine that never had
-  them. Report what breaks.
