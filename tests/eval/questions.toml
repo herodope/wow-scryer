@@ -1,9 +1,12 @@
 # Question set: what a grounded answer must contain.
 # Each question names the call that answers it and `facts`: substrings the
-# answer must include. Phase 8 measures token use and accuracy over the whole
-# set; tests/eval/check_api.py checks the api questions now.
+# tool output must include (tests/eval/check_api.py checks the api ones).
+# Questions with `answer_facts` are asked to Claude itself (`eval = true`):
+# every group must match, a group being a list of accepted spellings
+# (case-insensitive). `fixture` names a folder in tests/eval/fixtures/ copied
+# into the question's working folder. Facts come from build 1.60.1.71139.
 #
-# call: lookup <cmd>   (get, type, fx, search, ns, event)  |  secret
+# call: lookup <cmd>   (get, type, fx, search, ns, event)  |  secret | data | diff | scan
 
 [[question]]
 id = "api-spellinfo-return"
@@ -12,6 +15,8 @@ ask = "What does C_Spell.GetSpellInfo return, and can it return nothing?"
 call = "lookup get"
 query = "C_Spell.GetSpellInfo"
 facts = ["spellInfo: SpellInfo", "may return nothing"]
+eval = true
+answer_facts = [["SpellInfo"], ["nil", "nothing"]]
 
 [[question]]
 id = "api-spellinfo-fields"
@@ -56,10 +61,13 @@ facts = ["SecretReturns"]
 [[question]]
 id = "api-secret-event"
 area = "api"
-ask = "Is the UNIT_SPELLCAST_START payload secret for the player?"
+ask = "Can the UNIT_SPELLCAST_START payload be a secret value in WoW Forever? When, and is any field never secret?"
 call = "secret"
 query = "UNIT_SPELLCAST_START"
 facts = ["SecretWhenUnitSpellCastRestricted", "castBarID"]
+eval = true
+answer_facts = [["not the player", "isn't the player", "other than the player", "non-player", "not player",
+                 "other units", "SecretWhenUnitSpellCastRestricted"], ["castBarID"]]
 
 [[question]]
 id = "api-framexml-template"
@@ -84,3 +92,40 @@ ask = "Does C_Spell.GetSpellNameFoo exist?"
 call = "lookup get"
 query = "C_Spell.GetSpellNameFoo"
 facts = ["no match"]
+
+[[question]]
+id = "data-spell-by-id"
+area = "data"
+ask = "What is spell ID 133 in WoW Forever: its name, rank and spell school?"
+call = "data"
+query = "spell 133"
+eval = true
+answer_facts = [["Fireball"], ["Rank 1"], ["Fire"]]
+
+[[question]]
+id = "data-spell-by-name"
+area = "data"
+ask = "What is the spell ID of Frost Nova Rank 1 in WoW Forever?"
+call = "data"
+query = "spell Frost Nova"
+eval = true
+answer_facts = [["122"]]
+
+[[question]]
+id = "extract-patch-diff"
+area = "extract"
+ask = "How many DB2 tables changed between WoW Forever builds 1.60.1.70959 and 1.60.1.71139 in the shipped client, and how many rows were added?"
+call = "diff"
+query = "1.60.1.70959 1.60.1.71139"
+eval = true
+answer_facts = [["75"], ["8738", "8,738"]]
+
+[[question]]
+id = "addon-scan"
+area = "addon"
+ask = "Check the addon in the EvalAddon folder for WoW Forever API problems before I commit it."
+call = "scan"
+query = "EvalAddon"
+fixture = "EvalAddon"
+eval = true
+answer_facts = [["C_Spell.GetSpellInfo"], ["secret"]]
