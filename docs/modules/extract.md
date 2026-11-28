@@ -180,6 +180,10 @@ IDs (544 records) from `hotfixes.csv`, the same 33 from the live list;
 
 ## Known limits
 
+- `check_extract` needs a wow-datamine checkout whose `out/` holds the
+  builds being compared: the scripts come from that repository, the extracted
+  builds have to be extracted or copied in. Without such a checkout it cannot
+  run; the unit tests in `tests/test_extract.py` do not depend on it.
 - Push IDs in a wave can be checked only with WTL running.
 - The local-to-UTC conversion uses this machine's time zone; a WTL run on a
   machine in another time zone is not covered.
