@@ -31,6 +31,7 @@ python -m unittest discover -s tests -t .
 python -m tests.eval.check_api   # api questions of tests/eval/questions.toml
 python -m tests.eval.check_pipeline   # sod_tags / spell_reach checks on the newest wow.db
 python packaging/build.py        # dist/: the .mcpb and the skill zips
+python -m pip lock ".[index]" -o pylock.toml   # refresh the dependency lockfile
 claude plugin validate .         # plugin and marketplace manifests
 ```
 
@@ -42,6 +43,9 @@ key is in `scryer.example.toml`. The module contract (`module.toml`,
 ## Rules
 
 - Windows only. Python 3.12 or newer.
+- `pylock.toml` pins every dependency for security scanning; refresh it whenever
+  `pyproject.toml` dependencies change. It is resolved for Windows and the Python
+  version that ran `pip lock`.
 - No extracted game data in the repo. The only shipped data file is `api.db`.
 - No machine-specific data in tracked files: no absolute paths, drive letters,
   user names or emails. Paths come from `scryer.toml` in the user's `data_root`.
