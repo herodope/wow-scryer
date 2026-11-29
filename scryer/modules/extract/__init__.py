@@ -78,6 +78,19 @@ def _flags(t: dict) -> str:
     return "; ".join(f)
 
 
+TABLE_COLUMNS = ("table", "key", "added", "removed", "changed", "rows_old", "rows_new", "flags", "schema")
+
+
+def _table_row(t: dict) -> list:
+    """One section=tables row in TABLE_COLUMNS order; schema details only when the schema changed."""
+    schema = ""
+    if t["schema_changed"]:
+        schema = {k: t[src] for k, src in (("reasons", "schema_reasons"), ("columns_added", "columns_added"),
+                                           ("columns_removed", "columns_removed")) if t[src]}
+    return [t["table"], t["key_column"], t["added"], t["removed"], t["changed"], t["rows_old"], t["rows_new"],
+            _flags(t), schema]
+
+
 def _schema_rows(tables):
     out = []
     for t in tables:
@@ -196,9 +209,11 @@ def patch_diff_tool(cfg, from_build: str = "", to_build: str = "", table: str = 
         nxt = ("Row-level changes: table=<name> or kind=spell|item|npc|quest|map|area|faction. "
                "Lists: section=schema|spells|files|contents.")
     elif section == "tables":
-        rows, cut = cap_rows([dict(t, flags=_flags(t)) for t in tables], limit=LIST_ROWS, full=full)
-        data = {**head, "changed_tables": rows}
-        nxt = None
+        rows, cut = cap_rows([_table_row(t) for t in tables], limit=LIST_ROWS, full=full)
+        data = {**head, "changed_tables_columns": list(TABLE_COLUMNS), "changed_tables": rows}
+        notes.append("'schema' is \"\" for a table whose schema did not change; otherwise it holds the "
+                     "reasons and the added or removed columns that are not empty.")
+        nxt = "Counts for the whole pair are in section=summary (totals)."
     elif section == "schema":
         data = {**head, "schema_changes": _schema_rows(tables)}
         notes.append("Field-level comparison is suppressed for schema-changed tables (layout hash or "
@@ -356,10 +371,12 @@ def register(host):
     @host.tool("patch_diff", title="Build-to-build diff", description=(
         "What changed in the client between two extracted Forever builds (shipped data, hotfixes "
         "excluded). Default: the newest build vs the retained build before it. section=summary (default): "
-        "changed tables with row counts, schema changes, spells by reachability (player / SoD / "
-        "unreachable), files and encryption, file contents, GameTables. table= or kind= (spell, item, npc, "
-        "quest, map, area, faction): added, removed and changed rows with old -> new fields. section= "
-        "tables|schema|spells|files|contents: the full lists. The first call for a pair reads both "
+        "totals (tables changed, rows added/removed/changed, schema changes), the most-changed tables with "
+        "row counts, spells by reachability (player / SoD / unreachable), files and encryption, file "
+        "contents, GameTables; start here, and for counts or totals it is the whole answer. table= or "
+        "kind= (spell, item, npc, quest, map, area, faction): added, removed and changed rows with old -> "
+        "new fields. section=tables|schema|spells|files|contents: the full per-item lists, only when the "
+        "question needs every entry. The first call for a pair reads both "
         "builds in full and takes tens of seconds; later calls are cached."))
     def patch_diff(from_build: str = "", to_build: str = "", table: str = "", kind: str = "",
                    section: str = "summary", full: bool = False) -> dict:

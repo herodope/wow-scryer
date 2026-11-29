@@ -8,9 +8,9 @@ description: WoW Forever patch day and patch notes from the user's own extractio
 | You want | Call |
 |---|---|
 | Which builds are extracted, snapshots, WTL state | `extract_status` |
-| What changed in the client between two builds | `patch_diff` (default: newest vs the retained build before it) |
+| What changed in the client between two builds, how many tables or rows | `patch_diff` (default: newest vs the retained build before it; section=summary, whose `totals` answer every count) |
 | Rows of one table, or one kind (spell, item, npc, ...) | `patch_diff table=` / `kind=` |
-| Schema changes, spells by reachability, files, file contents | `patch_diff section=schema|spells|files|contents` |
+| Every changed table, schema changes, spells by reachability, files, file contents | `patch_diff section=tables|schema|spells|files|contents` (only when the summary is not enough) |
 | What Blizzard changed live in a build (hotfixes) | `hotfix_diff build=` |
 | One hotfix wave (a downtime with no new build) | `hotfix_diff since=<snapshot date or build>` |
 | One record across every build | `data_history` |

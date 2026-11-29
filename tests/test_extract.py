@@ -148,6 +148,11 @@ class PairTest(Fixture):
         self.assertEqual(d["totals"]["tables_changed"], 1)
         self.assertEqual(d["totals"]["tables_unchanged"], 1)
         self.assertEqual(d["changed_tables"][0][:4], ["Spell", 1, 1, 1])
+        t = ex.patch_diff_tool(self.cfg, section="tables")["data"]
+        self.assertEqual(t["changed_tables_columns"], list(ex.TABLE_COLUMNS))
+        row = dict(zip(t["changed_tables_columns"], t["changed_tables"][0]))
+        self.assertEqual([row[c] for c in ("table", "added", "removed", "changed", "schema")],
+                         ["Spell", 1, 1, 1, ""])
         self.assertEqual(d["not_retained_between"], ["1.60.1.70600"])
         self.assertEqual(d["contents"]["status"], "NOT MEASURED")
         self.assertEqual(d["spells"]["status"], "NOT MEASURED")
@@ -165,6 +170,15 @@ class PairTest(Fixture):
         k = ex.patch_diff_tool(self.cfg, kind="item")["data"]["tables"]
         self.assertEqual({t["status"] for t in k.values()}, {"unchanged"})
         self.assertIn("error", ex.patch_diff_tool(self.cfg, section="bogus")["data"])
+
+    def test_table_row_schema_details_only_when_present(self):
+        t = {"table": "X", "only_in": None, "key_column": "ID", "rows_old": 2, "rows_new": 3, "added": 1,
+             "removed": 0, "changed": 0, "schema_changed": True, "schema_reasons": ["layout hash"],
+             "data_identical": False, "fields_comparable": False, "rows_comparable": True,
+             "columns_added": ["Foo"], "columns_removed": []}
+        row = dict(zip(ex.TABLE_COLUMNS, ex._table_row(t)))
+        self.assertEqual(row["schema"], {"reasons": ["layout hash"], "columns_added": ["Foo"]})
+        self.assertEqual(row["flags"], "schema: field diffs suppressed")
 
     def test_contents_read_only(self):
         ns = dm_mod.load(self.cfg)

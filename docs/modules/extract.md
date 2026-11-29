@@ -16,7 +16,11 @@ tools only read.
 `patch_diff` defaults to the newest Forever build with `db2/` and the retained
 build just before it; a NOT RETAINED build in between is never picked, and the
 answer names the ones the diff spans. `section=` picks `summary` (default),
-`tables`, `schema`, `spells`, `files` or `contents`. `kind=` takes the
+`tables`, `schema`, `spells`, `files` or `contents`. The summary's `totals`
+answer counts for the whole pair; `tables` lists every changed table as rows
+under `changed_tables_columns` (table, key, added, removed, changed, rows_old,
+rows_new, flags, schema), where `schema` is `""` unless the table's schema
+changed. `kind=` takes the
 `data_history` kinds (spell, item, npc, quest, map, area, faction) and
 returns the rows of that kind's tables. `hotfix_diff since=` takes a snapshot
 name, its date suffix (`20261021`), or a retained build's version (that

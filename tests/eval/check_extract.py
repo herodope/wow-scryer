@@ -197,7 +197,8 @@ def check_pair(res: Result, cfg, ref_run: Reference, a: str, b: str, tmp: Path) 
     ref = parse_build_report(md)
     full = ex.patch_diff_tool(cfg, a, b, section="tables", full=True, refresh=True)["data"]
     summ = ex.patch_diff_tool(cfg, a, b, full=True)["data"]
-    ours = {t["table"]: (t["added"], t["removed"], t["changed"], t["rows_old"], t["rows_new"])
+    col = {c: i for i, c in enumerate(full["changed_tables_columns"])}
+    ours = {t[col["table"]]: tuple(t[col[c]] for c in ("added", "removed", "changed", "rows_old", "rows_new"))
             for t in full["changed_tables"]}
     res.check(f"diff_builds exit code {rc}", rc, 0)
     res.check(f"changed tables ({len(ours)})", sorted(ours), sorted(ref["tables"]))
