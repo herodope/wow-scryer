@@ -11,6 +11,8 @@ A module is a folder with a `module.toml`:
     skills = ["api"]
     binaries = ["luacheck"]    # executables it uses; reported by doctor
     long_running = false       # true: work that runs for minutes (sim)
+    instructions = "..."       # optional: a line added to the MCP server
+                               # instructions while the module is active
 
 Built-in modules live in scryer/modules/<name>/. `[modules] extra_paths` in
 scryer.toml adds more: each entry is a module folder or a folder of them.
@@ -45,7 +47,8 @@ STATUSES = ("active", "parked")
 STATES = ("active", "parked", "disabled", "blocked", "invalid")
 
 _LIST_KEYS = ("requires", "tools", "skills", "binaries")
-_KNOWN = frozenset(("name", "version", "status", "description", "long_running") + _LIST_KEYS)
+_KNOWN = frozenset(("name", "version", "status", "description", "long_running", "instructions")
+                   + _LIST_KEYS)
 
 
 class ManifestError(Exception):
@@ -65,6 +68,7 @@ class ModuleSpec:
     long_running: bool
     path: Path
     builtin: bool
+    instructions: str = ""
 
 
 @dataclass
@@ -121,11 +125,14 @@ def parse_manifest(path: Path, builtin: bool = False) -> ModuleSpec:
     desc = raw.get("description", "")
     if not isinstance(desc, str):
         raise ManifestError(f"{path}: 'description' must be a string")
+    instr = raw.get("instructions", "")
+    if not isinstance(instr, str):
+        raise ManifestError(f"{path}: 'instructions' must be a string")
     if raw["status"] == "parked" and lists["tools"]:
         raise ManifestError(f"{path}: a parked module declares no tools")
     return ModuleSpec(name=raw["name"], version=raw["version"], status=raw["status"],
                       description=desc, long_running=lr, path=path.parent,
-                      builtin=builtin, **lists)
+                      builtin=builtin, instructions=instr.strip(), **lists)
 
 
 def _manifests(folder: Path) -> list[Path]:

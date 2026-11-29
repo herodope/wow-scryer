@@ -109,6 +109,15 @@ class Discover(unittest.TestCase):
         self.assertEqual(len(reg.invalid), 3)
         self.assertEqual(reg.modules, {})
 
+    def test_instructions(self):
+        module(self.root / "ext", "told", extra='instructions = "  Call told_tool first.  "\n')
+        module(self.root / "ext", "silent")
+        module(self.root / "ext", "badtext", extra="instructions = 3\n")
+        reg = self.discover()
+        self.assertEqual(reg.modules["told"].spec.instructions, "Call told_tool first.")
+        self.assertEqual(reg.modules["silent"].spec.instructions, "")
+        self.assertIn("'instructions' must be a string", reg.invalid[0].reason)
+
     def test_utf8_bom_manifest(self):
         d = self.root / "ext" / "bom"
         d.mkdir(parents=True)

@@ -97,7 +97,9 @@ class TestDesktopExtension(unittest.TestCase):
             self.assertFalse([n for n in names if n.startswith((".claude", "tests/", ".git"))])
             self.assertEqual(m["server"]["entry_point"], "scryer/__main__.py")
             from scryer.core import server
-            srv, _ = server.build(None)
+            cfg = out / "scryer.toml"        # built-in modules only, whatever this machine loads
+            cfg.write_text("", encoding="utf-8")
+            srv, _ = server.build(cfg)
             tools = {t["name"] for t in m["tools"]}
             import anyio
             registered = {t.name for t in anyio.run(srv.list_tools)}

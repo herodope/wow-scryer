@@ -53,8 +53,10 @@ MODULE_INSTRUCTIONS = {
 
 
 def instructions(ctx: context_mod.Context) -> str:
-    active = {s.name for s in ctx.registry.active()}
-    extra = [line for name, line in MODULE_INSTRUCTIONS.items() if name in active]
+    active = ctx.registry.active()
+    names = {s.name for s in active}
+    extra = [line for name, line in MODULE_INSTRUCTIONS.items() if name in names]
+    extra += [s.instructions for s in active if s.instructions]
     return "\n".join([INSTRUCTIONS] + extra)
 
 
