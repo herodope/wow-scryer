@@ -258,9 +258,14 @@ def widget_findings(wsec, src, lines):
 
 
 def lua_files(path: Path) -> list[str]:
+    """The .lua files below path, outside embedded library folders. Folder
+    names are matched below path only, so a folder above the addon with a
+    library folder's name never hides the addon's own files."""
     files = []
-    for root, _, names in os.walk(path):
-        if any(p in root.replace("\\", "/").split("/") for p in ("Libs", "libs", "Lib", ".git")):
+    for root, dirs, names in os.walk(path):
+        dirs[:] = [d for d in dirs if d != ".git"]
+        rel = os.path.relpath(root, path).split(os.sep)
+        if any(p in ("Libs", "libs", "Lib") for p in rel):
             continue  # embedded third-party libraries
         files += [os.path.join(root, n) for n in names if n.endswith(".lua")]
     return sorted(files)

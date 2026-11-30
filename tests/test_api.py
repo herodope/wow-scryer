@@ -244,6 +244,14 @@ class IndexAndLookup(unittest.TestCase):
         no_house = scan.scan(addon, self.db, house_style=(), known_path=self.known)
         self.assertNotIn(("STYLE", "OnUpdate"), {(f[0], f[3]) for f in no_house.findings})
 
+    def test_scan_ignores_library_names_above_the_addon(self):
+        addon = self.root / "Lib" / "Demo2"
+        addon.mkdir(parents=True)
+        (addon / "Core.lua").write_text("C_Spell.Missing()\n", encoding="utf-8")
+        res = scan.scan(addon, self.db, known_path=self.known)
+        self.assertEqual(res.files, 1)
+        self.assertIn(("MISSING", "C_Spell.Missing"), {(f[0], f[3]) for f in res.findings})
+
     def test_regress_same_db_is_identical(self):
         counts, shown = regress.regress(self.db, self.db, sample=5)
         self.assertEqual(counts["changed"], 0, shown)

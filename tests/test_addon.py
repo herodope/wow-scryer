@@ -496,6 +496,19 @@ class TestTools(AddonTestCase):
         self.assertIn("before committing", env["next_step"])
         self.assertTrue(any("NOT MEASURED" in n for n in env["notes"]))   # data module off
 
+    def test_lint_with_no_own_lua_is_not_run(self):
+        from scryer.core import registry as registry_mod
+        d = self.make_plain()
+        (d / "Core.lua").unlink()
+        (d / "Libs").mkdir()
+        (d / "Libs" / "L.lua").write_text("local x = 1\n", encoding="utf-8")
+        ctx = type("Ctx", (), {"config": self.env.cfg, "config_error": None,
+                               "registry": registry_mod.discover({"data": False, "extract": False})})()
+        env = addon_mod.lint_envelope(ctx, str(d))
+        self.assertEqual(env["data"]["scan"]["status"], "not run")
+        self.assertIn("scan_addon", env["next_step"])
+        self.assertIn("incomplete", env["next_step"])
+
 
 class TestTemplates(unittest.TestCase):
     def test_templates_call_tools_not_reference_files(self):

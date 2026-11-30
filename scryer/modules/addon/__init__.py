@@ -56,8 +56,11 @@ def lint_envelope(ctx, path: str, house_rules: bool = True, full: bool = False) 
     if res.blocking:
         nxt = ("Fix every luacheck warning and every MISSING/MOVED/EVENT/STYLE finding before "
                "committing (api_lookup each MOVED name); then review SECRET and ID findings.")
-    elif res.luacheck.status == "not run":
-        nxt = "luacheck did not run: say so; the lint is incomplete."
+    else:
+        skipped = [n for n, part in (("luacheck", res.luacheck), ("scan_addon", res.scan))
+                   if part.status == "not run"]
+        if skipped:
+            nxt = f"{' and '.join(skipped)} did not run: say so; the lint is incomplete."
     return envelope({"path": res.path, "luacheck": {"status": res.luacheck.status, "detail": res.luacheck.detail,
                                                      "lines": lc_lines},
                      "scan": {"status": res.scan.status, "detail": res.scan.detail,

@@ -99,7 +99,7 @@ def run_scan(cfg, addon_dir: Path, house_rules: bool = True, no_nil: bool = True
         return Part("timeout", f"scan_addon timed out after {timeout}s and was NOT checked"), None
     if "err" in box:
         if isinstance(box["err"], FileNotFoundError):
-            return Part("ok", str(box["err"])), None
+            return Part("not run", f"scan_addon checked nothing: {box['err']}"), None
         return Part("failed", f"scan_addon failed: {box['err']}"), None
     res = box["res"]
     hard = [f"{f[1]}:{f[2]}: [{f[0]}] {f[3]} - {f[4]}" for f in res.findings if f[0] in scan.BLOCKING]

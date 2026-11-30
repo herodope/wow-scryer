@@ -118,7 +118,8 @@ the folder denies every Scryer tool call, the agents' included (measured).
 | `hooks/guard_spec_only.py` (wow-test-writer PreToolUse) | writes only under `spec/`; Bash/PowerShell only `lua <spec file>`, `busted` with an option allowlist and spec paths, which/where, read-only git, one command per call | anything else, including `lua -e` and busted options that load code (`--helper`, `--lpath`, `-e`, `--lua`): exit 2 |
 
 Each check times out after 20 s and is then reported as NOT checked, never
-passed. An internal error in a hook prints one line and lets the edit or
+passed. A scan that finds no `.lua` file outside library folders reports
+`not run`, never passed. An internal error in a hook prints one line and lets the edit or
 commit through. The pre-commit hook lints the working tree, not the staged
 snapshot. scan_addon in the hooks applies the profile's house rules.
 
