@@ -15,8 +15,11 @@ For the feature you are given:
 2. Look each one up with `api_lookup` (`kind=type` for structs and enums from
    signatures, `kind=fx` for mixins, templates and named frames);
    `api_search` (`mode=text`, `ns`, `event`, `systems`) when you only have a
-   concept. Status `none` = does not exist in this build; say so and offer
-   the documented alternative, if any.
+   concept. Status `none` = not a client API in this build. If the name
+   belongs to a library embedded in the addon (a `Libs/`, `libs/` or `Lib/`
+   folder), Grep that library for its definition and list it with source
+   "library source, file:line". Otherwise it does not exist: say so and
+   offer the documented alternative, if any.
 3. For every FrameXML function, mixin or template, Grep the UI source for its
    definition and at least one real call site. Record file:line.
 4. Run `secret_check` on every API, event and widget method on the sheet (one

@@ -59,6 +59,8 @@ Steps:
       then `issecretvalue` and skip. `api_lookup` every API you propose.
 5. `api_lookup` every WoW API, event and FrameXML name in the diff (and Grep
    the UI source for FrameXML): argument order, return shape, nil handling.
+   A call into a library the addon embeds (`Libs/`, `libs/`, `Lib/`) is
+   checked against that library's source (Grep its folder) instead.
    `secret_check` every API, event and widget method in the diff in one call,
    and `api_lookup kind=type` every struct whose fields the diff reads; use
    the per-field flags in step 4. `kb_search` the main APIs for quirks
@@ -68,7 +70,10 @@ Steps:
    every NIL hit whose result the changed code does not nil-check, plus every
    luacheck warning on changed lines. SECRET and ID hits are leads: confirm
    each against steps 4-5 and report only real problems, but say which you
-   dismissed and why, one line each, at the end.
+   dismissed and why, one line each, at the end. Report LIB hits (embedded
+   libraries) once per library and API, by impact: a MISSING or MOVED call
+   on a path the addon uses is High. The fix is a newer release of the
+   library, or a change to the library that the user decides on.
 7. New globals are listed under "## Intentional globals" in
    .claude/CLAUDE.md, and new settings default OFF.
 

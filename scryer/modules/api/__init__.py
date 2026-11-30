@@ -80,7 +80,9 @@ def _lookup_env(cfg, cmd, query, as_json=False, official_only=False, full=False,
         notes.append("answer is from supplemental (unofficial) data: say so and name the source; "
                      "verify in game before relying on it")
     if r.rc == 1:
-        nxt = "Not in this build under that name. Do not substitute a similar name; say it does not exist."
+        nxt = ("Not in this build under that name. Do not substitute a similar name; say it does not exist. "
+               "A library an addon embeds (LibStub, Ace3; in Libs/) is never in this index: verify its "
+               "functions in that library's source in the addon.")
     return envelope({"status": STATUS.get(r.rc, str(r.rc)), "text": text},
                     source=_source(db), verified="unverified" if r.rc == 2 else "source-read",
                     build=stamps.get("index_build"), truncated=cut or (r.hit_limit and not full),
@@ -97,7 +99,8 @@ def register(host):
         "structure/enum definition, with an unofficial fallback for undocumented types such as "
         "AuraData. kind='fx': FrameXML mixin, template (child keys, inherited), named frame, font, "
         "helper function. Look up every API before writing it; never from memory. "
-        "status 'none' means the name does not exist in this build."))
+        "status 'none' means the name does not exist in this build (libraries an addon embeds, "
+        "such as LibStub or Ace3, are not indexed)."))
     def api_lookup(name: str, kind: str = "get", as_json: bool = False,
                    official_only: bool = False, full: bool = False) -> dict:
         if kind not in ("get", "type", "fx"):

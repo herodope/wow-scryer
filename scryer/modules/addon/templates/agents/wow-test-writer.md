@@ -46,7 +46,9 @@ Layout:
   Lua 5.1 syntax, ASCII only.
 
 Rules:
-- `api_lookup` every API before mocking it. If it does not exist, do not mock
+- `api_lookup` every API before mocking it. A function of a library the
+  addon embeds (`Libs/`, `libs/`, `Lib/`) is not in the index: mock it from
+  the library's source and note file:line. If it is in neither, do not mock
   it; report it as missing.
 - For FrameXML behaviour, Grep the UI source and mock what the source does.
 - Cover: nothing created or registered before enable, defaults OFF, events

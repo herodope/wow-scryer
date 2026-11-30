@@ -39,6 +39,15 @@ concept). Status `none`: it does not exist in this build; say so, never
 substitute. Name the source of supplemental (unofficial) hits. Never write
 `LEGACY` records.
 
+Libraries the addon embeds (in `Libs/`, `libs/` or `Lib/`: LibStub, Ace3
+and the like) are not in the index, so `none` for one of their names means
+only that it is not a client API. Verify a library call against that
+library's source in the addon: Grep its folder for the definition and cite
+it as library source, file:line. A name in neither the index nor an
+embedded library does not exist for this addon. A library global the addon
+reads (`LibStub`) goes under `## Intentional globals` with the reason
+`library`.
+
 ## 2. FrameXML
 
 Grep the UI source for the definition and a real call site of every FrameXML
@@ -64,6 +73,10 @@ edit; the git pre-commit hook runs both before each commit (`addon_lint` on
 demand). Fix what they report first. Never silence a warning with a global:
 list intentional ones under `## Intentional globals` in `.claude/CLAUDE.md`,
 with a reason.
+
+luacheck skips library folders; scan_addon reports their problems as LIB,
+which never blocks. Tell the user which library and API (a newer release of
+the library may fix it); edit a library's files only when the user asks.
 
 ## 6. Record what you learn
 

@@ -86,7 +86,10 @@ template's `.gitignore`:
   (client AddOns, the Scryer checkout, `data_root`).
   The user's own keys stay; the previous install's entries are replaced.
 - `.claude/rules/wow-rules.md`: `templates/wow-rules.md` (rules and the
-  feature workflow), rewritten each install. Rules files load every session,
+  feature workflow), rewritten each install. The rules and agents verify a
+  call into an embedded library (`Libs/`, `libs/`, `Lib/`) against that
+  library's source, since libraries are not in the API index, and leave a
+  library's files alone unless the user asks. Rules files load every session,
   headless included, without the approval an `@`-import from outside the
   project needs.
 - `.claude/agents/`: `wow-api-researcher` (sonnet), `wow-reviewer`,

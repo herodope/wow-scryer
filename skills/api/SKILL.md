@@ -24,7 +24,9 @@ of older clients is wrong here.
 Reading results:
 
 - `status none`: the name does not exist in this build. Say so; do not
-  substitute a similar name.
+  substitute a similar name. Libraries an addon embeds (LibStub, Ace3, in
+  `Libs/`) are not indexed: verify their functions in the library's source
+  in the addon.
 - `status supplemental_only` (`verified: unverified`): found only in FrameXML,
   Ketho or wiki data. Say it is unofficial, name the source, and verify in
   game before relying on it. `LEGACY` records are replaced APIs: never write
