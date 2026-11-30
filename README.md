@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/banner.png" alt="Scryer" width="640">
+</p>
+
 # Scryer
 
 A locally installed toolkit that makes Claude a grounded assistant for
