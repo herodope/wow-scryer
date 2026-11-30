@@ -201,7 +201,7 @@ def toc_text(text, limit: int = 200) -> str:
     s = str(text or "").splitlines()[0] if str(text or "").strip() else ""
     s = "".join(" " if unicodedata.category(c)[0] in "CZ" and c != " " else c for c in s)
     s = " ".join(s.replace("`", "'").replace("<", "(").replace(">", ")").split())
-    return s if len(s) <= limit else s[:limit - 1] + "…"
+    return s if len(s) <= limit else s[:limit - 3] + "..."
 
 
 def set_toc_interface(addon_dir, number: int, dry: bool = False) -> str | None:

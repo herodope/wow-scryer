@@ -129,8 +129,11 @@ def managed_block(name: str, toc: Path, meta: dict, files: list[str], p: Paths, 
     sv = ", ".join(f"`{x}`" for x in common.saved_variables(meta)) or "(none)"
     notes = common.toc_text(meta.get("Notes"))
     purpose = f"`{notes}` (the .toc's ## Notes)" if notes else "(add ## Notes to the .toc)"
-    toc_iface = meta.get("Interface", "?")
-    toc_iface = toc_iface if re.fullmatch(r"[\d, ]{1,40}", toc_iface) else "(not a number)"
+    toc_iface = meta.get("Interface")
+    if toc_iface is None:
+        toc_iface = "?"
+    elif not re.fullmatch(r"[\d, ]{1,40}", toc_iface):
+        toc_iface = "(not a number)"
     link = f" (junctioned as `{p.addons}/{name}`)" if p.addons else ""
     ui = f"`{p.ui_source}`" if p.ui_source else "(none: run `scryer api dump`)"
     lint = f'"{p.python}" "{p.main}"' + "".join(f' "{a}"' for a in p.config_args)

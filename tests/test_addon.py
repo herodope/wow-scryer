@@ -219,6 +219,8 @@ class TestInstall(AddonTestCase):
         self.assertNotIn("‮", purpose)
         self.assertNotIn("\u0007", purpose)
         self.assertLess(len(purpose), 260)
+        self.assertTrue(purpose.isascii(), purpose)
+        self.assertIn("...` (the .toc's ## Notes)", purpose)        # capped, ASCII marker
         self.assertIn("- Interface: (not a number)", block)
         self.assertIn("`Evil'.lua`", block)
         self.assertNotIn("os.exit", text)
@@ -226,6 +228,14 @@ class TestInstall(AddonTestCase):
         snap = text
         install.install(self.env.cfg, d)
         self.assertEqual(common.claude_md(d).read_text(encoding="utf-8"), snap)
+
+    def test_missing_interface_shows_question_mark(self):
+        d = self.env.projects / "NoIface"
+        d.mkdir()
+        (d / "NoIface.toc").write_text("## Title: NoIface\n\nCore.lua\n", encoding="utf-8")
+        (d / "Core.lua").write_text("local x = 1\nprint(x)\n", encoding="utf-8")
+        install.install(self.env.cfg, d)
+        self.assertIn("- Interface: ? (Scryer:", common.claude_md(d).read_text(encoding="utf-8"))
 
     def test_luacheckrc_holds_only_identifiers(self):
         d = self.make_plain("Inject")

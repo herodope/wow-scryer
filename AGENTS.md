@@ -30,6 +30,7 @@ python -m scryer api -h          # module commands (lookups, scan, index rebuild
 python -m unittest discover -s tests -t .
 python -m tests.eval.check_api   # api questions of tests/eval/questions.toml
 python -m tests.eval.check_pipeline   # sod_tags / spell_reach checks on the newest wow.db
+python -m tests.eval.check_index      # sandboxed index rebuild vs the shipped api.db (needs lupa, the UI dump)
 python packaging/build.py        # dist/: the .mcpb and the skill zips
 python -m pip lock ".[index]" -o pylock.toml   # refresh the dependency lockfile
 claude plugin validate .         # plugin and marketplace manifests

@@ -488,8 +488,8 @@ def client_tables_moved(baseline: Path, b: dm_mod.BuildDir) -> int:
 
 
 def _baseline(src, b: dm_mod.BuildDir, since: str) -> Path:
-    """A snapshot name, its date suffix, a path, or a retained build's version
-    (that build's live overlay)."""
+    """A snapshot name, its date suffix, or a retained build's version (that
+    build's live overlay). Never a path: snapshot_dir looks only in out/<build>/."""
     for x in dm_mod.build_dirs(src.dm):
         if x.version == since and x.version != b.version:
             if x.kind != "forever" or not x.csv:
