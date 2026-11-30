@@ -1,7 +1,8 @@
 # Working on Scryer
 
-Guidance for coding agents working in this repo. The design decisions are in
-[docs/decisions.md](docs/decisions.md); read it before changing behaviour.
+Guidance for coding agents working in this repo. Each module's behaviour and
+its constraints are in [docs/modules/](docs/modules/); read the module's page
+before changing its behaviour.
 
 ## Layout
 
@@ -16,7 +17,7 @@ Guidance for coding agents working in this repo. The design decisions are in
 | `.claude-plugin/` | the Claude Code marketplace and plugin manifests (the repo root is the plugin) |
 | `packaging/` | the Claude Desktop `.mcpb` manifest and `build.py` (extension and skill zips into `dist/`) |
 | `tests/` | unit tests, question-set eval, regression checks |
-| `docs/` | decisions, per-module docs, `docs/datamine/` (the pipeline and WTL) |
+| `docs/` | per-module docs, `docs/datamine/` (the pipeline and WTL), packaging |
 
 ## Running
 

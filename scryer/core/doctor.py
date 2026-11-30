@@ -72,7 +72,7 @@ def check_python(r: Report, ctx: Context) -> None:
     if cfg and cfg.path and Path(cfg.python).resolve() != Path(sys.executable).resolve():
         r.add("python (pipeline)", "warn",
               f"Scryer runs on {sys.executable}; scryer.toml names {cfg.python} for the "
-              "pipeline scripts. Q8 expects the same interpreter.")
+              "pipeline scripts. Both should be the same interpreter.")
     try:
         r.add("mcp package", "ok", importlib.metadata.version("mcp"))
     except importlib.metadata.PackageNotFoundError:
@@ -136,7 +136,7 @@ def check_install(r: Report, ctx: Context) -> None:
     elif kind == "bundle":
         r.add("scryer install", "ok",
               f"Claude Desktop extension {scryer.__version__} at {repo}. Set up addon projects "
-              "and run patch day from a clone (INSTALL.md).", kind=kind)
+              "and run scryer sync from a clone (INSTALL.md).", kind=kind)
     elif (commit := versions.git_commit(repo)) is not None:
         r.add("scryer install", "ok", f"clone {repo} at {commit['commit']}"
               + (" with uncommitted changes" if commit["dirty"] else ""), kind=kind, **commit)
@@ -194,7 +194,7 @@ def check_pipeline(r: Report, ctx: Context, client: winpaths.ClientBuild | None)
         status = "warn"
         msg = f"client {client.version} is newer than the newest extraction {newest}"
         r.mismatches.append(msg)
-        detail += f". {msg}: run patch day"
+        detail += f". {msg}: run scryer sync"
     r.add("extracted builds", status, detail, newest=newest, **b)
     return newest
 

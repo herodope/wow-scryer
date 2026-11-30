@@ -2,7 +2,7 @@
 
 Scryer reaches Claude Code as a plugin and Claude Desktop as an extension
 (`.mcpb`). Both launch the same server, `scryer/__main__.py serve`, on the
-user's own Python (Q8).
+user's own Python, the same one the extraction pipeline runs on.
 
 ## Claude Code plugin
 
@@ -63,7 +63,7 @@ data folder, the client folder and the shipped `api.db`, write only
 inside the data folder (`kb.sqlite`, the diff cache in `cache\extract\`),
 plus addon projects and the client AddOns folder when the addon module is on,, and reach the network only at the configured WTL address
 (`wtl_url`, default localhost). Doctor reports a bundle as `scryer
-install: Claude Desktop extension`; addon projects and patch day need a clone.
+install: Claude Desktop extension`; addon projects and `scryer sync` need a clone.
 
 Check the manifest with `npx @anthropic-ai/mcpb validate <unpacked>/manifest.json`.
 

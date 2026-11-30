@@ -6,7 +6,7 @@ World of Warcraft: Forever addon development and game data:
 - exact API answers from Blizzard's docs, FrameXML and the secret-value rules
 - game data from your **own** local extraction of your client
 - addon development with enforced rules, lint and review
-- patch day as one command
+- one command (`scryer sync`) to update your extraction after a patch
 - tools return the relevant slice, not whole reference documents
 
 Windows only. One MCP server (`scryer`) with 19 tools in five modules (api,
@@ -19,7 +19,7 @@ data, extract, addon, kb), four skills, and the `scryer` command line.
   clone installs it)
 - git
 - Claude Code, or Claude Desktop
-- for game data and patch day: the WoW Forever client and the .NET 10 SDK,
+- for game data and `scryer sync`: the WoW Forever client and the .NET 10 SDK,
   which builds wow.tools.local (WTL)
 - optional: luacheck, for addon lint
 
@@ -40,11 +40,11 @@ from your own client:
    write its `config.json`.
 2. `scryer extract run sync_refs` fetches WoWDBDefs, TACTKeys and the listfile.
 3. Start WTL with `scryer\datamine\run-wtl.ps1` (WoW closed, Battle.net idle).
-4. `scryer patchday --dry-run`, then `scryer patchday`: captures the build's
+4. `scryer sync --dry-run`, then `scryer sync`: captures the build's
    hashes, extracts the tables, files and game tables, builds `wow.db` and
    checks the result.
 
-Repeat step 4 on each new build (`--hotfix-only` after a hotfix downtime).
+Repeat step 4 on each new build (`--hotfixes` after a hotfix downtime).
 Until then the data and diff tools say no build is extracted; the API tools
 work without it. Details in [INSTALL.md](INSTALL.md#6-extract-your-build-game-data).
 
@@ -54,9 +54,9 @@ work without it. Details in [INSTALL.md](INSTALL.md#6-extract-your-build-game-da
 |---|---|---|
 | Install | plugin `scryer@wow-scryer`, from the clone | extension `scryer-<version>.mcpb` |
 | MCP tools | all 19 | all 19; addon project tools off by default |
-| Skills | `scryer:api`, `scryer:data`, `scryer:addon`, `scryer:patchday` | uploaded `scryer-*.zip` |
+| Skills | `scryer:api`, `scryer:data`, `scryer:addon`, `scryer:patches` | uploaded `scryer-*.zip` |
 | Per-addon rules, agents, hooks | yes | no |
-| `scryer` command, patch day | yes, from the clone | no; use a clone |
+| `scryer` command, `scryer sync` | yes, from the clone | no; use a clone |
 
 Develop addons in Claude Code; use Chat for questions.
 
@@ -75,7 +75,6 @@ pre-commit hook (luacheck and scan before each commit).
 
 ## Documentation
 
-- [docs/decisions.md](docs/decisions.md): design decisions
 - [docs/modules/](docs/modules/): one page per module
 - [docs/datamine/](docs/datamine/): the extraction pipeline and WTL
 - [docs/packaging.md](docs/packaging.md): the plugin, the extension and releases

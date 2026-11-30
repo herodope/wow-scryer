@@ -350,7 +350,7 @@ def write_manifest(path, build, records, started, wtl_build):
     }
 
     # Other scripts merge their own sections into this file -- inventory.py
-    # writes "inventory". A re-extract (the hotfix-only-day procedure
+    # writes "inventory". A re-extract (the hotfixes-only sync procedure
     # prescribes one) must keep them: without the inventory section the next
     # build's encrypted-count comparison has no baseline. Carry forward any
     # key this script does not own.

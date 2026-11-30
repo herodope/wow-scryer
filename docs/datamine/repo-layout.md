@@ -30,8 +30,8 @@ tests/eval/pipeline_sod_tags.py, pipeline_spell_reach.py   # measured IDs, run b
 
 Run a step with `scryer extract run <step>` (it runs the script with
 scryer.toml's `python` and the same config), or directly with
-`python scryer/datamine/<script>.py` from the repository root. Patch day runs
-them in order: `scryer patchday`.
+`python scryer/datamine/<script>.py` from the repository root. `scryer sync`
+runs them in order.
 
 ## Data (in data_root, outside the repository)
 
@@ -42,7 +42,7 @@ them in order: `scryer patchday`.
 │   └── <version>.<build>/
 │       ├── db2/*.csv           # plain DB2s, as shipped in the build
 │       ├── db2_hotfixed/*.csv  # same tables with the hotfix overlay applied
-│       ├── db2_hotfixed.snapshot-<YYYYMMDD>/  # an earlier overlay, hotfix-only days
+│       ├── db2_hotfixed.snapshot-<YYYYMMDD>/  # an earlier overlay, hotfixes-only syncs
 │       ├── hotfixes.csv        # push IDs + changed rows from Cache/ADB/enUS
 │       ├── files.csv           # fdid, path, size, encrypted, content_type
 │       ├── gametables/*.txt    # tab-separated, NOT DB2s, see key-facts.md
@@ -58,7 +58,7 @@ them in order: `scryer patchday`.
 └── cache/extract/           # patch_diff / hotfix_diff result cache
 ```
 
-Builds kept follow the retention rule (decision Q9): the 3 newest Forever
+Builds kept follow the retention rule: the 3 newest Forever
 builds in full, older Forever builds without `wow.db`, the newest SoD
 reference build (`1.15.*`) in full, no beta builds. `scryer data prune`
 prints the plan and removes nothing.

@@ -1,4 +1,4 @@
-"""Build retention (Q9) as a plan: what `scryer prune` would keep and remove.
+"""Build retention as a plan: what `scryer prune` would keep and remove.
 
 - the `keep` newest Forever builds (default 3) keep their full out/<build>/
 - older Forever builds keep their CSVs, manifest.json and hotfix snapshots,
@@ -7,7 +7,7 @@
 - the newest SoD reference build (SOD_REFERENCE_VERSION_PATTERN, ^1\\.15\\.)
   is always kept: sod_tags reads it
 - anything else in out/ (older SoD reference builds, other folders, loose
-  files) is outside Q9 and is kept
+  files) is outside the plan and is kept
 
 This module only plans. It removes nothing; prune prints the plan.
 """
@@ -39,7 +39,7 @@ def size_of(path: Path) -> int:
 class Item:
     build: str
     kind: str
-    action: str              # keep | drop wow.db | drop folder | keep (outside Q9)
+    action: str              # keep | drop wow.db | drop folder | keep (outside plan)
     remove: list[str] = field(default_factory=list)
     bytes: int = 0
     reason: str = ""
@@ -66,11 +66,11 @@ def plan(dm, keep: int = DEFAULT_KEEP, measure: bool = True) -> list[Item]:
                 items.append(Item(b.version, b.kind, "keep", reason="older Forever build, already CSVs only"))
         elif b.kind == "beta":
             items.append(Item(b.version, b.kind, "drop folder", [str(b.path)],
-                              size_of(b.path) if measure else 0, "beta build (Q9)"))
+                              size_of(b.path) if measure else 0, "beta build (not retained)"))
         elif b.kind == "sod_reference" and b.version == newest_sod:
             items.append(Item(b.version, b.kind, "keep", reason="newest SoD reference build: sod_tags reads it"))
         else:
-            items.append(Item(b.version, b.kind, "keep (outside Q9)",
+            items.append(Item(b.version, b.kind, "keep (outside plan)",
                               reason="not a Forever, beta or newest SoD reference build"))
     return items
 
@@ -78,7 +78,7 @@ def plan(dm, keep: int = DEFAULT_KEEP, measure: bool = True) -> list[Item]:
 def render(items: list[Item], keep: int) -> str:
     def gb(n):
         return f"{n / 2**30:.2f} GB" if n >= 2**30 else f"{n / 2**20:.0f} MB"
-    lines = [f"Retention plan (Q9, keep {keep} newest Forever builds in full). DRY RUN: nothing is removed.", ""]
+    lines = [f"Retention plan (keep {keep} newest Forever builds in full). DRY RUN: nothing is removed.", ""]
     w = max((len(i.build) for i in items), default=10)
     for i in items:
         size = f"  {gb(i.bytes):>9}" if i.remove else " " * 11

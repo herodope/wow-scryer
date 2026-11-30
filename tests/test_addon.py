@@ -469,12 +469,12 @@ class TestLifecycle(AddonTestCase):
         self.assertFalse(os.path.lexists(old))
         self.assertEqual(common.load_registry(self.env.cfg)["Smoke"]["link"], common.norm(new))
 
-    def test_patchday_dry_run_changes_nothing(self):
+    def test_sync_dry_run_changes_nothing(self):
         d = self.make_plain()
         install.install(self.env.cfg, d)
         ctx = type("Ctx", (), {"config": self.env.cfg, "registry": None})()
         lines = []
-        addon_mod.patchday(ctx, "1.60.2.80000", dry=True, log=lines.append)
+        addon_mod.sync(ctx, "1.60.2.80000", dry=True, log=lines.append)
         self.assertIn("## Interface: 11500", (d / "Plain.toc").read_text())
         self.assertTrue(any("derives 16002" in x for x in lines), lines)
 

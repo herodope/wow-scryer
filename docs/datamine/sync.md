@@ -1,11 +1,11 @@
-# Patch day
+# scryer sync
 
-What to do when a new Forever build lands, on a hotfix-only downtime, and
-after the diff. `scryer patchday` runs steps 3-10 of the checklist in order
+What to do when a new Forever build lands, on a downtime with hotfixes only,
+and after the diff. `scryer sync` runs steps 3-10 of the checklist in order
 (`--dry-run` first walks the plan and changes nothing); `scryer extract run
 <step>` runs one step on its own. Paths below are under `data_root`.
 
-## Patch-day checklist
+## Sync checklist
 
 1. Let Battle.net finish patching, then **launch the game client once** so the
    local CASC index is complete. Skipping this yields partial extractions.
@@ -26,7 +26,7 @@ after the diff. `scryer patchday` runs steps 3-10 of the checklist in order
    though step 4 refreshed them on disk. With a local `definitionDir` this
    only reloads and clears; it downloads nothing.
 7. Extract DBCs for the new build via the builds page (manual;
-   `scryer patchday` prompts for it and checks it with `/dbc/info`).
+   `scryer sync` prompts for it and checks it with `/dbc/info`).
 8. `extract_db2`, then `inventory`, then `extract_gametables`, then
    `build_db` (in that order -- GameTable discovery reads `files.csv`, and
    the database loads all three).
@@ -41,9 +41,9 @@ after the diff. `scryer patchday` runs steps 3-10 of the checklist in order
 10. New captures are in the data folder's `builds.json`; back it up with the
     rest of the data folder. Maintainer: `scryer extract run fetch_builds --
     --ship` copies them into the shipped `builds.json`, then commit that file
-    (`scryer patchday` prints the commands; it commits nothing itself).
+    (`scryer sync` prints the commands; it commits nothing itself).
 
-## Hotfix-only day (downtime with no new build)
+## Hotfixes only (downtime with no new build)
 
 Blizzard takes the realms down "for fixes" and the version endpoint still
 serves the **same `buildConfig`**. Nothing was patched; the hotfix overlay
@@ -57,7 +57,7 @@ copy of `db2_hotfixed/` taken *before* the re-extract, so it must be made
 first and cannot be recovered afterwards:
 
 ```
-scryer patchday --hotfix-only
+scryer sync --hotfixes
 ```
 
 It copies `out/<build>/db2_hotfixed/` to `db2_hotfixed.snapshot-<YYYYMMDD>`
@@ -87,7 +87,7 @@ previous live state, not the shipped build**.
 - After a manual re-extract, re-run `build_db`: the database describes the old
   overlay until you do. `write_manifest()` carries forward the keys it does
   not own, and `inventory` recomputes a missing baseline from `files.csv`.
-  `inventory` on a hotfix-only day prints its "file set did not change"
+  `inventory` on a hotfixes-only sync prints its "file set did not change"
   banner; that is the correct result, not a failure.
 - **`build_db.py` cannot replace `wow.db` while another program holds it
   open.** Windows holds the file open even for a read-only connection,
@@ -107,13 +107,13 @@ string and a different `buildConfig`.
 - **`builds.json`**: run `scryer extract run fetch_builds -- --product
   wow_classic_beta` for a beta build. Its entry is keyed `wow_classic_beta:<buildId>` and carries a
   `product` field, so it cannot shadow or block the `wowf` entry for the same
-  ID. `scryer patchday` ignores those entries when picking the previous build.
+  ID. `scryer sync` ignores those entries when picking the previous build.
 - **`out/`**: extract the other product under the bare version, because every
   WTL route takes the bare version. Once its diffs are written, rename the
   folder to `out/<product>-<version>/`. That name fails the Forever version
   pattern, so no default or previous-build lookup picks it up, and Scryer's
   data tools never read it (they answer for Forever builds only). Beta builds
-  are not retained (decision Q9).
+  are not retained (see the retention rule in [repo-layout.md](repo-layout.md)).
 - **WTL's `config.json`** names one product (`wowProduct`). Extracting a beta
   build means switching it to `wow_classic_beta`, and back to `wowf` after.
 - **WTL's own caches** are keyed by bare version: `dbcs/<version>/` and

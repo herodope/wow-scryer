@@ -21,7 +21,7 @@ _VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)\.(\d+)$")
 
 
 def default_data_root() -> Path:
-    """%LOCALAPPDATA%\\scryer (Q1)."""
+    """%LOCALAPPDATA%\\scryer, the default data_root."""
     base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
     return Path(base) / "scryer"
 

@@ -20,7 +20,7 @@ switch is still a visible change to a running service, so it happens only when
 you pass --switch-product, and --restore-product puts it back afterwards.
 
 Usage:
-    # a new Forever build, every table (the patch-day path)
+    # a new Forever build, every table (the scryer sync path)
     python scryer/datamine/add_build.py 1.60.1.70000
 
     # a second product, just the spell tables

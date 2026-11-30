@@ -1,5 +1,5 @@
 """extract module: pipeline loading, build pairs, caches, attribution and the
-hotfix-wave window, the pipeline runner and the patch-day plan, with the real
+hotfix-wave window, the pipeline runner and the scryer sync plan, with the real
 pipeline scripts over a temp data_root of small CSV builds.
 
 The diff results on real extractions are checked against the datamine's
@@ -27,7 +27,7 @@ from scryer.core import registry as registry_mod
 from scryer.modules import extract as ex
 from scryer.modules.data import builds as builds_mod
 from scryer.modules.extract import diff as diff_mod
-from scryer.modules.extract import patchday, pipeline
+from scryer.modules.extract import pipeline, sync
 from tests.test_data import PipelineFixture, write
 
 
@@ -293,24 +293,24 @@ class PipelineTest(Fixture):
                                            log=lambda m: None), 0)
 
 
-class PatchdayTest(Fixture):
+class SyncTest(Fixture):
     def test_helpers(self):
         dm = self.src.dm
-        self.assertEqual(patchday.live_versions(dm, patchday.load_builds(dm)),
+        self.assertEqual(sync.live_versions(dm, sync.load_builds(dm)),
                          ["1.60.1.70500", "1.60.1.70600", "1.60.1.70700"])
-        self.assertEqual(patchday.previous_retained(dm, "1.60.1.70800"), "1.60.1.70700")
-        self.assertEqual(patchday.previous_retained(dm, "1.60.1.70700"), "1.60.1.70500")
+        self.assertEqual(sync.previous_retained(dm, "1.60.1.70800"), "1.60.1.70700")
+        self.assertEqual(sync.previous_retained(dm, "1.60.1.70700"), "1.60.1.70500")
         b = diff_mod._find_hot(self.src, "")
         stamp = time.strftime("%Y%m%d")
         snap = b.path / f"db2_hotfixed.snapshot-{stamp}"
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(patchday.step_snapshot(b, dry=True, resume=False), stamp)
+            self.assertEqual(sync.step_snapshot(b, dry=True, resume=False), stamp)
             self.assertFalse(snap.exists())
-            patchday.step_snapshot(b, dry=False, resume=False)
+            sync.step_snapshot(b, dry=False, resume=False)
             self.assertTrue((snap / "Spell.csv").is_file())
-            with self.assertRaises(patchday.Stop):
-                patchday.step_snapshot(b, dry=False, resume=False)
-            self.assertEqual(patchday.step_snapshot(b, dry=False, resume=True), stamp)
+            with self.assertRaises(sync.Stop):
+                sync.step_snapshot(b, dry=False, resume=False)
+            self.assertEqual(sync.step_snapshot(b, dry=False, resume=True), stamp)
 
     def test_dry_run_changes_nothing(self):
         ran = []
@@ -325,13 +325,13 @@ class PatchdayTest(Fixture):
         before = tree()
         builds_before = (dm_mod.REPO / "builds.json").read_bytes()
         ctx = types.SimpleNamespace(config=self.cfg, registry=registry_mod.discover(self.cfg.modules))
-        args = types.SimpleNamespace(dry_run=True, hotfix_only=False, build=None, ship_api=False)
+        args = types.SimpleNamespace(dry_run=True, hotfixes=False, build=None, ship_api=False)
         buf = io.StringIO()
         real = pipeline.subprocess.run
         pipeline.subprocess.run = fake_run
         try:
             with contextlib.redirect_stdout(buf):
-                rc = patchday.main(args, ctx)
+                rc = sync.main(args, ctx)
         finally:
             pipeline.subprocess.run = real
         text = buf.getvalue()
@@ -346,20 +346,20 @@ class PatchdayTest(Fixture):
 
     def test_findings_step_runs_only_when_configured(self):
         calls = []
-        real = patchday.run
-        patchday.run = lambda cfg, name, build, **kw: calls.append((name, build))
+        real = sync.run
+        sync.run = lambda cfg, name, build, **kw: calls.append((name, build))
         try:
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                patchday.step_findings(self.cfg, "1.60.1.70700", dry=False)
+                sync.step_findings(self.cfg, "1.60.1.70700", dry=False)
             self.assertEqual(calls, [])
             self.assertIn("skipped: no findings record configured", buf.getvalue())
             cfg = dataclasses.replace(self.cfg, findings=self.root / "state-log.md")
             with contextlib.redirect_stdout(io.StringIO()):
-                patchday.step_findings(cfg, "1.60.1.70700", dry=True)
+                sync.step_findings(cfg, "1.60.1.70700", dry=True)
             self.assertEqual(calls, [("check_findings", "1.60.1.70700")])
         finally:
-            patchday.run = real
+            sync.run = real
 
     def test_fetch_builds_writes_the_data_folder_copy_and_ship_merges(self):
         dm = self.src.dm

@@ -397,7 +397,7 @@ def add_cli(sub, ctx):
     q.add_argument("--rules", nargs="?", const="all", default="", metavar="ID")
     q.add_argument("--full", action="store_true")
     s.add_parser("builds", help="extracted builds, retained and not")
-    q = s.add_parser("prune", help="print the Q9 retention plan (dry run; removes nothing)")
+    q = s.add_parser("prune", help="print the build retention plan (dry run; removes nothing)")
     q.add_argument("--keep", type=int, default=3)
     q.add_argument("--no-sizes", action="store_true")
     q = s.add_parser("check-meta", help="compare the WoWDBDefs fallback with WTL")

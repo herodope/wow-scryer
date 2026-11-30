@@ -13,8 +13,8 @@ from the same folder.
 | Python 3.12 or newer | everything | python.org installer; tick "Add python.exe to PATH" |
 | git, with `user.name` and `user.email` set | everything; addon projects commit on creation | git-scm.com, then `git config --global user.name "Your Name"` and `git config --global user.email "you@example.com"` |
 | Claude Code, or Claude Desktop | everything | claude.com/download |
-| The WoW Forever client | game data, patch day, addons | Battle.net |
-| .NET 10 SDK | game data, patch day (it builds WTL) | dotnet.microsoft.com |
+| The WoW Forever client | game data, `scryer sync`, addons | Battle.net |
+| .NET 10 SDK | game data, `scryer sync` (it builds WTL) | dotnet.microsoft.com |
 | luacheck | addon lint (optional) | github.com/lunarmodules/luacheck releases, `luacheck.exe` |
 
 API answers work right after step 4. Game data and patch diffs work after
@@ -74,7 +74,7 @@ Or, inside a Claude Code session: `/plugin marketplace add <clone path>`, then
 
 Restart Claude Code. `/mcp` lists `plugin:scryer:scryer` as connected, and
 the skills show as `scryer:api`, `scryer:data`, `scryer:addon` and
-`scryer:patchday`. The plugin is read in place from the clone, so `git pull`
+`scryer:patches`. The plugin is read in place from the clone, so `git pull`
 updates it at the next session start.
 
 - Add the marketplace from your clone, not from GitHub. A GitHub marketplace
@@ -164,20 +164,20 @@ idle while WTL runs.
 
    It is up when http://localhost:5080 opens.
 
-5. Run patch day in a second window: a dry run first, then the real one. It
+5. Run `scryer sync` in a second window: a dry run first, then the real one. It
    prompts for the one manual step (Extract DBCs on WTL's builds page) and
    checks it.
 
    ```powershell
-   scryer patchday --dry-run
-   scryer patchday
+   scryer sync --dry-run
+   scryer sync
    ```
 
-6. Stop WTL with Ctrl+C when patch day is done, so you can play.
+6. Stop WTL with Ctrl+C when the sync is done, so you can play.
 
-Run `scryer patchday` again on every new client build, and `scryer patchday
---hotfix-only` after a hotfix downtime. More detail:
-[docs/datamine/patch-day.md](docs/datamine/patch-day.md) and
+Run `scryer sync` again on every new client build, and `scryer sync
+--hotfixes` after a hotfix downtime. More detail:
+[docs/datamine/sync.md](docs/datamine/sync.md) and
 [docs/datamine/wtl-setup.md](docs/datamine/wtl-setup.md).
 
 ## 7. Check the install

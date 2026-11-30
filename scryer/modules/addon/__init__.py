@@ -2,7 +2,7 @@
 
 MCP tools: addon_new, addon_install, addon_lint.
 CLI: scryer addon new|install|remove|update|relink|lint|list|luacheckrc (scryer addon -h).
-Patch day calls patchday(ctx, version, dry=, log=): interface numbers, a
+`scryer sync` calls sync(ctx, version, dry=, log=): interface numbers, a
 re-install and a scan of every registered addon.
 """
 from __future__ import annotations
@@ -107,11 +107,11 @@ def register(host):
         return envelope(out, source=SOURCE, verified="measured", notes=out.pop("notes"))
 
 
-# --- patch day ----------------------------------------------------------------
+# --- scryer sync ---------------------------------------------------------------
 
 
-def patchday(ctx, version: str, dry: bool, log) -> None:
-    """Patch-day step 5: interface numbers, re-install and scan of every
+def sync(ctx, version: str, dry: bool, log) -> None:
+    """`scryer sync` step 5: interface numbers, re-install and scan of every
     registered addon, for the client build `version`."""
     cfg = _cfg(ctx)
     if cfg is None:

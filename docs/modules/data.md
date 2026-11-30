@@ -2,7 +2,7 @@
 
 The user's own extracted game data in `<data_root>/out/<build>/`:
 `wow.db`, the CSVs and `manifest.json`, written by the extraction pipeline
-(`scryer/datamine/`, the extract module). Scryer ships no game data (D3).
+(`scryer/datamine/`, the extract module). Scryer ships no game data.
 
 ## Tools
 
@@ -26,7 +26,7 @@ returns up to 5000 with `full`), 10 name matches, 60 history changes,
   shipped, `gt_` are GameTables. A DB2 the build ships empty has no table.
 - `wow.db` is opened per call with a `file:...?mode=ro` URI, and ATTACH and
   DETACH are denied by the authorizer. No handle is held between calls, so
-  `build_db.py` can replace the file on patch day.
+  `build_db.py` can replace the file during `scryer sync`.
 - `data_query` accepts one SELECT or WITH statement and refuses a query with
   neither LIMIT nor WHERE over a table above 10,000 rows (aggregates without
   GROUP BY pass). A statement is interrupted after 30 s, and no single string
@@ -100,16 +100,16 @@ the clone's current commit.
 
 ```
 scryer data builds              # every out/ folder and the NOT RETAINED builds
-scryer data prune [--keep 3]    # the Q9 plan; removes nothing
+scryer data prune [--keep 3]    # the retention plan; removes nothing
 ```
 
 A Forever build captured in `builds.json` (live product only)
 with no `out/` folder is NOT RETAINED: `data_history` lists it and cannot
-split changes across it. The retention plan (Q9): the `keep` newest Forever
+split changes across it. The retention plan: the `keep` newest Forever
 builds stay in full; older ones drop `wow.db` and keep their CSVs,
 `manifest.json` and hotfix snapshots; beta folders are dropped; the newest
 SoD reference build stays (`sod_tags` reads it); everything else is outside
-Q9 and stays. `prune` prints the plan with sizes and removes nothing.
+the plan and stays. `prune` prints the plan with sizes and removes nothing.
 
 ## Resolve
 

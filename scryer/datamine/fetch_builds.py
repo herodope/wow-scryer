@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Poll the TACT version endpoint and merge Forever builds into builds.json.
 
-This is the one step on patch day that is unrecoverable if skipped: once
+This is the one step of a sync that is unrecoverable if skipped: once
 Blizzard drops a build from the live version list, its buildConfig/cdnConfig
 hashes cannot be recovered. Entries are therefore only ever added, never
 overwritten.
@@ -154,7 +154,7 @@ def main(argv=None):
     ap.add_argument("--product", default=config.PRODUCT_CODE,
                     help=f"TACT product (default {config.PRODUCT_CODE}); other products are "
                          "recorded with a 'product' field under '<product>:<buildId>' keys, "
-                         "which scryer patchday ignores")
+                         "which scryer sync ignores")
     ap.add_argument("--ship", action="store_true",
                     help="maintainer: copy the captures in the data folder's builds.json that the "
                          "shipped builds.json lacks into it, then stop (fetches nothing)")

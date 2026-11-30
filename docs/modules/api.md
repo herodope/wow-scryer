@@ -33,7 +33,7 @@ is newer than the shipped index's, else the index shipped in
 local one switches back to the shipped index; doctor names a local rebuild it
 no longer uses.
 
-On patch day (step 4) the rebuild runs only when the shipped index is older
+During `scryer sync` (step 4) the rebuild runs only when the shipped index is older
 than the new build and a local rebuild is set up (the Ketho clone in
 `data_root/cache/vscode-wow-api` and `lupa`); otherwise the step says which
 is missing and that `git pull` brings the maintainer's index for the build.

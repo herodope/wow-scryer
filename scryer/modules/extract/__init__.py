@@ -1,10 +1,10 @@
 """extract module: the extraction pipeline (scryer/datamine/) and its diffs as data.
 
 MCP tools: extract_status, patch_diff, hotfix_diff.
-CLI: scryer extract status|run|patch-diff|hotfix-diff, scryer patchday
-     (scryer extract -h, scryer patchday -h).
+CLI: scryer extract status|run|patch-diff|hotfix-diff, scryer sync
+     (scryer extract -h, scryer sync -h).
 
-Extraction and patch day run from the CLI only. The diff tools read
+Extraction and sync run from the CLI only. The diff tools read
 <data_root>/out/<build>/ as it is and call the pipeline's diff functions
 (diff_builds, diff_hotfixes) and the hotfix-wave functions in diff.py; they
 write nothing into out/ and render no reports.
@@ -429,18 +429,35 @@ def add_cli(sub, ctx):
     q.add_argument("--refresh", action="store_true")
     p.set_defaults(_handler=_cli)
 
-    q = sub.add_parser("patchday", help="patch day: capture, extract, rebuild, check (--dry-run first)")
+    q = sub.add_parser("sync", help="bring game data up to date with the client: capture, extract, "
+                                    "rebuild, check (--dry-run first)")
+    _sync_args(q)
+    q.set_defaults(_handler=_sync)
+    # `patchday` is the former name of sync. No help= keeps it out of `scryer -h`.
+    q = sub.add_parser("patchday")
+    _sync_args(q)
+    q.set_defaults(_handler=_patchday_alias)
+
+
+def _sync_args(q) -> None:
+    import argparse
     q.add_argument("--dry-run", action="store_true", help="walk the plan; change nothing")
-    q.add_argument("--hotfix-only", action="store_true", help="hotfixes without a new build")
+    q.add_argument("--hotfixes", action="store_true", help="hotfixes without a new build")
+    q.add_argument("--hotfix-only", dest="hotfixes", action="store_true", help=argparse.SUPPRESS)
     q.add_argument("--build", help="resume for this build (skips detection)")
     q.add_argument("--ship-api", action="store_true",
                    help="maintainer: rebuild the repo's shipped api.db instead of a local one")
-    q.set_defaults(_handler=_patchday)
 
 
-def _patchday(args, ctx) -> int:
-    from scryer.modules.extract import patchday
-    return patchday.main(args, ctx)
+def _sync(args, ctx) -> int:
+    from scryer.modules.extract import sync
+    return sync.main(args, ctx)
+
+
+def _patchday_alias(args, ctx) -> int:
+    print("scryer: `patchday` is now `scryer sync` (same options; --hotfix-only is --hotfixes).",
+          file=sys.stderr)
+    return _sync(args, ctx)
 
 
 def _cli(args, ctx) -> int:

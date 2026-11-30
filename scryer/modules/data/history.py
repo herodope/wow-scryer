@@ -1,7 +1,7 @@
 """data_history: one record's changes across the retained Forever builds.
 
 Each retained build is read on its own (there is no cross-build database):
-its wow.db when it has one, else its CSVs (Q9 keeps CSVs for older builds).
+its wow.db when it has one, else its CSVs (older builds keep only their CSVs).
 Builds captured in builds.json but never extracted, or pruned,
 are listed as NOT RETAINED; beta builds are not part of the history.
 

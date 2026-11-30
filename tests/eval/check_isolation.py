@@ -8,7 +8,7 @@ arguments or working directory lies under a forbidden folder, then runs, on
 the scryer.toml found as the CLI finds it: doctor; data_resolve, data_query,
 data_history and data_schema; extract_status; patch_diff for every
 consecutive retained pair and hotfix_diff for every overlay and snapshot
-wave; kb_search; api_lookup; and scryer patchday --dry-run (its child
+wave; kb_search; api_lookup; and scryer sync --dry-run (its child
 processes are checked by their command line and working directory only).
 Finally every loaded module's file is checked. Exit 1 on any access.
 """
@@ -80,7 +80,7 @@ def main(argv=None) -> int:
     from scryer.core import doctor
     from scryer.core import registry as registry_mod
     from scryer.modules.data import builds as builds_mod
-    from scryer.modules.extract import patchday
+    from scryer.modules.extract import sync
 
     ctx = context_mod.load()
     cfg = ctx.config
@@ -109,8 +109,8 @@ def main(argv=None) -> int:
     step("kb_search", lambda: tool["kb_search"]("frames"))
     step("api_lookup UnitHealth", lambda: tool["api_lookup"]("UnitHealth"))
     step("secret_check UnitHealth", lambda: tool["secret_check"](["UnitHealth"]))
-    args = types.SimpleNamespace(dry_run=True, hotfix_only=False, build=None, ship_api=False)
-    step("scryer patchday --dry-run", lambda: patchday.main(args, ctx))
+    args = types.SimpleNamespace(dry_run=True, hotfixes=False, build=None, ship_api=False)
+    step("scryer sync --dry-run", lambda: sync.main(args, ctx))
 
     loaded = sorted(f for m in list(sys.modules.values())
                     if (f := getattr(m, "__file__", None)) and _forbidden(f))

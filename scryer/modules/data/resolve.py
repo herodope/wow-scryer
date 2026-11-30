@@ -1,6 +1,6 @@
 """data_resolve: kind + ID or name -> ID, name and a few key fields.
 
-Kinds (Q2): spell, item, npc, quest, map, area, faction. Everything is read
+Kinds: spell, item, npc, quest, map, area, faction. Everything is read
 from the build's wow.db: unprefixed tables are the live view (shipped plus
 hotfixes), plain_ tables are as shipped, so `hotfix_only` is a row that exists
 live but not in the shipped client. Enum and flag fields are decoded through

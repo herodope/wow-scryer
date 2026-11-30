@@ -2,7 +2,7 @@
 
 The extraction pipeline (`scryer/datamine/`, see
 [docs/datamine/](../datamine/repo-layout.md)) and its diffs returned as data.
-Requires the data module. Extraction and patch day are CLI commands; the MCP
+Requires the data module. Extraction and `scryer sync` are CLI commands; the MCP
 tools only read.
 
 ## Tools
@@ -81,7 +81,7 @@ reads every CSV of both overlays. Both are cached as JSON in
 inputs (each build's `manifest.json`, `files.csv`, `wow.db`, `gametables/`,
 the content-diff file, `hotfixes.csv`, the snapshot folder), of the pipeline
 scripts and of `extract/diff.py`. Row-level output (`table=`, `kind=`) is
-computed per call. Patch day warms the cache for the new build.
+computed per call. `scryer sync` warms the cache for the new build.
 
 ## CLI
 
@@ -91,7 +91,7 @@ scryer extract run <step> [--build B] [--dry-run] [-- script args]
 scryer extract run content-diff --from A --to B [--refresh]
 scryer extract patch-diff [--from A] [--to B] [--table T | --kind K] [--section S] [--full] [--refresh]
 scryer extract hotfix-diff [--build B] [--since S] [--table T] [--full] [--refresh]
-scryer patchday --dry-run | [--hotfix-only] [--build B] [--ship-api]
+scryer sync --dry-run | [--hotfixes] [--build B] [--ship-api]
 ```
 
 `extract run` steps: `fetch_builds`, `sync_refs`, `extract_db2`, `inventory`,
@@ -105,9 +105,10 @@ WTL is reachable. A failed check stops with what to do. Scryer never starts
 WTL: it needs WoW closed and Battle.net idle, and is started with
 `scryer/datamine/run-wtl.ps1`.
 
-## Patch day
+## scryer sync
 
-`scryer patchday` runs from an interactive PowerShell window after Battle.net
+`scryer sync` brings the extracted game data up to date with the client.
+It runs from an interactive PowerShell window after Battle.net
 has finished patching, the client has been launched once and closed, and
 Battle.net is idle. `--dry-run` runs only `fetch_builds.py --dry-run` (reads
 the version service, writes nothing) and prints every other step.
@@ -117,7 +118,7 @@ New build:
 1. `fetch_builds.py`: buildConfig/cdnConfig into the data folder's
    `builds.json` first (read together with the shipped one). The
    new build is the live-product Forever version that appeared; with none, a
-   client build that is not extracted yet; otherwise patch day stops.
+   client build that is not extracted yet; otherwise the sync stops.
 2. `sync_refs.py`; wait for WTL to serve the build (stops if it serves
    another); `/dbc/updateDefs`; the manual Extract DBCs step in WTL's builds
    page, verified with `/dbc/info`.
@@ -129,7 +130,7 @@ New build:
    `--ship-api` the step is skipped when the shipped index already covers the
    build, or when a local rebuild is not set up (Ketho clone, `lupa`); see
    docs/modules/api.md.
-5. Managed addons, through the addon module's patch-day step when that module
+5. Managed addons, through the addon module's sync step when that module
    is active.
 6. `check_findings.py --build <version>` (scryer.toml `findings`).
 7. The patch_diff and hotfix_diff caches for the new build.
@@ -139,15 +140,18 @@ New build:
    `builds.json` (`fetch_builds -- --ship`) and commit it, plus the shipped
    index for `--ship-api`. Scryer commits nothing.
 
-Hotfix-only day (`--hotfix-only`, the newest extracted build or `--build`):
+Hotfixes only (`--hotfixes`, the newest extracted build or `--build`):
 `db2_hotfixed/` is copied to `db2_hotfixed.snapshot-<YYYYMMDD>` before
 anything is re-extracted (file and folder times kept: the folder time is the
 wave's cutoff), then `extract_db2 --restart` and `build_db`, then
 `check_findings.py`; ask for `hotfix_diff since=<date>`. An existing snapshot
-of the same day stops patch day; `--build` resumes with it.
+of the same day stops the sync; `--build` resumes with it.
 
-`--build B` resumes a run for B and skips detection. No reports are written
-(D7): the diff tools answer instead.
+`--build B` resumes a run for B and skips detection.
+
+No patch-note or hotfix report files are written. What changed is a query:
+`patch_diff` and `hotfix_diff` return the changes as data, and the agent
+reports from them.
 
 ## Checks
 
@@ -165,7 +169,7 @@ parses what they write and compares it with `patch_diff` and `hotfix_diff`
 over `data_root/out/`: changed tables and each table's added / removed /
 changed / row counts, the totals, schema-changed tables and their reasons,
 spells by reachability (skipped for a pair whose build has no `wow.db` in
-`data_root`, Q9), files, encryption, file contents and GameTables. With WTL
+`data_root`, see the retention plan in data.md), files, encryption, file contents and GameTables. With WTL
 running, a wave's push IDs are compared with a window computed from WTL's
 live list (local time converted to UTC, after the snapshot folder's time, up
 to the overlay's extraction). The reference `render_patchnotes.py`'s own push
@@ -173,7 +177,7 @@ count is printed, not compared: it reads the times as UTC and counts every
 record WTL saw after the snapshot, including later hotfixes. The check fails
 if any file under either `out/` or the reference's `reports/` changed.
 
-`check_isolation` runs every tool, doctor and `scryer patchday --dry-run`
+`check_isolation` runs every tool, doctor and `scryer sync --dry-run`
 under an audit hook that records any file open, directory listing, SQLite
 connection or subprocess touching a forbidden folder. `check_pipeline` runs
 the pipeline's sod_tags and spell_reach checks against the newest extracted
@@ -197,7 +201,7 @@ IDs (544 records) from `hotfixes.csv`, the same 33 from the live list;
 - A content-key diff exists only for pairs measured with WTL running (patch
   day measures the new build against the retained build before it).
 - Spells by reachability need both builds' `wow.db`: for a pair with an older
-  build that keeps only CSVs (Q9) the spell partition is NOT MEASURED, or
+  build that keeps only CSVs (retention plan) the spell partition is NOT MEASURED, or
   covers only the added and changed spells (`removed_spells_unmeasured`).
 - Row keys follow `diff_hotfixes.key_index`: the `ID` column, else the
   column the `.dbd` marks `$id$`, else column 0; the `.dbd` is read from

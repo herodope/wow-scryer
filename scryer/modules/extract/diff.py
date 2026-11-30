@@ -82,7 +82,7 @@ def pick_pair(src, from_build: str = "", to_build: str = ""):
     elif have:
         to = have[-1]
     else:
-        raise DiffError(f"no Forever build with db2/ under {src.dm.OUT_DIR}: run patch day")
+        raise DiffError(f"no Forever build with db2/ under {src.dm.OUT_DIR}: run scryer sync")
     if from_build:
         frm = _find(src, from_build, "db2")
     else:

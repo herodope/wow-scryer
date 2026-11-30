@@ -7,7 +7,7 @@ wow.tools.local (WTL) and writes `<data_root>/out/<build>/`. Start with
 | Doc | Read before |
 |---|---|
 | [repo-layout.md](repo-layout.md) | anything: pipeline files, data layout, `wow.db`, `manifest.json` values |
-| [patch-day.md](patch-day.md) | a new build, a hotfix-only day, two products on one build ID |
+| [sync.md](sync.md) | `scryer sync`: a new build, a downtime with hotfixes only, two products on one build ID |
 | [wtl-setup.md](wtl-setup.md) | installing, launching or reconfiguring WTL; the tool stack |
 | [wtl-api.md](wtl-api.md) | calling a WTL route: what each returns and how it fails silently |
 | [target-and-builds.md](target-and-builds.md) | changing build selection, product codes or the near-miss gate |

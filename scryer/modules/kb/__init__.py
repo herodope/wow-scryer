@@ -4,7 +4,7 @@ MCP tools: kb_search, kb_record.
 CLI: scryer kb search|record|show|retire|export|stats (scryer kb -h).
 
 The findings record (scryer.toml `findings`) is not in the kb: it stays a
-file of its own, and check_findings.py re-checks it on patch day.
+file of its own, and check_findings.py re-checks it on each scryer sync.
 """
 from __future__ import annotations
 

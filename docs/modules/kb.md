@@ -2,11 +2,11 @@
 
 A knowledge base of verified facts that apply to every addon: API quirks,
 FrameXML behaviour, in-game test results. It is stored in
-`data_root/kb.sqlite` (Q3) and is the user's own data; nothing in it ships.
+`data_root/kb.sqlite` and is the user's own data; nothing in it ships.
 
 Facts about one addon only stay in that addon's
 `.claude/rules/patterns-<topic>.md`. The findings record that
-`check_findings.py` re-checks on patch day (scryer.toml `findings`, Q7) stays
+`check_findings.py` re-checks on each `scryer sync` (scryer.toml `findings`) stays
 a file of its own; the kb does not copy or index it.
 
 ## A fact

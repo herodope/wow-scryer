@@ -51,6 +51,14 @@ project only when it is a direct child of `projects_root`.
 
 ## What install writes into an addon
 
+Each addon gets its own copy of the rules, agents, settings and
+`.luacheckrc`, rendered with that addon's paths, instead of importing shared
+files from the Scryer clone. Rules files inside the project load every
+session, headless included, with no import approval prompt, and the per-addon
+Edit deny rules can name that addon's protected folders. Every copy comes from
+one template, and `scryer addon update` re-renders all of them, so the copies
+do not drift.
+
 Everything except `AGENTS.md` holds machine paths and is git-ignored by the
 template's `.gitignore`:
 
@@ -114,9 +122,9 @@ passed. An internal error in a hook prints one line and lets the edit or
 commit through. The pre-commit hook lints the working tree, not the staged
 snapshot. scan_addon in the hooks applies the profile's house rules.
 
-## Patch day
+## scryer sync
 
-`scryer patchday` step 5 calls this module's `patchday(ctx, version)`: it
+`scryer sync` step 5 calls this module's `sync(ctx, version)`: it
 warns when the configured `interface` differs from the number the new client
 version derives (check in game, then set it in `scryer.toml`), sets every
 addon's `## Interface` to the configured number, re-installs each addon (the

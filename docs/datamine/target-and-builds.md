@@ -25,7 +25,7 @@ or any code that picks, filters or diffs builds.
 Beta builds are `wow_classic_beta:<id>` in `builds.json` and
 `wow_classic_beta-<version>` on disk, so no default or previous-build lookup
 picks them up. See "Two products on one build ID" in
-[`docs/patch-day.md`](docs/patch-day.md).
+[sync.md](sync.md).
 
 Storage is **CASC** (not MPQ). Builds predate the announcement by about a day:
 69876 and 69893 were both pushed on 09-16. Do not use 2026-09-17 as a lower
@@ -33,7 +33,7 @@ bound when looking for builds — it is a press date, not a data date.
 
 `builds.json` is the build index: `buildConfig` / `cdnConfig` per build. These
 hashes are the only way to reach a build after Blizzard rotates it off the live
-version list. Capture them every patch day, before anything else. The index is
+version list. Capture them on every new build, before anything else (`scryer sync` does this first). The index is
 two files read as one: the shipped `builds.json` in the repository and the
 data folder's `builds.json`, where `fetch_builds.py` writes new captures (a key
 in both keeps the shipped entry). `fetch_builds.py --ship` copies the data

@@ -42,20 +42,20 @@ def pick(src: Source, build: str | None = None, *, need_db: bool = True) -> dm_m
     with_db = [b for b in builds if b.wow_db]
     if not build:
         if not with_db:
-            raise BuildError(f"no Forever build with a wow.db under {src.dm.OUT_DIR}: run patch day")
+            raise BuildError(f"no Forever build with a wow.db under {src.dm.OUT_DIR}: run scryer sync")
         return with_db[-1]
     for b in dm_mod.build_dirs(src.dm):
         if b.version == build:
             if b.kind != "forever":
                 raise BuildError(f"{build} is a {b.kind} build, not Forever")
             if need_db and not b.wow_db:
-                raise BuildError(f"{build} has no wow.db (CSVs only, Q9 retention). Builds with "
+                raise BuildError(f"{build} has no wow.db (CSVs only: older builds keep no wow.db). Builds with "
                                  f"a wow.db: {', '.join(x.version for x in with_db) or 'none'}")
             return b
     gone = dm_mod.not_retained(src.dm)
     if build in gone:
         raise BuildError(f"{build} is NOT RETAINED: captured in builds.json but never extracted "
-                         "or pruned. Extract it with scryer patchday to read it.")
+                         "or pruned. Extract it with scryer sync to read it.")
     raise BuildError(f"no extracted build {build}. Forever builds: "
                      f"{', '.join(b.version for b in builds) or 'none'}")
 

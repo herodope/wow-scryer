@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sync third-party reference data into <data_root>/vendor/. Idempotent; run every patch day.
+"""Sync third-party reference data into <data_root>/vendor/. Idempotent; scryer sync runs it every time.
 
 Clones (or refreshes) WoWDBDefs and TACTKeys, then downloads the prebuilt
 community listfile CSV. Everything here lives under <data_root>/vendor/, outside

@@ -413,7 +413,7 @@ if __name__ == "__main__":
 
 class IndexChoiceTest(unittest.TestCase):
     """paths.index_path: a local rebuild wins only while its build stamp is newer;
-    patch day step 4 skips when the shipped index covers the build or a local
+    scryer sync step 4 skips when the shipped index covers the build or a local
     rebuild is not set up."""
 
     def setUp(self):
@@ -454,18 +454,18 @@ class IndexChoiceTest(unittest.TestCase):
         self.stamp(local, None)
         self.assertEqual(p.index_path(self.cfg), self.shipped)          # unstamped local
 
-    def test_patchday_step4_skips(self):
+    def test_sync_step4_skips(self):
         import contextlib
         import io
-        from scryer.modules.extract import patchday
+        from scryer.modules.extract import sync
         self.stamp(self.shipped, "1.60.1.71139")
         ctx = self.types.SimpleNamespace(
             config=self.cfg,
             registry=self.types.SimpleNamespace(modules={"api": self.types.SimpleNamespace(state="active")}))
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            patchday.step_api(ctx, "1.60.1.71139", dry=False, ship=False)
-            patchday.step_api(ctx, "1.60.1.71300", dry=False, ship=False)
+            sync.step_api(ctx, "1.60.1.71139", dry=False, ship=False)
+            sync.step_api(ctx, "1.60.1.71300", dry=False, ship=False)
         text = buf.getvalue()
         self.assertIn("skipped: the shipped API index already covers 1.60.1.71139", text)
         self.assertIn("A local rebuild needs a Ketho/vscode-wow-api clone", text)

@@ -1,9 +1,9 @@
 ---
-name: patchday
-description: WoW Forever patch day and patch notes from the user's own extraction with Scryer. Use for "what changed in this patch / build / hotfix / downtime", comparing two client builds, hotfix waves and push IDs, whether a build is extracted, and running patch day (scryer patchday). Never describe a patch from memory or from websites.
+name: patches
+description: WoW Forever patches, hotfixes and patch notes from the user's own extraction with Scryer. Use for "what changed in this patch / build / hotfix / downtime", comparing two client builds, hotfix waves and push IDs, whether a build is extracted, and updating the extraction after a patch or hotfix downtime (scryer sync). Never describe a patch from memory or from websites.
 ---
 
-# Patch day and diffs (Scryer)
+# Patches, hotfixes and diffs (Scryer)
 
 | You want | Call |
 |---|---|
@@ -27,8 +27,8 @@ Reading results:
 - A synthetic push ID (`*bulk*`, 2^24 + record ID) is a bulk load, not a push.
 - Then `data_resolve` the IDs you quote.
 
-Patch day is the user's to run, in an interactive PowerShell window, with WoW
-closed and Battle.net idle: `scryer patchday --dry-run`, then
-`scryer patchday` (new build) or `scryer patchday --hotfix-only`. It needs WTL
+`scryer sync` is the user's to run, in an interactive PowerShell window, with WoW
+closed and Battle.net idle: `scryer sync --dry-run`, then
+`scryer sync` (new build) or `scryer sync --hotfixes`. It needs WTL
 running (`scryer/datamine/run-wtl.ps1`) and one manual step in WTL (Extract
 DBCs). Never run extraction steps yourself unless the user asks.

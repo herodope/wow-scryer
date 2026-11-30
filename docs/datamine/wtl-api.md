@@ -655,7 +655,7 @@ Pulls DBCache files from Raidbots. Returns 200 with an empty body.
 
 ---
 
-## Cache management (patch day)
+## Cache management (scryer sync)
 
 ### `GET /dbc/updateDefs` ✅ measured
 
@@ -972,7 +972,7 @@ SettingsManager.DefinitionDir + "/../meta/mapping.dbdm"
 
 With `definitionDir` pointed at `vendor/WoWDBDefs/definitions`, that resolves to
 `vendor/WoWDBDefs/meta/mapping.dbdm`, which the clone does ship. The fallback is
-**silent** — the same failure mode [patch-day.md](patch-day.md) records for `definitionDir` itself.
+**silent** — the same failure mode [sync.md](sync.md) records for `definitionDir` itself.
 Confirm it from the numbers: the local file holds **606 mappings** (44 `COLOR`,
 297 `ENUM`, 265 `FLAGS`) referencing **354 distinct** definition files
 (169 `.dbde` + 187 `.dbdf` on disk). Those are the baseline metrics in

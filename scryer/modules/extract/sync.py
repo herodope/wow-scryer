@@ -1,9 +1,10 @@
-"""scryer patchday: the patch-day sequence over the extraction pipeline (scryer/datamine/).
+"""scryer sync: bring the extracted game data up to date with the client, over the
+extraction pipeline (scryer/datamine/).
 
-    scryer patchday --dry-run          walk the plan; changes nothing
-    scryer patchday                    a new client build
-    scryer patchday --hotfix-only      hotfixes without a new build
-    scryer patchday --build B          resume for build B (skips detection)
+    scryer sync --dry-run          walk the plan; changes nothing
+    scryer sync                    a new client build
+    scryer sync --hotfixes         hotfixes without a new build
+    scryer sync --build B          resume for build B (skips detection)
 
 Before running: let Battle.net finish patching, launch the client once (a new
 build's CASC index, or today's hotfixes in DBCache.bin), then close WoW and
@@ -22,12 +23,12 @@ New build:
  6. check_findings.py --build <version>
  7. warm the patch_diff and hotfix_diff caches; print what to commit
 
-Hotfix-only day: snapshot out/<b>/db2_hotfixed/ to
+Hotfixes only: snapshot out/<b>/db2_hotfixed/ to
 db2_hotfixed.snapshot-<YYYYMMDD> BEFORE re-extracting (unrecoverable), then
 extract_db2 --restart and build_db, then hotfix_diff since=<date>.
 
-Scryer never starts WTL, never commits, never pushes. No reports are written
-(D7): ask Claude for patch_diff / hotfix_diff instead.
+Scryer never starts WTL, never commits, never pushes. No reports are written:
+ask Claude for patch_diff / hotfix_diff instead.
 """
 from __future__ import annotations
 
@@ -53,7 +54,7 @@ SNAPSHOT_PREFIX = "db2_hotfixed.snapshot-"
 
 
 class Stop(Exception):
-    """Patch day stops here; the message says why and what to do."""
+    """The sync stops here; the message says why and what to do."""
 
 
 def log(msg: str = "") -> None:
@@ -77,7 +78,7 @@ def confirm(prompt: str, dry: bool) -> None:
         return
     if not sys.stdin.isatty():
         raise Stop("this step needs you at the keyboard, but stdin is not a terminal. "
-                   "Run scryer patchday from an interactive PowerShell window.")
+                   "Run scryer sync from an interactive PowerShell window.")
     input(f"\n  {prompt}\n  Press Enter when done... ")
 
 
@@ -89,8 +90,8 @@ def run(cfg, name: str, build: str | None, extra=(), dry: bool = False,
         raise Stop(str(exc)) from None
     if rc != 0:
         raise Stop(f"{name} exited {rc}. Fix the failure and resume with: "
-                   f"scryer patchday --build {build or '<version>'}"
-                   + (" --hotfix-only" if hotfix else ""))
+                   f"scryer sync --build {build or '<version>'}"
+                   + (" --hotfixes" if hotfix else ""))
 
 
 # --- builds.json ------------------------------------------------------------
@@ -137,13 +138,13 @@ def step_capture(cfg, dm, dry: bool, hotfix: bool, client: str | None):
         guess = client if client and client not in extracted else None
         if hotfix:
             target = extracted[-1] if extracted else None
-            log(f"  [dry-run] hotfix-only: target {target or 'none'}")
+            log(f"  [dry-run] hotfixes only: target {target or 'none'}")
             return target
         if guess:
             log(f"  [dry-run] new-build detection skipped; the client suggests {guess}")
         else:
             log("  [dry-run] the client build is already extracted: unless fetch_builds.py finds a "
-                "new build, a real run STOPS here. Hotfixes without a new build: --hotfix-only.")
+                "new build, a real run STOPS here. Hotfixes without a new build: --hotfixes.")
         return guess
     run(cfg, "fetch_builds", None)
     after = load_builds(dm)
@@ -151,25 +152,25 @@ def step_capture(cfg, dm, dry: bool, hotfix: bool, client: str | None):
     if new:
         log(f"\n  NEW BUILD captured: {new[-1]}" + (f" (and {', '.join(new[:-1])})" if len(new) > 1 else ""))
         if hotfix:
-            raise Stop(f"--hotfix-only, but fetch_builds.py captured a new build {new[-1]}. "
-                       "Run scryer patchday without --hotfix-only.")
+            raise Stop(f"--hotfixes, but fetch_builds.py captured a new build {new[-1]}. "
+                       "Run scryer sync without --hotfixes.")
         return new[-1]
     if hotfix:
         if not extracted:
             raise Stop("no extracted Forever build to re-extract hotfixes for")
-        log(f"\n  no new build; hotfix-only day for {extracted[-1]}")
+        log(f"\n  no new build; hotfixes only for {extracted[-1]}")
         return extracted[-1]
     if client and client not in extracted:
         log(f"\n  no new build in the version service, but the client is {client}, which is not "
             "extracted")
         return client
     raise Stop("fetch_builds.py found no new build, and the client build is already extracted. "
-               "For hotfixes without a new build: scryer patchday --hotfix-only. If you expected a "
+               "For hotfixes without a new build: scryer sync --hotfixes. If you expected a "
                "new build, check that Battle.net finished patching and the client was launched once.")
 
 
 def step_snapshot(b: dm_mod.BuildDir, dry: bool, resume: bool) -> str:
-    step("Snapshot db2_hotfixed/ BEFORE re-extracting (hotfix-only day)")
+    step("Snapshot db2_hotfixed/ BEFORE re-extracting (hotfixes only)")
     stamp = datetime.now().strftime("%Y%m%d")
     src, dst = b.path / "db2_hotfixed", b.path / f"{SNAPSHOT_PREFIX}{stamp}"
     if dst.exists() and resume:
@@ -207,7 +208,7 @@ def wait_for_wtl(cfg, version: str, dry: bool) -> None:
                 raise Stop(f"WTL is serving {loaded}, not {version}. Extracting now would store "
                            f"{loaded}'s data under {version}'s name. Restart WTL once the client "
                            "has updated, or switch build on its builds page, then resume with "
-                           f"scryer patchday --build {version}.")
+                           f"scryer sync --build {version}.")
             log(f"  WTL is up, serving {loaded}")
             return
         if not prompted:
@@ -229,7 +230,7 @@ def step_wtl(cfg, version: str, dry: bool) -> None:
         st, body = w.get("/dbc/updateDefs", timeout=600)
         if st != 200:
             raise Stop(f"/dbc/updateDefs returned {st}: WTL may still be loading; resume shortly "
-                       f"with scryer patchday --build {version}")
+                       f"with scryer sync --build {version}")
         log(f"  updateDefs: {body.decode('utf-8', 'replace').strip()[:200]}")
     log("")
     log("  Extract DBCs is yours (Scryer does not click it):")
@@ -336,9 +337,9 @@ def step_addons(ctx, version: str, dry: bool) -> None:
         return
     from scryer.core import registry as registry_mod
     mod = registry_mod.import_module_code(st.spec)
-    hook = getattr(mod, "patchday", None)
+    hook = getattr(mod, "sync", None)
     if not callable(hook):
-        log("  skipped: the addon module has no patch-day step")
+        log("  skipped: the addon module has no sync step")
         return
     hook(ctx, version, dry=dry, log=log)
 
@@ -399,13 +400,13 @@ def main(args, ctx) -> int:
     try:
         src = builds_mod.source(cfg)
     except builds_mod.BuildError as exc:
-        print(f"scryer patchday: {exc}", file=sys.stderr)
+        print(f"scryer sync: {exc}", file=sys.stderr)
         return 2
     dm, dry = src.dm, args.dry_run
     _counter[0] = 0
     started = time.monotonic()
     log(BANNER)
-    log("PATCH DAY" + ("  [DRY RUN]" if dry else "") + ("  [HOTFIX-ONLY]" if args.hotfix_only else ""))
+    log("SCRYER SYNC" + ("  [DRY RUN]" if dry else "") + ("  [HOTFIXES ONLY]" if args.hotfixes else ""))
     log(f"  {datetime.now().astimezone().replace(microsecond=0).isoformat()}")
     log(f"  data: {dm.DATA_ROOT}   pipeline: {dm_mod.PIPELINE_DIR}   python: {cfg.python}")
     log(BANNER)
@@ -417,25 +418,25 @@ def main(args, ctx) -> int:
         if args.build:
             version = args.build
             log(f"\n  --build {version}: skipping detection")
-            new_build = not args.hotfix_only
+            new_build = not args.hotfixes
         else:
-            version = step_capture(cfg, dm, dry, args.hotfix_only, cb.version if cb else None)
-            new_build = not args.hotfix_only
+            version = step_capture(cfg, dm, dry, args.hotfixes, cb.version if cb else None)
+            new_build = not args.hotfixes
         if version is None:
             log("\n  [dry-run] no target build; the remaining steps are shown for <version>")
             version = "<version>"
         previous = None
-        if version != "<version>" and not args.hotfix_only:
+        if version != "<version>" and not args.hotfixes:
             previous = previous_retained(dm, version)
         gone = diff_mod.between_not_retained(src, previous, version) if previous else []
-        log(f"\n  target: {version}" + ("" if args.hotfix_only else
+        log(f"\n  target: {version}" + ("" if args.hotfixes else
                                         f"; previous retained build: {previous or 'none'}")
             + (f"; NOT RETAINED in between: {', '.join(gone)}" if gone else ""))
         since = None
-        if args.hotfix_only:
+        if args.hotfixes:
             b = next((x for x in dm_mod.forever_builds(dm) if x.version == version), None)
             if b is None:
-                raise Stop(f"{version} is not extracted: a hotfix-only day re-extracts an existing build")
+                raise Stop(f"{version} is not extracted: a hotfixes-only sync re-extracts an existing build")
             since = step_snapshot(b, dry, resume=bool(args.build))
             step_hotfix_extract(cfg, version, dry)
         else:
@@ -454,11 +455,11 @@ def main(args, ctx) -> int:
         log("!" * 72)
         return 2
     except KeyboardInterrupt:
-        log("\nInterrupted. Resume with scryer patchday --build <version>.")
+        log("\nInterrupted. Resume with scryer sync --build <version>.")
         return 130
     log("")
     log(BANNER)
-    log(f"PATCH DAY {'PLAN SHOWN' if dry else 'COMPLETE'} in {time.monotonic() - started:.0f}s"
+    log(f"SCRYER SYNC {'PLAN SHOWN' if dry else 'COMPLETE'} in {time.monotonic() - started:.0f}s"
         + ("  [DRY RUN]" if dry else ""))
     log(BANNER)
     return 0

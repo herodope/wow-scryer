@@ -40,8 +40,8 @@ MODULE_INSTRUCTIONS = {
              "values; use data_schema relations."),
     "extract": ("Patches: patch_diff (shipped client, build to build) and hotfix_diff (live changes) "
                 "answer what changed; say which one you used and name any NOT RETAINED builds the "
-                "diff spans. Extraction and patch day are CLI commands the user runs "
-                "(scryer patchday), never tools."),
+                "diff spans. Extraction and sync are CLI commands the user runs "
+                "(scryer sync), never tools."),
     "addon": ("Addons: work in the addon's project folder, never its AddOns junction; addon_lint "
               "before committing. addon_new and addon_install write files and the client AddOns "
               "folder: call them only when the user asks."),

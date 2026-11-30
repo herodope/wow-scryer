@@ -25,7 +25,7 @@ wtl_url = 'http://localhost:5080'
 # projects_root = '%USERPROFILE%\projects'
 
 # A findings record (markdown with a '## Findings to verify' section) that
-# check_findings.py re-checks on patch day. Default: none.
+# check_findings.py re-checks on each scryer sync. Default: none.
 # findings = '%USERPROFILE%\notes\state-log.md'
 
 # luacheck.exe for addon lint.

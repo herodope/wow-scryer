@@ -12,7 +12,7 @@ other WoW versions is wrong here: Forever reuses and changes IDs.
 |---|---|
 | An ID or a name (spell, item, npc, quest, map, area, faction) | `data_resolve kind query` |
 | How a record changed across builds | `data_history id kind=` (or `table=`, `column=`) |
-| What a whole patch or hotfix changed | `patch_diff` / `hotfix_diff` (the patchday skill) |
+| What a whole patch or hotfix changed | `patch_diff` / `hotfix_diff` (the patches skill) |
 | A question that needs SQL | `data_schema table=` first, then `data_query sql` |
 | Which tables exist | `data_schema contains="spell"` |
 | What an enum or flag column means | `data_schema table= column=` |

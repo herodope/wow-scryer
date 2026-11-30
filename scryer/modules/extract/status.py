@@ -76,10 +76,10 @@ def status(cfg, src) -> dict:
     notes, nxt = [], None
     if cb and newest and dm_mod.version_key(cb.version) > dm_mod.version_key(newest):
         nxt = (f"The client is {cb.version}, newer than the newest extraction {newest}: the user "
-               "runs patch day (scryer patchday --dry-run first).")
+               "runs scryer sync (--dry-run first).")
     elif cb and newest is None:
-        nxt = "No Forever build is extracted: the user runs scryer patchday."
+        nxt = "No Forever build is extracted: the user runs scryer sync."
     if loaded and cb and loaded != cb.version:
         notes.append(f"WTL serves {loaded}; the client is {cb.version}")
-    notes.append("Extraction runs from the CLI (scryer extract run, scryer patchday), never as a tool.")
+    notes.append("Extraction runs from the CLI (scryer extract run, scryer sync), never as a tool.")
     return {"data": data, "notes": notes, "next_step": nxt}

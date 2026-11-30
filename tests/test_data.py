@@ -285,7 +285,7 @@ class ReadOnlyTest(Fixture):
             with self.assertRaises(sqlite3.Error):
                 conn.execute(f"ATTACH DATABASE '{self.root / 'x.db'}' AS x")
             self.assertEqual(db.row_count(path, conn, "T"), 1)
-        # build_db.py replaces wow.db on patch day: nothing may hold it open
+        # build_db.py replaces wow.db during scryer sync: nothing may hold it open
         os.replace(make_db(self.root / "w2.db", {"T": (["ID"], [(1,), (2,)])}), path)
         with db.connect(path) as conn:
             self.assertEqual(db.row_count(path, conn, "T"), 2)
@@ -314,7 +314,7 @@ class DataFixture(Fixture):
         self.new = make_db(self.out / "1.60.1.71139" / "wow.db", SPELL_DB)
         write(self.out / "1.60.1.71139" / "manifest.json",
               json.dumps({"tables": {"Light": {"layouthash": "ABCD1234", "rows": {"plain": 1}}}}))
-        # older build, CSVs only (Q9)
+        # older build, CSVs only (retention plan)
         write(self.out / "1.60.1.70500" / "db2_hotfixed" / "SpellName.csv",
               "ID,Name_lang\n6343,Thunderclap\n")
         write(self.out / "1.60.1.70500" / "db2_hotfixed" / "Light.csv",

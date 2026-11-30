@@ -168,7 +168,7 @@ def forever_builds(dm: ModuleType) -> list[BuildDir]:
 
 def not_retained(dm: ModuleType) -> list[str]:
     """Forever versions of the live product captured in builds.json with no
-    out/ folder. Beta-product entries are betas (Q9), never listed."""
+    out/ folder. Beta-product entries are betas (not retained), never listed."""
     raw = dm.load_builds()
     have = {b.version for b in build_dirs(dm)}
     out = set()

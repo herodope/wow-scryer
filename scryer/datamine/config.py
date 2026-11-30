@@ -183,7 +183,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 # The build index (buildConfig/cdnConfig per build) is two files, read as one
 # by load_builds(): the committed copy that ships with Scryer, and the user's
 # own captures in data_root, which fetch_builds.py writes. A clone never
-# changes on patch day, so `git pull` stays clean.
+# changes on each sync, so `git pull` stays clean.
 SHIPPED_BUILDS_JSON = REPO_ROOT / "builds.json"    # committed: the maintainer's captures
 BUILDS_JSON = Path("builds.json")                  # <data_root>/builds.json, set by configure()
 SOD_ALLOWLIST = REPO_ROOT / "sod_allowlist.json"   # committed: SoD tags known live in Forever

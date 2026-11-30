@@ -9,6 +9,7 @@
 `--config PATH` (or SCRYER_CONFIG) picks the config file; see scryer.core.config.
 A module adds commands by defining add_cli(subparsers, ctx) next to
 register(host); each parser it adds sets `_handler(args, ctx) -> exit code`.
+A top-level command added without help= is hidden from the usage line and -h.
 """
 from __future__ import annotations
 
@@ -32,6 +33,9 @@ def _parser(ctx=None) -> argparse.ArgumentParser:
     sub.add_parser("version", help="print the version")
     if ctx is not None:
         _module_commands(sub, ctx)
+    # A command added without help= is an alias: it runs, but the usage line and
+    # `scryer -h` leave it out.
+    sub.metavar = "{" + ",".join(a.dest for a in sub._choices_actions) + "}"
     return p
 
 

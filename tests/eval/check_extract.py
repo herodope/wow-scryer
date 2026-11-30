@@ -216,9 +216,9 @@ def check_pair(res: Result, cfg, ref_run: Reference, a: str, b: str, tmp: Path) 
     sp = summ["spells"]
     no_db = [v for v in (a, b) if not (Path(dm_mod.load_config(cfg).OUT_DIR) / v / "wow.db").is_file()]
     if no_db:
-        # Reachability reads both builds' wow.db; retention (Q9) drops it for older builds.
+        # Reachability reads both builds' wow.db; retention drops it for older builds.
         print(f"  skip  spells by reachability: no wow.db in data_root for {', '.join(no_db)} "
-              f"(Q9 retention); scryer: {sp.get('status')}"
+              f"(retention plan); scryer: {sp.get('status')}"
               + (f", removed spells {sp['removed_spells_unmeasured']}" if sp.get("removed_spells_unmeasured") else ""))
     elif sp.get("status") == "measured":
         res.check("spells by reachability", [sp["total"], sp["player"], sp["sod"], sp["unreachable"]],

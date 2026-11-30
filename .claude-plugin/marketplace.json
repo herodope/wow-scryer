@@ -9,7 +9,7 @@
     {
       "name": "scryer",
       "source": "./",
-      "description": "Scryer MCP server (api, data, extract, addon and kb modules) and its skills: api, data, addon, patchday.",
+      "description": "Scryer MCP server (api, data, extract, addon and kb modules) and its skills: api, data, addon, patches.",
       "version": "0.0.1",
       "category": "development"
     }

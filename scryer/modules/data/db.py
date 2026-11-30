@@ -6,7 +6,7 @@ statement looks like. ATTACH and DETACH are denied by the authorizer, so a
 query cannot bring in a second, writable database.
 
 No handle is held between calls. build_db.py replaces wow.db
-on patch day, and Windows refuses to replace a file another process has open.
+during scryer sync, and Windows refuses to replace a file another process has open.
 
 limit_query() bounds a caller-written statement: it is interrupted after a
 time limit (SQLite's progress handler), and no single string or blob may
