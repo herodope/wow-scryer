@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.png" alt="Scryer" width="640">
+  <img src="docs/assets/icon.png" alt="Scryer" width="128">
 </p>
 
 # Scryer
