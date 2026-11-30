@@ -294,7 +294,19 @@ class Profiles(unittest.TestCase):
         cfg.profile = "example"
         prof = profile_mod.load(cfg)
         self.assertEqual(prof.errors, [])
-        self.assertTrue(prof.style and prof.rules_md)
+        self.assertTrue(prof.rules_md)
+        self.assertFalse(prof.style, "a copied example profile must start with no blocking checks")
+        # The commented-out examples must still be valid once a user uncomments them.
+        import re
+        import tomllib
+        text = (cfg.data_root / "profiles" / "example" / "profile.toml").read_text(encoding="utf-8")
+        keys = ("# label = ", "# pattern = ", "# message = ")
+        live = "\n".join(l[2:] if l == "# [[scan.style]]" or l.startswith(keys) else l
+                         for l in text.splitlines())
+        rules = tomllib.loads(live)["scan"]["style"]
+        self.assertEqual([r["label"] for r in rules], ["OnUpdate", "StaticPopup"])
+        for r in rules:
+            re.compile(r["pattern"])
 
 
 class RegressNormal(unittest.TestCase):
