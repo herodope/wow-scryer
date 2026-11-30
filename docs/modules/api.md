@@ -89,6 +89,17 @@ case. `changed` is a regression to investigate; `source_moved` means only the
 FrameXML URL or line moved. `--old-script` runs a standalone `wowapi.py` for
 the old side instead of Scryer's lookup.
 
+## Libraries reference
+
+`references/libraries.md` (`code_rules libraries`) documents the common
+embedded libraries: LibStub, CallbackHandler, the Ace3 modules,
+LibSharedMedia-3.0, AceComm-3.0 with ChatThrottleLib, AceSerializer,
+LibSerialize, LibDeflate, LibDataBroker-1.1 and LibDBIcon-1.0. Each entry
+gives the use case, the API with file:line in the release read, links to the
+library's docs, and its Forever status (`.toc` Interface list and a scan
+against the index). It is hand-kept: re-read the library source and re-scan
+when a library or the client build changes.
+
 ## House rules
 
 General code rules ship in `references/`. The user's own rules live in their

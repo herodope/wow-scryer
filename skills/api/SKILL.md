@@ -1,6 +1,6 @@
 ---
 name: api
-description: WoW Forever addon and UI API work with Scryer's api tools. Use for any WoW addon, .toc, FrameXML, C_* API, event, taint, secret value or SavedVariables question, and for scanning or porting an addon. Look every API up; never answer from memory.
+description: WoW Forever addon and UI API work with Scryer's api tools. Use for any WoW addon, .toc, FrameXML, C_* API, event, taint, secret value or SavedVariables question, for embedded libraries (Ace3, AceComm, LibSharedMedia, LibDataBroker, LibDBIcon, LibStub), and for scanning or porting an addon. Look every API up; never answer from memory.
 ---
 
 # WoW UI API (Scryer)
@@ -19,6 +19,7 @@ of older clients is wrong here.
 | An event name fragment | `api_search UNIT_SPELLCAST mode=event` |
 | Anything touching auras, cooldowns, health, power, stats, identity, threat, casts, loss of control, event payloads | `secret_check [names]` |
 | A rule question (lifecycle, taint, Lua 5.1, timers, display of secrets) | `code_rules "topic"` |
+| Shared media, addon messages, broker/minimap button, profiles, or any embedded library | `code_rules libraries` (or `"shared media"`, `"addon communication"`) |
 | Addon code on disk | `scan_addon path` (`house_rules=false` for a third-party addon) |
 
 Reading results:
@@ -33,6 +34,14 @@ Reading results:
   them.
 - `build` is the client build the index describes; `doctor` flags an index
   older than the client.
+
+Libraries: for anything an addon shares with other addons, use the common
+library so it works with the rest of the UI: LibSharedMedia-3.0 for fonts,
+textures and sounds; AceComm-3.0 (it sends through ChatThrottleLib, the
+shared bandwidth queue) for addon messages; LibDataBroker-1.1 and
+LibDBIcon-1.0 for broker data and the minimap button; AceDB-3.0 for profiles.
+`code_rules libraries` gives each library's use, API with source lines and
+Forever status.
 
 Workflow for code:
 

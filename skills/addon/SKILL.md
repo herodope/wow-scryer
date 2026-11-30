@@ -1,6 +1,6 @@
 ---
 name: addon
-description: Creating and maintaining the user's own WoW Forever addon projects with Scryer. Use for "make a new addon", setting up rules/agents/hooks in an addon, linting an addon before a commit, the addon's .luacheckrc or intentional globals, and moving addons to a new client folder.
+description: Creating and maintaining the user's own WoW Forever addon projects with Scryer. Use for "make a new addon", setting up rules/agents/hooks in an addon, adding or embedding libraries (Ace3, LibSharedMedia, AceComm, LibDBIcon) in an addon, linting an addon before a commit, the addon's .luacheckrc or intentional globals, and moving addons to a new client folder.
 ---
 
 # Addon projects (Scryer)
@@ -19,6 +19,11 @@ description: Creating and maintaining the user's own WoW Forever addon projects 
   edit its files only when the user asks.
 - A new global goes under `## Intentional globals` in `.claude/CLAUDE.md`
   with a reason, then `addon_install` regenerates `.luacheckrc`.
+- Shared features use the common libraries (LibSharedMedia-3.0 for media,
+  AceComm-3.0 for addon messages, LibDataBroker-1.1/LibDBIcon-1.0 for the
+  minimap button, AceDB-3.0 for profiles); embed them under `Libs/` and list
+  `LibStub` under `## Intentional globals` (reason `library`). How to embed
+  and use each: `code_rules libraries`.
 - Never install into, lint with house rules or edit a third-party addon
   (`house_rules=false` to lint one). `addon_install` accepts only a registered
   addon or a folder directly under `projects_root`; for another folder of the

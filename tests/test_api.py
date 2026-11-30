@@ -294,6 +294,20 @@ class Rules(unittest.TestCase):
         secs = rules.match("addon-basics")
         self.assertTrue(secs and all(s.doc == "addon-basics" for s in secs))
 
+    def test_library_topics(self):
+        self.assertTrue(len(rules.match("libraries")) > 5)
+        for topic, heading in (("shared media", "LibSharedMedia-3.0"),
+                               ("LibSharedMedia", "LibSharedMedia-3.0"),
+                               ("addon communication", "AceComm-3.0"),
+                               ("AceComm", "AceComm-3.0"),
+                               ("minimap button", "LibDBIcon-1.0"),
+                               ("profiles", "AceDB-3.0"),
+                               ("embedding a library", "Embedding")):
+            secs = rules.match(topic)
+            self.assertTrue(secs and heading in secs[0].heading, (topic, [s.heading for s in secs]))
+        text = (Path(rules.paths.REFERENCES) / "libraries.md").read_text(encoding="utf-8")
+        self.assertTrue(text.isascii())
+
     def test_house_rules_from_profile(self):
         with tempfile.TemporaryDirectory() as t:
             rules_md = Path(t) / "rules.md"

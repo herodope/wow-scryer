@@ -59,6 +59,15 @@ function, mixin or template; copy Blizzard's usage.
 `code_rules checklist` is what wow-reviewer walks; `code_rules house` holds
 the user's house rules (this addon, never third-party ones).
 
+Anything the addon shares with other addons uses the common library for it,
+so it works with the rest of the user's UI: LibSharedMedia-3.0 for fonts,
+textures and sounds, AceComm-3.0 (with ChatThrottleLib) for addon messages,
+LibDataBroker-1.1 and LibDBIcon-1.0 for broker data and the minimap button,
+AceDB-3.0 for shared profiles. `code_rules libraries` has what each is for,
+its API with source lines, and its Forever status; `code_rules "shared
+media"` or `code_rules "addon communication"` returns one section. Adding a
+library to an addon that has none is a scope decision: name it in step 1.
+
 ## 4. Secret values
 
 `secret_check` every API, event and widget method touching auras, cooldowns,

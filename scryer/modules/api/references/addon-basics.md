@@ -48,7 +48,8 @@ Core.lua
 Config.lua
 ```
 
-Files load in listed order — dependencies first. `## Interface:` must match the
+Files load in listed order — dependencies first. Which libraries to embed and
+how to use them: the libraries doc (`code_rules libraries`). `## Interface:` must match the
 live client build or the addon shows as out of date. Confirm the current value
 against the client rather than guessing; `C_AddOns` and the `ExpansionConstants`
 system in the index carry version constants.

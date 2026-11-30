@@ -158,9 +158,11 @@ def register(host):
     @host.tool("code_rules", title="Addon code rules", description=(
         "Only the rule sections that match a topic, from Scryer's addon code rules (code-style), "
         "the secret-value model (secret-values), addon basics (layout, .toc, events, "
-        "SavedVariables) and the user's house rules (house; their own addons only, never a "
-        "third-party addon). Examples: 'zero cost unless enabled', 'taint', 'lua 5.1', 'timers', "
-        "'displaying secret data', 'saved variables', 'checklist'. A doc name returns that whole "
+        "SavedVariables), the common embedded libraries (libraries: Ace3, LibSharedMedia, "
+        "AceComm, LibDataBroker, LibDBIcon and others) and the user's house rules (house; their "
+        "own addons only, never a third-party addon). Examples: 'zero cost unless enabled', "
+        "'taint', 'lua 5.1', 'timers', 'displaying secret data', 'saved variables', 'shared media', "
+        "'addon communication', 'checklist'. A doc name returns that whole "
         "doc. No topic: the list of section headings."))
     def code_rules(topic: str = "", full: bool = False) -> dict:
         prof = profile_mod.load(_cfg(ctx))

@@ -8,6 +8,7 @@ Sources, in this order:
     code-style      references/code-style.md    rules for every addon
     secret-values   references/secret-values.md the secret-value and taint model
     addon-basics    references/addon-basics.md  layout, .toc, events, SavedVariables
+    libraries       references/libraries.md     the common embedded libraries and their use
     house           <profile>/rules.md          the user's house rules (own addons only)
 
 A section is a `##` or `###` heading with the text under it. Matching scores
@@ -23,7 +24,7 @@ from pathlib import Path
 from scryer.modules.api import paths
 
 DOCS = (("code-style", "code-style.md"), ("secret-values", "secret-values.md"),
-        ("addon-basics", "addon-basics.md"))
+        ("addon-basics", "addon-basics.md"), ("libraries", "libraries.md"))
 RE_HEADING = re.compile(r"^(#{2,3})\s+(.*)$")
 RE_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]+")
 STOP = {"the", "and", "for", "with", "how", "what", "when", "does", "can", "use", "not", "are",
