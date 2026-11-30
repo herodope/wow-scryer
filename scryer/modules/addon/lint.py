@@ -104,7 +104,8 @@ def run_scan(cfg, addon_dir: Path, house_rules: bool = True, no_nil: bool = True
     res = box["res"]
     hard = [f"{f[1]}:{f[2]}: [{f[0]}] {f[3]} - {f[4]}" for f in res.findings if f[0] in scan.BLOCKING]
     counts = ", ".join(f"{k} {v}" for k, v in res.counts.items() if v)
-    detail = f"{res.files} lua file(s); {counts or 'no findings'}"
+    libs = f" (+{res.lib_files} in library folders)" if res.lib_files else ""
+    detail = f"{res.files} lua file(s){libs}; {counts or 'no findings'}"
     if prof.errors:
         detail += "; profile errors: " + "; ".join(prof.errors)
     return Part("problems" if hard else "ok", detail, hard), res

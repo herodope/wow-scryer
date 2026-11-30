@@ -48,8 +48,10 @@ def lint_envelope(ctx, path: str, house_rules: bool = True, full: bool = False) 
     res = lint.lint(cfg, addon_dir, house_rules=house_rules)
     notes = []
     if res.scan_result is not None:
-        from scryer.modules.api import check_ids
+        from scryer.modules.api import check_ids, scan
         notes.append(check_ids(ctx, res.scan_result))
+        if res.scan_result.counts["LIB"]:
+            notes.append(scan.LIB_NOTE)
     rows, cut = cap_rows(res.scan_result.as_rows() if res.scan_result else [], full=full)
     lc_lines, lc_cut = cap_rows(res.luacheck.lines, limit=40, full=full)
     nxt = None

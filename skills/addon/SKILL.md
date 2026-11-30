@@ -14,7 +14,9 @@ description: Creating and maintaining the user's own WoW Forever addon projects 
 
 - Work in the project folder, never through the AddOns junction.
 - `addon_lint` blocking findings (luacheck warnings, MISSING/MOVED/EVENT/STYLE)
-  are fixed before a commit; SECRET, ID and NIL are leads to confirm.
+  are fixed before a commit; SECRET, ID and NIL are leads to confirm. LIB
+  findings are in an embedded library (`Libs/`): tell the user which library;
+  edit its files only when the user asks.
 - A new global goes under `## Intentional globals` in `.claude/CLAUDE.md`
   with a reason, then `addon_install` regenerates `.luacheckrc`.
 - Never install into, lint with house rules or edit a third-party addon

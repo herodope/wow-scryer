@@ -24,7 +24,7 @@ stays hand-edited.
 
 | Tool | Does |
 |---|---|
-| `addon_lint` | luacheck + scan_addon on a project folder or registered name; blocking: any luacheck warning and MISSING/MOVED/EVENT/STYLE; also validates literal spell/item IDs through the data module (leads). Read-only: luacheck runs with a `.luacheckrc` generated for the run in a temp file, never with one found in the folder |
+| `addon_lint` | luacheck + scan_addon on a project folder or registered name; blocking: any luacheck warning and MISSING/MOVED/EVENT/STYLE; LIB findings (in embedded library folders) are reported, never blocking; also validates literal spell/item IDs through the data module (leads). Read-only: luacheck runs with a `.luacheckrc` generated for the run in a temp file, never with one found in the folder |
 | `addon_new` | `scryer addon new` as a tool (writes files, the client AddOns folder) |
 | `addon_install` | `scryer addon install` as a tool, limited to a registered addon or a folder directly under `projects_root`; any other folder is installed from the CLI |
 

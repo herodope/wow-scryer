@@ -182,7 +182,8 @@ def register(host):
         "not in build), MOVED (old global now inside a C_* namespace), EVENT (event not in "
         "build), STYLE (non-ASCII, Lua 5.1 syntax, plus the profile's house rules when "
         "house_rules is true), ID (literal spell/item ID not in the extracted game data), "
-        "SECRET (secret-value risks), NIL (may return nothing), VERIFY "
+        "SECRET (secret-value risks), NIL (may return nothing), LIB (MISSING/MOVED/EVENT/SECRET "
+        "inside an embedded library folder, never blocking), VERIFY "
         "(undocumented globals to confirm). Use house_rules=false for third-party addons. "
         "MOVED and VERIFY are leads, not verdicts."))
     def scan_addon(path: str, house_rules: bool = True, no_nil: bool = False,
@@ -201,11 +202,13 @@ def register(host):
         if house_rules and not prof.style:
             notes.append("no house scan rules in the profile (profile.toml [[scan.style]])")
         notes.append(id_note)
+        if res.counts["LIB"]:
+            notes.append(scan.LIB_NOTE)
         nxt = None
         if res.blocking:
             nxt = (f"Fix the {res.blocking} MISSING/MOVED/EVENT/STYLE finding(s) before committing; "
                    "then SECRET, then NIL. api_lookup each MOVED name for the current API.")
-        return envelope({"path": res.path, "files": res.files, "counts": res.counts,
+        return envelope({"path": res.path, "files": res.files, "lib_files": res.lib_files, "counts": res.counts,
                          "findings": rows, "verify": vrows},
                         source=_source(db), verified="source-read", build=stamps.get("index_build"),
                         truncated=cut or vcut, notes=notes, next_step=nxt)
@@ -318,6 +321,8 @@ def _cli(args, ctx) -> int:
             return 0
         sys.stdout.write(scan.render(res, args.no_verify))
         print(id_note)
+        if res.counts["LIB"]:
+            print(scan.LIB_NOTE)
         return 1 if res.blocking else 0
     if c == "dump":
         from scryer.modules.api import rebuild, ui_dump

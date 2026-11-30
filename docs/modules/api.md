@@ -104,6 +104,13 @@ STYLE checks to `scan_addon` when `house_rules` is on.
   IDs kept in tables), through the data module when it is active, against
   the default extracted build; ID findings are leads. Without the data
   module the note says NOT MEASURED.
+- Embedded library folders (`Libs`, `libs`, `Lib`, at any depth below the
+  scanned folder; `scan.LIB_DIRS`) get only the MISSING, MOVED, EVENT and
+  SECRET checks, reported as LIB and never blocking: no STYLE, house rules,
+  NIL, VERIFY or ID checks. A library folder with another name
+  (`Libraries/`) is scanned as the addon's own code. Library APIs are not in
+  the index: a call into an embedded library shows as VERIFY in the addon's
+  own code.
 - The hand-written tables in `secret-values.md` (setters that take secrets,
   anchoring getters) are not regenerated; check them after a rebuild.
 - GlobalString names come from a retail snapshot.

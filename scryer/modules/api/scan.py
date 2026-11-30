@@ -19,11 +19,15 @@ Severities, worst first:
              anchoring getter (GetWidth, GetPoint, ...) in a file that feeds
              non-literal values to a widget setter that accepts secrets
   NIL        call to an API flagged MayReturnNothing
+  LIB        a MISSING, MOVED, EVENT or SECRET finding in an embedded library
+             folder (LIB_DIRS). Never blocking; no STYLE, NIL, VERIFY or ID
+             checks and no house rules run on library files
   VERIFY     capitalized global call not in the docs and not defined by the addon
              (FrameXML helper, undocumented global, or removed API: check in game)
 
-Skips library folders (LIB_DIRS) and comments. Static only: aliased locals and dynamic
-calls are not traced. MOVED and VERIFY are leads to confirm, not verdicts.
+Skips comments. Names a library defines excuse only calls inside library
+files; names the addon defines excuse only calls in the addon's own files.
+Static only: aliased locals and dynamic calls are not traced. MOVED and VERIFY are leads to confirm, not verdicts.
 Globals FrameXML defines (supplemental table) and names in known_globals.txt
 are left out of VERIFY; they never excuse MISSING or MOVED, which are checked
 first. The SECRET widget and event checks are per-file heuristics.
@@ -41,8 +45,12 @@ from pathlib import Path
 from scryer.modules.api import paths
 from scryer.modules.api.secrets import PLAYER_EXEMPT
 
-ORDER = {"MISSING": 0, "MOVED": 1, "EVENT": 2, "STYLE": 3, "ID": 4, "SECRET": 5, "NIL": 6}
+ORDER = {"MISSING": 0, "MOVED": 1, "EVENT": 2, "STYLE": 3, "ID": 4, "SECRET": 5, "NIL": 6, "LIB": 7}
 BLOCKING = ("MISSING", "MOVED", "EVENT", "STYLE")
+LIB_KINDS = ("MISSING", "MOVED", "EVENT", "SECRET")   # the checks library files get, reported as LIB
+LIB_NOTE = ("LIB findings are in embedded library folders and never block: the library calls an API this "
+            "build does not have, or handles values that can be secret. Tell the user which library; a newer "
+            "release of it may fix them. Edit a library's files only when the user asks.")
 
 RE_NS_CALL = re.compile(r"\b(C_[A-Za-z0-9_]+)\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 RE_GLOBAL_CALL = re.compile(r"(?<![.:\w])([A-Za-z_][A-Za-z0-9_]*)\s*\(")
@@ -87,6 +95,7 @@ class ScanResult:
     files: int
     findings: list[tuple] = field(default_factory=list)   # (severity, file, line, api, message)
     verify: dict = field(default_factory=dict)            # name -> ["file:line", ...]
+    lib_files: int = 0                                    # .lua files scanned in library folders
 
     @property
     def counts(self) -> dict:
@@ -261,27 +270,31 @@ def widget_findings(wsec, src, lines):
     return out
 
 
-def lua_files(path: Path) -> list[str]:
-    """The .lua files below path, outside embedded library folders. Folder
-    names are matched below path only, so a folder above the addon with a
-    library folder's name never hides the addon's own files."""
+def lua_files(path: Path, libraries: bool = False) -> list[str]:
+    """The .lua files below path outside embedded library folders, or with
+    libraries=True the ones inside them. Folder names are matched below path
+    only, so a folder above the addon with a library folder's name never
+    hides the addon's own files."""
     files = []
     for root, dirs, names in os.walk(path):
         dirs[:] = [d for d in dirs if d != ".git"]
         rel = os.path.relpath(root, path).split(os.sep)
-        if any(p in LIB_DIRS for p in rel):
-            continue  # embedded third-party libraries
+        if any(p in LIB_DIRS for p in rel) != libraries:
+            continue
         files += [os.path.join(root, n) for n in names if n.endswith(".lua")]
     return sorted(files)
 
 
 def scan(path, db: Path, *, no_nil=False, no_style=False, house_style=(), official_only=False,
          no_predicates=False, known_path: Path | None = None) -> ScanResult:
-    """house_style: extra (label, regex, message) STYLE rules, from the profile."""
+    """house_style: extra (label, regex, message) STYLE rules, from the profile.
+    Files in library folders get only the LIB_KINDS checks, reported as LIB."""
     path = Path(path)
     files = lua_files(path)
     if not files:
-        raise FileNotFoundError(f"no .lua files under {path}")
+        raise FileNotFoundError(f"no .lua files under {path} outside library folders "
+                                f"({', '.join(LIB_DIRS)})")
+    lib_files = lua_files(path, libraries=True)
     style_rules = [] if no_style else CORE_STYLE + [(r.label, r.pattern, r.message) if hasattr(r, "label") else r
                                                     for r in house_style]
     c = _ro(db)
@@ -295,11 +308,14 @@ def scan(path, db: Path, *, no_nil=False, no_style=False, house_style=(), offici
     known = load_known(known_path)
     verify = defaultdict(list)
 
-    # pass 1: names the addon defines itself, so they are not flagged
-    local_defs, sources, style_hits = set(), {}, []
-    for f in files:
+    # pass 1: names the addon (or, for library files, the libraries) define
+    # themselves, so they are not flagged
+    local_defs, lib_defs, sources, style_hits = set(), set(), {}, []
+    lib_set = set(lib_files)
+    for f in files + lib_files:
+        is_lib = f in lib_set
         raw = Path(f).read_text(encoding="utf-8", errors="replace")
-        if not no_style:
+        if not no_style and not is_lib:
             rel = os.path.relpath(f, path)
             for ln, text in enumerate(raw.split("\n"), 1):
                 bad = sorted({ch for ch in text if ord(ch) > 127})
@@ -307,44 +323,46 @@ def scan(path, db: Path, *, no_nil=False, no_style=False, house_style=(), offici
                     shown = " ".join(f"U+{ord(ch):04X}" for ch in bad[:4])
                     style_hits.append(("STYLE", rel, ln, "non-ASCII", f"non-ASCII character(s) {shown}"))
         src = RE_COMMENT.sub("", raw)
-        sources[f] = src
-        local_defs.update(RE_LOCAL_DEF.findall(src))
+        sources[f] = (src, is_lib)
+        (lib_defs if is_lib else local_defs).update(RE_LOCAL_DEF.findall(src))
 
     findings, seen = [], set()
-    for f, src in sources.items():
+    for f, (src, is_lib) in sources.items():
         rel = os.path.relpath(f, path)
         lines = src.split("\n")
+        defs = lib_defs if is_lib else local_defs
+        out = []
         for ln, text in enumerate(lines, 1):
             for ns, name in RE_NS_CALL.findall(text):
                 full = f"{ns}.{name}"
                 if full not in fns:
                     alt = [x for x in bare_to_ns.get(name, []) if x != full]
                     hint = f" — did you mean {', '.join(alt[:3])}?" if alt else ""
-                    findings.append(("MISSING", rel, ln, full, f"not in this build{hint}"))
+                    out.append(("MISSING", rel, ln, full, f"not in this build{hint}"))
                 else:
                     for sev, msg in flags_for(fns[full]) + predicate_findings(preds, full, text):
-                        findings.append((sev, rel, ln, full, msg))
+                        out.append((sev, rel, ln, full, msg))
             for name in RE_GLOBAL_CALL.findall(text):
-                if name in LUA_BUILTINS or name in local_defs or name in known:
+                if name in LUA_BUILTINS or name in defs or name in known:
                     continue
                 if name in globals_:
                     for sev, msg in flags_for(globals_[name]) + predicate_findings(preds, name, text):
-                        findings.append((sev, rel, ln, name, msg))
+                        out.append((sev, rel, ln, name, msg))
                 elif name in bare_to_ns and name[0].isupper():
-                    findings.append(("MOVED", rel, ln, name,
-                                     f"not a documented global — {', '.join(bare_to_ns[name][:3])} exists; likely moved, verify"))
-                elif name[0].isupper() and not name.isupper() and name not in fx_known:
+                    out.append(("MOVED", rel, ln, name,
+                                f"not a documented global — {', '.join(bare_to_ns[name][:3])} exists; likely moved, verify"))
+                elif name[0].isupper() and not name.isupper() and name not in fx_known and not is_lib:
                     verify[name].append(f"{rel}:{ln}")
-            for label, rx, msg in style_rules:
+            for label, rx, msg in ([] if is_lib else style_rules):
                 if rx.search(text):
-                    findings.append(("STYLE", rel, ln, label, msg))
+                    out.append(("STYLE", rel, ln, label, msg))
             for ev in RE_EVENT.findall(text):
                 if ev not in events:
-                    findings.append(("EVENT", rel, ln, ev, "event not in this build"))
+                    out.append(("EVENT", rel, ln, ev, "event not in this build"))
             for sev, ev, msg in event_findings(wsec, text, events):
-                findings.append((sev, rel, ln, ev, msg))
+                out.append((sev, rel, ln, ev, msg))
         for ln, api, msg in widget_findings(wsec, src, lines):
-            findings.append(("SECRET", rel, ln, api, msg))
+            out.append(("SECRET", rel, ln, api, msg))
         # event names used as table keys / dispatch (handlers.FOO = ...), whole file
         for m in RE_EVENT_TABLE.finditer(src):
             ev = m.group(1)
@@ -353,13 +371,16 @@ def scan(path, db: Path, *, no_nil=False, no_style=False, house_style=(), offici
             is_handler = re.search(rf"(?:\.{ev}\s*=|\[\s*[\"']{ev}[\"']\s*\]|function\s+\w+[.:]{ev}\s*\()", line)
             if is_handler and ev not in events and (rel, ev) not in seen:
                 seen.add((rel, ev))
-                findings.append(("EVENT", rel, ln, ev, "handler for an event not in this build"))
+                out.append(("EVENT", rel, ln, ev, "handler for an event not in this build"))
+        if is_lib:
+            out = [("LIB", r, ln, api, f"{sev}: {msg}") for sev, r, ln, api, msg in out if sev in LIB_KINDS]
+        findings += out
 
     findings += style_hits
     if no_nil:
         findings = [x for x in findings if x[0] != "NIL"]
     findings.sort(key=lambda x: (ORDER[x[0]], x[1], x[2]))
-    return ScanResult(str(path), str(db), len(files), findings, dict(verify))
+    return ScanResult(str(path), str(db), len(files), findings, dict(verify), len(lib_files))
 
 
 # A call whose last name segment mentions Spell or Item and whose first
@@ -389,7 +410,8 @@ def literal_ids(path) -> list[tuple]:
 
 def render(res: ScanResult, no_verify: bool = False) -> str:
     counts = res.counts
-    out = [f"scanned {res.files} lua files against {os.path.basename(res.db)}",
+    libs = f" (+{res.lib_files} in library folders)" if res.lib_files else ""
+    out = [f"scanned {res.files} lua files{libs} against {os.path.basename(res.db)}",
            "  " + "  ".join(f"{k}:{counts.get(k, 0)}" for k in ORDER)]
     if res.verify and not no_verify:
         out.append(f"  VERIFY:{len(res.verify)} unique names")

@@ -39,7 +39,8 @@ Workflow for code:
 3. `secret_check` every API, event and widget method on the list above, and
    pick a display path before writing code (`code_rules "displaying secret data"`).
 4. Write the code, re-check each call, then `scan_addon` it and fix MISSING,
-   MOVED, EVENT and STYLE first, then SECRET, then NIL.
+   MOVED, EVENT and STYLE first, then SECRET, then NIL. LIB findings are in
+   an embedded library: report them, never block on them.
 5. Report in the fixed words: "API index-verified", "supplemental,
    unverified", "scan_addon clean on <files>", and "in-game verified" only
    when the user confirms it in the client.

@@ -252,6 +252,32 @@ class IndexAndLookup(unittest.TestCase):
         self.assertEqual(res.files, 1)
         self.assertIn(("MISSING", "C_Spell.Missing"), {(f[0], f[3]) for f in res.findings})
 
+    def test_scan_reports_library_findings_as_lib(self):
+        addon = self.root / "Demo3"
+        (addon / "Libs" / "LibX").mkdir(parents=True)
+        (addon / "Modules" / "Lib").mkdir(parents=True)
+        (addon / "Core.lua").write_text("local lib = LibX()\nC_Spell.GetSpellName(1)\n", encoding="utf-8")
+        (addon / "Libs" / "LibX" / "LibX.lua").write_text(
+            "function LibX() return {} end\n"
+            "C_Spell.Missing()\n"                      # MISSING -> LIB
+            "goto skip\n"                              # STYLE: not checked in libraries
+            "local s = 'café'\n"                  # non-ASCII: not checked in libraries
+            "local n = C_Spell.GetSpellName(1)\n"      # NIL: not checked in libraries
+            "local h = UnitHealthMax('target')\n",     # SECRET -> LIB
+            encoding="utf-8")
+        (addon / "Modules" / "Lib" / "y.lua").write_text('f:RegisterEvent("NOT_AN_EVENT")\n', encoding="utf-8")
+        rule = profile_mod.StyleRule("goto", __import__("re").compile(r"goto"), "house")
+        res = scan.scan(addon, self.db, house_style=[rule], known_path=self.known)
+        self.assertEqual((res.files, res.lib_files), (1, 2))
+        lib = {(f[1].replace("\\", "/"), f[3], f[4].split(":")[0]) for f in res.findings if f[0] == "LIB"}
+        self.assertEqual(lib, {("Libs/LibX/LibX.lua", "C_Spell.Missing", "MISSING"),
+                               ("Libs/LibX/LibX.lua", "UnitHealthMax", "SECRET"),
+                               ("Modules/Lib/y.lua", "NOT_AN_EVENT", "EVENT")})
+        self.assertEqual(res.blocking, 0)                  # LIB never blocks; Core.lua is clean
+        self.assertEqual(res.counts["NIL"], 1)             # only Core.lua's GetSpellName
+        self.assertIn("LibX", res.verify)                  # a library global is still a lead in the addon's code
+        self.assertIn("+2 in library folders", scan.render(res))
+
     def test_regress_same_db_is_identical(self):
         counts, shown = regress.regress(self.db, self.db, sample=5)
         self.assertEqual(counts["changed"], 0, shown)
