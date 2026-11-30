@@ -252,6 +252,25 @@ class IndexAndLookup(unittest.TestCase):
         self.assertEqual(res.files, 1)
         self.assertIn(("MISSING", "C_Spell.Missing"), {(f[0], f[3]) for f in res.findings})
 
+    def test_event_handler_detection_skips_constants(self):
+        addon = self.root / "Demo4"
+        addon.mkdir(exist_ok=True)
+        (addon / "Core.lua").write_text(
+            "ChatThrottleLib.MAX_CPS = 800\n"                # constant: not a handler
+            "addon.DEBUG_MODE = true\n"                      # constant
+            "addon.SOME_LIMIT = MAX_LIMIT_DEFAULT\n"         # constant from a constant
+            "addon.LABEL_TEXT = 'x'\n"                       # string
+            "if x.OTHER_FLAG == 1 then end\n"                # comparison
+            "handlers.FAKE_EVENT_A = function() end\n"       # handlers: flagged
+            "handlers.FAKE_EVENT_B = OnFakeB\n"
+            "handlers.FAKE_EVENT_C = self.OnFakeC -- note\n"
+            "function addon:FAKE_EVENT_D() end\n"
+            "handlers.SPELLS_CHANGED = function() end\n",    # real event: not flagged
+            encoding="utf-8")
+        res = scan.scan(addon, self.db, known_path=self.known)
+        events = sorted(f[3] for f in res.findings if f[0] == "EVENT")
+        self.assertEqual(events, ["FAKE_EVENT_A", "FAKE_EVENT_B", "FAKE_EVENT_C", "FAKE_EVENT_D"])
+
     def test_scan_reports_library_findings_as_lib(self):
         addon = self.root / "Demo3"
         (addon / "Libs" / "LibX").mkdir(parents=True)

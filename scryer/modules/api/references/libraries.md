@@ -227,10 +227,9 @@ Forever rules for comms:
   is true, and pass a `callbackFn` when delivery matters, so a dropped
   message is noticed instead of lost silently.
 - Forever scan of AceComm-3.0 + ChatThrottleLib: no real findings. It reports
-  one MOVED (`RegisterAddonMessagePrefix` in the fallback branch behind
-  `if C_ChatInfo`, AceComm-3.0.lua:63, which never runs on Forever) and three
-  EVENT (ChatThrottleLib constants such as `ChatThrottleLib.MAX_CPS = 800`
-  read as event handlers). In an addon these show as LIB findings.
+  one MOVED, `RegisterAddonMessagePrefix` in the fallback branch behind
+  `if C_ChatInfo` (AceComm-3.0.lua:63), which never runs on Forever. In an
+  addon that embeds AceComm it shows as one LIB finding.
 
 ## Serialization and compression: AceSerializer-3.0, LibSerialize, LibDeflate
 

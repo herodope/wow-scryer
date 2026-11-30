@@ -56,6 +56,12 @@ RE_NS_CALL = re.compile(r"\b(C_[A-Za-z0-9_]+)\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)\s*
 RE_GLOBAL_CALL = re.compile(r"(?<![.:\w])([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 RE_EVENT = re.compile(r"Register(?:Unit)?Event\s*\(\s*[\"']([A-Z0-9_]+)[\"']")
 RE_EVENT_TABLE = re.compile(r"\b([A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+)\b")
+# The value of `t.EVENT_NAME = <value>` that makes it an event handler: an
+# inline function or a function name (an identifier with a lowercase letter,
+# not true/false/nil). A number, string, table or ALL_CAPS constant makes it
+# a constant (ChatThrottleLib.MAX_CPS = 800), and `==` a comparison.
+HANDLER_VALUE = (r"(?!=)\s*(?:function\b"
+                 r"|(?!(?:true|false|nil)\b)(?=[\w.:]*[a-z])[A-Za-z_][\w.:]*\s*(?:[,;)]|--|$))")
 RE_LOCAL_DEF = re.compile(r"(?:local\s+function\s+|function\s+|local\s+)([A-Za-z_][A-Za-z0-9_]*)")
 # Text output uses ASCII punctuation: redirected, Python writes the console
 # code page (cp1252 on most Windows installs), which UTF-8 readers show as
@@ -368,7 +374,8 @@ def scan(path, db: Path, *, no_nil=False, no_style=False, house_style=(), offici
             ev = m.group(1)
             ln = src.count("\n", 0, m.start()) + 1
             line = lines[ln - 1]
-            is_handler = re.search(rf"(?:\.{ev}\s*=|\[\s*[\"']{ev}[\"']\s*\]|function\s+\w+[.:]{ev}\s*\()", line)
+            is_handler = re.search(rf"(?:\.{ev}\s*={HANDLER_VALUE}|\[\s*[\"']{ev}[\"']\s*\]|function\s+\w+[.:]{ev}\s*\()",
+                                   line)
             if is_handler and ev not in events and (rel, ev) not in seen:
                 seen.add((rel, ev))
                 out.append(("EVENT", rel, ln, ev, "handler for an event not in this build"))
