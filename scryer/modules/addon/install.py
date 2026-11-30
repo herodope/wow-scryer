@@ -19,6 +19,13 @@ Writes, all of it git-ignored by the addon template except AGENTS.md:
 
 Idempotent: a re-run replaces only what it manages. Never creates or edits a
 root CLAUDE.md, and never registers an MCP server.
+
+.claude/CLAUDE.md is loaded as instructions in every session, so the .toc
+values it quotes (## Notes, ## Interface, file names) pass through
+common.toc_text: one capped line inside a code span, with no backticks or
+angle brackets. The folder name must match common.ADDON_DIR_RE. The MCP tool
+installs only into the user's own folders (tool_target_error); the CLI
+installs anywhere the user points it.
 """
 from __future__ import annotations
 
@@ -34,6 +41,7 @@ HOOK_SCRIPT = "post_edit.py"
 HOOK_TIMEOUT = 60           # post_edit.py runs two checks of up to 20 s each
 RULES_FILE = "wow-rules.md"
 PRE_COMMIT_MARK = "Installed by Scryer"
+MAX_FILES_LISTED = 40
 GLOBALS_HEADING = re.compile(r"^## Intentional globals[ \t]*$", re.M | re.I)
 
 # Read-only tools an addon session may call without a prompt, per module.
@@ -114,8 +122,15 @@ def render(text: str, subs: dict) -> str:
 
 def managed_block(name: str, toc: Path, meta: dict, files: list[str], p: Paths, cfg) -> str:
     number, source = common.interface(cfg)
-    file_lines = "\n".join(f"  - `{f}`" for f in files) or "  - (none listed in the .toc yet)"
+    shown = [f"  - `{common.toc_text(f, 120)}`" for f in files[:MAX_FILES_LISTED]]
+    if len(files) > MAX_FILES_LISTED:
+        shown.append(f"  - ... {len(files) - MAX_FILES_LISTED} more in the .toc")
+    file_lines = "\n".join(shown) or "  - (none listed in the .toc yet)"
     sv = ", ".join(f"`{x}`" for x in common.saved_variables(meta)) or "(none)"
+    notes = common.toc_text(meta.get("Notes"))
+    purpose = f"`{notes}` (the .toc's ## Notes)" if notes else "(add ## Notes to the .toc)"
+    toc_iface = meta.get("Interface", "?")
+    toc_iface = toc_iface if re.fullmatch(r"[\d, ]{1,40}", toc_iface) else "(not a number)"
     link = f" (junctioned as `{p.addons}/{name}`)" if p.addons else ""
     ui = f"`{p.ui_source}`" if p.ui_source else "(none: run `scryer api dump`)"
     lint = f'"{p.python}" "{p.main}"' + "".join(f' "{a}"' for a in p.config_args)
@@ -131,10 +146,10 @@ by Scryer on every install; loaded every session).
 
 ## Addon: {name}
 
-- Purpose: {meta.get("Notes") or "(add ## Notes to the .toc)"}
-- Interface: {meta.get("Interface", "?")} (Scryer: {number}, {source})
+- Purpose: {purpose}
+- Interface: {toc_iface} (Scryer: {number}, {source})
 - SavedVariables: {sv}
-- Files (from {toc.name}):
+- Files (from `{common.toc_text(toc.name, 120)}`):
 {file_lines}
 
 ## Paths
@@ -357,6 +372,24 @@ def install_pre_commit(addon_dir: Path, p: Paths) -> str:
 # --- main ---------------------------------------------------------------------
 
 
+def tool_target_error(cfg, addon_dir) -> str | None:
+    """Why the addon_install tool must not install into addon_dir, or None.
+    The tool installs only into the user's own folders: an addon already in
+    the registry (at that path), or a direct child of projects_root. Anything
+    else (a downloaded or third-party addon) the user installs from the CLI."""
+    addon_dir = Path(os.path.realpath(addon_dir))
+    hit = common.find_addon(cfg, addon_dir)
+    if hit and common.same_path(os.path.realpath(hit[1]), addon_dir):
+        return None
+    root = cfg.projects_root
+    if root is not None and common.same_path(addon_dir.parent, os.path.realpath(root)):
+        return None
+    where = f"directly under projects_root ({common.norm(root)})" if root else "under projects_root (not set)"
+    return (f"addon_install installs only into a registered addon or a folder {where}; "
+            f"{common.norm(addon_dir)} is neither. If it is the user's own addon, the user runs: "
+            f'scryer addon install "{common.norm(addon_dir)}"')
+
+
 def install(cfg, addon_dir, active: set[str] | None = None) -> dict:
     """Installs into addon_dir and records it in the registry. Returns what
     was written."""
@@ -371,6 +404,9 @@ def install(cfg, addon_dir, active: set[str] | None = None) -> dict:
         raise common.AddonError(f"no .toc in {addon_dir}")
     active = set(active) if active is not None else set(READ_ONLY_TOOLS)
     name = addon_dir.name
+    if not common.ADDON_DIR_RE.match(name):
+        raise common.AddonError(f"folder name {common.toc_text(name, 80)!r} has characters Scryer does not "
+                                "render (letters, digits, _ ! . + - and spaces only)")
     meta, files = common.parse_toc(toc)
     reg = common.load_registry(cfg)
     prev = reg.get(name, {})
@@ -390,6 +426,10 @@ def install(cfg, addon_dir, active: set[str] | None = None) -> dict:
                  "managed_dirs": dirs, "managed_allow": allow, "managed_deny": deny}
     common.save_registry(cfg, reg)
     notes = []
+    dropped = [x for x in common.saved_variables_raw(meta) if not common.IDENT.match(x)]
+    if dropped:
+        notes.append("SavedVariables entries that are not Lua identifiers were left out of .luacheckrc "
+                     "and .claude/CLAUDE.md: " + ", ".join(repr(common.toc_text(x, 60)) for x in dropped[:5]))
     if not p.ui_source:
         notes.append("no UI source tree: run scryer api dump (or clone the Gethe fallback)")
     if not p.luacheck:

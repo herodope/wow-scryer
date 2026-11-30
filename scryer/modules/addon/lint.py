@@ -1,8 +1,11 @@
 """luacheck plus scan_addon on one addon: the check behind addon_lint, the
 PostToolUse hook and the git pre-commit hook.
 
-luacheck runs with the addon's .luacheckrc; when the addon has none, a
-generated one is written to a temporary file for the run, so linting never
+luacheck always runs with a .luacheckrc generated for the run into a
+temporary file, never with a .luacheckrc found in the addon folder: luacheck
+executes its config as Lua with the full standard library, so a folder's own
+config is code from whoever wrote the folder. The generated file holds the
+same content install writes into the addon (for editors), so lint never
 writes into the addon. scan_addon runs in-process against the API index the
 tools use, with the profile's house rules (the user's own addons).
 
@@ -12,6 +15,7 @@ EVENT, STYLE. SECRET and NIL are reported, not blocking.
 from __future__ import annotations
 
 import os
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -50,17 +54,16 @@ def run_luacheck(cfg, addon_dir: Path, files: list[str] | None = None, timeout: 
         return Part("not run", "luacheck is not configured (luacheck = '<path to luacheck.exe>' in scryer.toml)")
     if not Path(exe).is_file():
         return Part("not run", f"luacheck not found at {exe}")
-    rc = addon_dir / luacheckrc.FILE
-    tmp = None
+    fd, tmp = tempfile.mkstemp(suffix=".luacheckrc")
+    os.close(fd)
     try:
-        if not rc.is_file():
-            fd, tmp = tempfile.mkstemp(suffix=".luacheckrc")
-            os.close(fd)
+        try:
             luacheckrc.write(addon_dir, cfg, Path(tmp))
-            rc = Path(tmp)
+        except (OSError, sqlite3.Error) as exc:
+            return Part("failed", f"could not generate the .luacheckrc, luacheck NOT run: {exc}")
         targets = files or ["."]
         try:
-            r = subprocess.run([str(exe), "--config", str(rc), "--codes", "--no-color",
+            r = subprocess.run([str(exe), "--config", tmp, "--codes", "--no-color",
                                 "--formatter", "plain", *targets],
                                cwd=addon_dir, capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -68,10 +71,9 @@ def run_luacheck(cfg, addon_dir: Path, files: list[str] | None = None, timeout: 
         except OSError as exc:
             return Part("failed", f"luacheck did not run: {exc}")
     finally:
-        if tmp:
-            os.unlink(tmp)
+        os.unlink(tmp)
     if r.returncode == 0:
-        return Part("ok", "no warnings" + ("" if not tmp else " (generated .luacheckrc)"))
+        return Part("ok", "no warnings")
     out = [ln for ln in (r.stdout + r.stderr).splitlines() if ln.strip()]
     return Part("problems", f"luacheck exited {r.returncode}", out or [f"luacheck exited {r.returncode}"])
 

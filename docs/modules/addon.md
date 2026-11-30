@@ -24,9 +24,9 @@ stays hand-edited.
 
 | Tool | Does |
 |---|---|
-| `addon_lint` | luacheck + scan_addon on a project folder or registered name; blocking: any luacheck warning and MISSING/MOVED/EVENT/STYLE; also validates literal spell/item IDs through the data module (leads). Read-only: with no `.luacheckrc` it lints with a generated one in a temp file |
+| `addon_lint` | luacheck + scan_addon on a project folder or registered name; blocking: any luacheck warning and MISSING/MOVED/EVENT/STYLE; also validates literal spell/item IDs through the data module (leads). Read-only: luacheck runs with a `.luacheckrc` generated for the run in a temp file, never with one found in the folder |
 | `addon_new` | `scryer addon new` as a tool (writes files, the client AddOns folder) |
-| `addon_install` | `scryer addon install` as a tool |
+| `addon_install` | `scryer addon install` as a tool, limited to a registered addon or a folder directly under `projects_root`; any other folder is installed from the CLI |
 
 ## CLI
 
@@ -58,11 +58,18 @@ template's `.gitignore`:
   `Constants`, FrameXML globals except LEGACY records, `known_globals.txt`;
   39,466 names at 1.60.1.71139); writable globals are the `.toc`
   SavedVariables, `## Intentional globals` in `.claude/CLAUDE.md`, and
-  `SlashCmdList`.
+  `SlashCmdList`. Only Lua identifiers are written: luacheck runs the file as
+  Lua, so a SavedVariables entry that is not an identifier is left out (install
+  says so). The file is for editors; Scryer's own lint generates a fresh copy
+  for each run and never runs this one. It is regenerated on every install, so
+  hand edits are lost: add globals under `## Intentional globals` instead.
 - `.claude/CLAUDE.md`: a managed block between `<!-- scryer:begin/end -->`
   (rules pointer, addon facts, resolved paths, commands), regenerated each
   install; everything outside it, including `## Intentional globals`, is the
-  user's.
+  user's. Values from the `.toc` (`## Notes`, `## Interface`, file names) are
+  quoted as one capped line in a code span, without backticks or angle
+  brackets, because the file loads as instructions every session. Install
+  refuses a folder name outside letters, digits, `_ ! . + -` and spaces.
 - `.claude/settings.json`: the PostToolUse hook, `additionalDirectories` (UI
   source, client AddOns), allow rules (Scryer's read-only MCP tools of active
   modules, `scryer addon lint`, luacheck, read-only git) and Edit deny rules

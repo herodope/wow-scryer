@@ -18,6 +18,7 @@ import json
 import os
 import re
 import subprocess
+import unicodedata
 from pathlib import Path
 
 from scryer.core import winpaths
@@ -28,6 +29,12 @@ TEMPLATES = MODULE_DIR / "templates"
 HOOKS = MODULE_DIR / "hooks"
 REGISTRY = "addons.json"
 NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
+# A Lua global name. Every name written into a .luacheckrc must match it:
+# luacheck runs that file as Lua.
+IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# Folder names install accepts. They are rendered into markdown and paths,
+# so backticks, angle brackets, brackets and control characters are refused.
+ADDON_DIR_RE = re.compile(r"^[\w!.+\- ]+$")
 
 
 class AddonError(Exception):
@@ -177,8 +184,24 @@ def toc_list(meta: dict, key: str) -> list[str]:
     return [x.strip() for x in meta.get(key, "").split(",") if x.strip()]
 
 
-def saved_variables(meta: dict) -> list[str]:
+def saved_variables_raw(meta: dict) -> list[str]:
     return toc_list(meta, "SavedVariables") + toc_list(meta, "SavedVariablesPerCharacter")
+
+
+def saved_variables(meta: dict) -> list[str]:
+    """The .toc's SavedVariables that are Lua identifiers; anything else is dropped."""
+    return [x for x in saved_variables_raw(meta) if IDENT.match(x)]
+
+
+def toc_text(text, limit: int = 200) -> str:
+    """A .toc value made safe to quote in a markdown code span: one line, no
+    control or format characters, no backticks or angle brackets (which could
+    close the code span or forge a managed-block marker), capped at `limit`.
+    The .toc is the addon author's text; this keeps it data, not markup."""
+    s = str(text or "").splitlines()[0] if str(text or "").strip() else ""
+    s = "".join(" " if unicodedata.category(c)[0] in "CZ" and c != " " else c for c in s)
+    s = " ".join(s.replace("`", "'").replace("<", "(").replace(">", ")").split())
+    return s if len(s) <= limit else s[:limit - 1] + "…"
 
 
 def set_toc_interface(addon_dir, number: int, dry: bool = False) -> str | None:

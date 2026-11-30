@@ -74,7 +74,8 @@ def register(host):
         "luacheck plus scan_addon on one of the user's addon projects (a folder path or a "
         "registered addon name), the same checks the edit hook and the git pre-commit hook run. "
         "Blocking: any luacheck warning and MISSING/MOVED/EVENT/STYLE findings; SECRET, ID "
-        "and NIL are leads. house_rules=false for an addon that is not the user's own."))
+        "and NIL are leads. house_rules=false for an addon that is not the user's own. Runs "
+        "nothing from the folder: luacheck uses a .luacheckrc Scryer generates for the run."))
     def addon_lint(path: str, house_rules: bool = True, full: bool = False) -> dict:
         return lint_envelope(ctx, path, house_rules, full)
 
@@ -94,10 +95,15 @@ def register(host):
         "(Re)install Scryer's per-addon files into one of the user's addon projects: .luacheckrc, "
         "the managed block of .claude/CLAUDE.md, .claude/settings.json (edit hook, permissions), "
         ".claude/rules/wow-rules.md, .claude/agents/, AGENTS.md and the git pre-commit hook, and "
-        "register it. Safe to repeat. Never for third-party addons."))
+        "register it. Safe to repeat. Only a registered addon or a folder directly under "
+        "projects_root; never for third-party addons."))
     def addon_install(path: str) -> dict:
         cfg = _need_cfg(ctx)
-        out = install.install(cfg, _resolve(cfg, path), _active(ctx))
+        target = _resolve(cfg, path)
+        err = install.tool_target_error(cfg, target)
+        if err:
+            raise common.AddonError(err)
+        out = install.install(cfg, target, _active(ctx))
         return envelope(out, source=SOURCE, verified="measured", notes=out.pop("notes"))
 
 

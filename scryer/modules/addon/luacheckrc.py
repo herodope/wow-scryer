@@ -10,6 +10,10 @@ standard table (string.split, table.wipe) becomes a field of that table.
 globals (writable) are the addon's own: SavedVariables and
 SavedVariablesPerCharacter from its .toc, the names under
 `## Intentional globals` in its .claude/CLAUDE.md, and SlashCmdList.
+
+luacheck runs the file as Lua with the full standard library, so every name
+written into it is a Lua identifier (common.IDENT) and nothing else from the
+addon's files reaches it; a .toc entry that is not an identifier is left out.
 """
 from __future__ import annotations
 
@@ -19,7 +23,8 @@ from pathlib import Path
 
 from scryer.modules.addon import common
 
-IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+IDENT = common.IDENT
+_STAMP = re.compile(r"[^\w.\- ]")
 SUPP_GLOBAL_KINDS = ("function", "table", "mixin", "frame", "font", "globalstring", "color")
 LUA_STD_TABLES = {"string", "table", "math", "os", "io", "coroutine", "debug", "package", "bit"}
 ALWAYS_WRITABLE = ["SlashCmdList"]
@@ -95,7 +100,7 @@ def addon_globals(addon_dir) -> list[str]:
 
 
 def _lua_list(names, indent="    ", per_line=6) -> str:
-    items = [f'"{n}"' for n in sorted(names)]
+    items = [f'"{n}"' for n in sorted(names) if IDENT.match(n)]
     return "\n".join(indent + ", ".join(items[i:i + per_line]) + ","
                      for i in range(0, len(items), per_line))
 
@@ -104,6 +109,7 @@ def render(addon_dir, db: Path, known: Path, build: str | None = None) -> str:
     read, fields = wow_globals(db, known)
     mine = addon_globals(addon_dir)
     read -= set(mine)
+    build = _STAMP.sub("", build)[:64] if build else None
     std_ext = "\n".join(
         f"    {t} = {{ fields = {{ {', '.join(n + ' = {}' for n in sorted(fs))} }} }},"
         for t, fs in sorted(fields.items()))

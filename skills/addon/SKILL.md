@@ -18,7 +18,9 @@ description: Creating and maintaining the user's own WoW Forever addon projects 
 - A new global goes under `## Intentional globals` in `.claude/CLAUDE.md`
   with a reason, then `addon_install` regenerates `.luacheckrc`.
 - Never install into, lint with house rules or edit a third-party addon
-  (`house_rules=false` to lint one).
+  (`house_rules=false` to lint one). `addon_install` accepts only a registered
+  addon or a folder directly under `projects_root`; for another folder of the
+  user's own, the user runs `scryer addon install <path>`.
 - The user runs the rest from the CLI: `scryer addon remove|update|relink|list`.
   After the client folder moves: set `client` in scryer.toml, then
   `scryer addon relink`.
