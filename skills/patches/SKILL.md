@@ -27,8 +27,14 @@ Reading results:
 - A synthetic push ID (`*bulk*`, 2^24 + record ID) is a bulk load, not a push.
 - Then `data_resolve` the IDs you quote.
 
-`scryer sync` is the user's to run, in an interactive PowerShell window, with WoW
-closed and Battle.net idle: `scryer sync --dry-run`, then
-`scryer sync` (new build) or `scryer sync --hotfixes`. It needs WTL
-running (`scryer/datamine/run-wtl.ps1`) and one manual step in WTL (Extract
-DBCs). Never run extraction steps yourself unless the user asks.
+`scryer sync` is the user's to run, in an interactive PowerShell window. Both
+forms need the client launched once first (a new build's files, or today's
+hotfixes), then WoW closed, Battle.net idle and WTL running
+(`scryer/datamine/run-wtl.ps1`). `scryer sync --dry-run` first, then:
+
+- new build: `scryer sync`. It prompts for one manual step in WTL (Extract
+  DBCs on the builds page).
+- downtime with hotfixes only: `scryer sync --hotfixes`. No manual WTL step:
+  it snapshots the current overlay, re-extracts it and rebuilds `wow.db`.
+
+Never run extraction steps yourself unless the user asks.
