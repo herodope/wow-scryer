@@ -271,6 +271,26 @@ class IndexAndLookup(unittest.TestCase):
         events = sorted(f[3] for f in res.findings if f[0] == "EVENT")
         self.assertEqual(events, ["FAKE_EVENT_A", "FAKE_EVENT_B", "FAKE_EVENT_C", "FAKE_EVENT_D"])
 
+    def test_scan_uses_the_library_catalog(self):
+        addon = self.root / "Demo5"
+        (addon / "Libs" / "LibX").mkdir(parents=True)
+        (addon / "Core.lua").write_text('local L = LibX_Global("a")\nlocal M = Unlisted("b")\n',
+                                        encoding="utf-8")
+        (addon / "Libs" / "LibX" / "LibX.lua").write_text("C_Spell.Missing()\nC_Spell.Other()\n",
+                                                          encoding="utf-8")
+        cat_file = self.root / "libraries.toml"
+        cat_file.write_text(
+            '[meta]\nindex_build = "1.0.0.1"\nchecked = "2026-01-01"\n\n'
+            '[[library]]\nname = "LibX-1.0"\nfolders = ["LibX"]\nglobals = ["LibX_Global"]\n\n'
+            '[[library.reviewed]]\nkind = "MISSING"\napi = "C_Spell.Missing"\nfile = "LibX.lua"\n'
+            'note = "dead branch"\n', encoding="utf-8")
+        res = scan.scan(addon, self.db, known_path=self.known, catalog_path=cat_file)
+        self.assertNotIn("LibX_Global", res.verify)        # a catalog library's global
+        self.assertIn("Unlisted", res.verify)
+        lib = {f[3]: f[4] for f in res.findings if f[0] == "LIB"}
+        self.assertIn("reviewed in Scryer's library catalog (LibX-1.0): dead branch", lib["C_Spell.Missing"])
+        self.assertNotIn("reviewed", lib["C_Spell.Other"])
+
     def test_scan_reports_library_findings_as_lib(self):
         addon = self.root / "Demo3"
         (addon / "Libs" / "LibX").mkdir(parents=True)
@@ -300,6 +320,45 @@ class IndexAndLookup(unittest.TestCase):
     def test_regress_same_db_is_identical(self):
         counts, shown = regress.regress(self.db, self.db, sample=5)
         self.assertEqual(counts["changed"], 0, shown)
+
+
+class LibraryCatalog(unittest.TestCase):
+    def test_shipped_catalog_is_complete(self):
+        from scryer.modules.api import catalog
+        cat = catalog.load()
+        self.assertTrue(cat.index_build and cat.checked)
+        names = {lib.name for lib in cat.libraries}
+        for core in ("LibStub", "CallbackHandler-1.0", "AceAddon-3.0", "AceComm-3.0", "AceDB-3.0",
+                     "AceConfig-3.0", "AceGUI-3.0", "LibSharedMedia-3.0", "LibDataBroker-1.1", "LibDBIcon-1.0"):
+            self.assertIn(core, names)
+        folders = [f for lib in cat.libraries for f in lib.folders]
+        self.assertEqual(len(folders), len(set(folders)))     # a folder names one library
+        for lib in cat.libraries:
+            self.assertTrue(lib.folders and lib.release and lib.forever_toc and lib.forever_scan, lib.name)
+            self.assertTrue(all(g.isascii() and g.isidentifier() for g in lib.globals), lib.name)
+            for r in lib.reviewed:
+                self.assertTrue(r.get("kind") in scan.LIB_KINDS and r.get("api") and r.get("file")
+                                and r.get("note"), (lib.name, r))
+        self.assertEqual(cat.by_folder()["LibStub"].globals, ["LibStub"])
+        self.assertEqual(cat.by_folder()["AceComm-3.0"].globals, ["ChatThrottleLib"])
+
+    def test_embedded_only_inside_library_folders(self):
+        from scryer.modules.api import catalog
+        cat = catalog.load()
+        with tempfile.TemporaryDirectory() as t:
+            a = Path(t) / "Addon"
+            for d in ("Libs/LibStub", "Libs/Ace3/AceComm-3.0", "libs/LibSharedMedia-3.0",
+                      "Modules/LibDBIcon-1.0"):
+                (a / d).mkdir(parents=True)
+            names = [lib.name for lib in cat.embedded(a)]
+            self.assertEqual(sorted(names), ["AceComm-3.0", "LibSharedMedia-3.0", "LibStub"])
+            self.assertEqual(cat.globals_for(a), {"LibStub", "ChatThrottleLib"})
+            self.assertEqual(cat.library_for("Libs/Ace3/AceComm-3.0/ChatThrottleLib.lua").name, "AceComm-3.0")
+            self.assertIsNone(cat.library_for("Core.lua"))
+
+    def test_missing_catalog_is_empty(self):
+        from scryer.modules.api import catalog
+        self.assertEqual(catalog.load(Path("does-not-exist.toml")).libraries, [])
 
 
 class Rules(unittest.TestCase):

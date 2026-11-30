@@ -102,9 +102,17 @@ References:
   LGPL v2.1 (LibSharedMedia-3.0.lua:10), LibSerialize MIT, LibDeflate zlib,
   LibStub public domain (LibStub.lua:2). LibDBIcon's `.toc` says
   "All Rights Reserved" (LibDBIcon-1.0.toc:8).
-- luacheck has no library globals yet: list `LibStub` (and any other library
-  global the addon reads) under `## Intentional globals` with the reason
-  `library`.
+- Scryer's library catalog (`data/libraries.toml`) holds the core libraries
+  (LibStub, CallbackHandler-1.0, the Ace3 modules, LibSharedMedia-3.0,
+  LibDataBroker-1.1, LibDBIcon-1.0; not LibSerialize or LibDeflate): their
+  folder names, the globals they set (`LibStub`,
+  `ChatThrottleLib`), the release that was read and its Forever status. For
+  a catalog library in a library folder, the addon's `.luacheckrc` declares
+  those globals, scan_addon stops listing them as VERIFY, and LIB findings
+  the catalog has reviewed carry the review note. `scryer api libraries
+  <addon>` lists the catalog libraries an addon embeds. A global from a
+  library outside the catalog goes under `## Intentional globals` with the
+  reason `library`.
 - A library's load-time cost is paid once for the whole UI, but an addon that
   is the only one embedding it pays it alone. Name what a library creates at
   load when proposing it (for example AceComm's frame and CHAT_MSG_ADDON
@@ -359,7 +367,8 @@ and an options panel built from one table.
 - [ ] A feature that shares media, comms, broker data, a minimap button or
       profiles with other addons uses the library above, not new code
 - [ ] Libraries under `Libs/`, loaded before the addon's own files, license
-      notices kept, `LibStub` listed under `## Intentional globals`
+      notices kept; globals of libraries outside the catalog listed under
+      `## Intentional globals`
 - [ ] Every library call checked against the library's source (file:line);
       every client API the addon calls checked with `api_lookup`
 - [ ] Media: keys saved, not paths; `Fetch` at use; re-apply on

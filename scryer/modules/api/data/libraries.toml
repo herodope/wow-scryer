@@ -1,0 +1,224 @@
+# Scryer's catalog of the core embedded libraries.
+#
+# Used by the addon .luacheckrc (the globals of the catalog libraries an addon
+# ships in a library folder become read_globals) and by scan_addon (those
+# globals are not VERIFY leads; LIB findings listed under `reviewed` are
+# marked as reviewed). How each library is used: references/libraries.md.
+#
+# Every value is measured or source-read; nothing is from memory.
+#   folders       folder names the library is embedded under
+#   globals       global names the library itself sets, with the source line
+#                 (names it sets for the addon, such as SLASH_ entries or the
+#                 SavedVariables table AceDB-3.0 creates, are the addon's own)
+#   release       the release that was read and scanned
+#   forever_toc   whether the release's .toc lists Interface 16001 (Forever)
+#   forever_scan  scan_addon of the release's Lua against index_build:
+#                 "clean", or the findings and how they were reviewed
+#   reviewed      LIB findings that were read and are not real problems on
+#                 Forever, matched by kind, api and file name
+#
+# To refresh an entry: read the new release, scan its Lua with
+# `scryer api scan <folder> --no-house`, review each finding, and update
+# release, forever_toc, forever_scan, reviewed and [meta].
+
+[meta]
+index_build = "1.60.1.71139"
+checked = "2026-11-30"
+
+[[library]]
+name = "LibStub"
+folders = ["LibStub"]
+globals = ["LibStub"]   # LibStub.lua:8 (_G[LIBSTUB_MAJOR] = LibStub)
+release = "minor 2 (the copy in Ace3, repository commit 0111af4, 2026-11-26)"
+forever_toc = "16001 listed (Ace3.toc loads it)"
+forever_scan = "clean"
+docs = "https://warcraft.wiki.gg/wiki/LibStub"
+source = "https://www.wowace.com/projects/libstub"
+
+[[library]]
+name = "CallbackHandler-1.0"
+folders = ["CallbackHandler-1.0"]
+globals = []
+release = "minor 8 (the copy in Ace3, commit 0111af4)"
+forever_toc = "16001 listed (Ace3.toc loads it)"
+forever_scan = "clean"
+docs = "https://www.wowace.com/projects/callbackhandler"
+source = "https://www.wowace.com/projects/callbackhandler"
+
+[[library]]
+name = "AceAddon-3.0"
+folders = ["AceAddon-3.0"]
+globals = []
+release = "minor 13 (Ace3 commit 0111af4)"
+forever_toc = "16001 listed (Ace3.toc)"
+forever_scan = "clean"
+docs = "https://www.wowace.com/projects/ace3/pages/api/ace-addon-3-0"
+source = "https://github.com/WoWUIDev/Ace3"
+
+[[library]]
+name = "AceEvent-3.0"
+folders = ["AceEvent-3.0"]
+globals = []
+release = "minor 4 (Ace3 commit 0111af4)"
+forever_toc = "16001 listed (Ace3.toc)"
+forever_scan = "clean"
+docs = "https://www.wowace.com/projects/ace3/pages/api/ace-event-3-0"
+source = "https://github.com/WoWUIDev/Ace3"
+
+[[library]]
+name = "AceTimer-3.0"
+folders = ["AceTimer-3.0"]
+globals = []
+release = "minor 17 (Ace3 commit 0111af4)"
+forever_toc = "16001 listed (Ace3.toc)"
+forever_scan = "clean"
+docs = "https://www.wowace.com/projects/ace3/pages/api/ace-timer-3-0"
+source = "https://github.com/WoWUIDev/Ace3"
+
+[[library]]
+name = "AceBucket-3.0"
+folders = ["AceBucket-3.0"]
+globals = []
+release = "minor 4 (Ace3 commit 0111af4)"
+forever_toc = "16001 listed (Ace3.toc)"
+forever_scan = "clean"
+docs = "https://www.wowace.com/projects/ace3/pages/api/ace-bucket-3-0"
+source = "https://github.com/WoWUIDev/Ace3"
+
+[[library]]
+name = "AceHook-3.0"
+folders = ["AceHook-3.0"]
+globals = []
+release = "minor 9 (Ace3 commit 0111af4)"
+forever_toc = "16001 listed (Ace3.toc)"
+forever_scan = "clean"
+docs = "https://www.wowace.com/projects/ace3/pages/api/ace-hook-3-0"
+source = "https://github.com/WoWUIDev/Ace3"
+
+[[library]]
+name = "AceConsole-3.0"
+folders = ["AceConsole-3.0"]
+globals = []
+release = "minor 7 (Ace3 commit 0111af4)"
+forever_toc = "16001 listed (Ace3.toc)"
+forever_scan = "clean"
+docs = "https://www.wowace.com/projects/ace3/pages/api/ace-console-3-0"
+source = "https://github.com/WoWUIDev/Ace3"
+
+[[library]]
+name = "AceLocale-3.0"
+folders = ["AceLocale-3.0"]
+globals = []
+release = "minor 6 (Ace3 commit 0111af4)"
+forever_toc = "16001 listed (Ace3.toc)"
+forever_scan = "clean"
+docs = "https://www.wowace.com/projects/ace3/pages/api/ace-locale-3-0"
+source = "https://github.com/WoWUIDev/Ace3"
+
+[[library]]
+name = "AceDB-3.0"
+folders = ["AceDB-3.0"]
+globals = []
+release = "minor 40 (Ace3 commit 0111af4)"
+forever_toc = "16001 listed (Ace3.toc)"
+forever_scan = "clean"
+docs = "https://www.wowace.com/projects/ace3/pages/api/ace-db-3-0"
+source = "https://github.com/WoWUIDev/Ace3"
+
+[[library]]
+name = "AceDBOptions-3.0"
+folders = ["AceDBOptions-3.0"]
+globals = []
+release = "minor 17 (Ace3 commit 0111af4)"
+forever_toc = "16001 listed (Ace3.toc)"
+forever_scan = "clean"
+docs = "https://www.wowace.com/projects/ace3/pages/getting-started"
+source = "https://github.com/WoWUIDev/Ace3"
+
+[[library]]
+name = "AceConfig-3.0"
+folders = ["AceConfig-3.0", "AceConfigRegistry-3.0", "AceConfigDialog-3.0", "AceConfigCmd-3.0"]
+globals = []
+release = "AceConfig minor 3, AceConfigRegistry 23, AceConfigDialog 94, AceConfigCmd 14 (Ace3 commit 0111af4)"
+forever_toc = "16001 listed (Ace3.toc)"
+forever_scan = "2 SECRET leads (widget heuristics, not confirmed)"
+docs = "https://www.wowace.com/projects/ace3/pages/ace-config-3-0-options-tables"
+source = "https://github.com/WoWUIDev/Ace3"
+
+[[library]]
+name = "AceGUI-3.0"
+folders = ["AceGUI-3.0"]
+globals = []
+release = "minor 41 (Ace3 commit 0111af4)"
+forever_toc = "16001 listed (Ace3.toc)"
+forever_scan = "2 MOVED (reviewed in the catalog), 58 SECRET leads (widget heuristics, not confirmed)"
+docs = "https://www.wowace.com/projects/ace3/pages/api/ace-gui-3-0"
+source = "https://github.com/WoWUIDev/Ace3"
+
+[[library.reviewed]]
+kind = "MOVED"
+api = "GetSpellInfo"
+file = "AceGUIWidget-EditBox.lua"
+note = "fallback behind `if C_Spell and C_Spell.GetSpellName`; C_Spell.GetSpellName exists on Forever, so it never runs"
+
+[[library.reviewed]]
+kind = "MOVED"
+api = "GetSpellInfo"
+file = "AceGUIWidget-MultiLineEditBox.lua"
+note = "fallback behind `if C_Spell and C_Spell.GetSpellName`; C_Spell.GetSpellName exists on Forever, so it never runs"
+
+[[library]]
+name = "AceComm-3.0"
+folders = ["AceComm-3.0"]
+globals = ["ChatThrottleLib"]   # ChatThrottleLib.lua:48 (_G.ChatThrottleLib = {})
+release = "AceComm minor 14, ChatThrottleLib v32 (Ace3 commit 0111af4)"
+forever_toc = "16001 listed (Ace3.toc)"
+forever_scan = "1 MOVED (reviewed in the catalog)"
+docs = "https://www.wowace.com/projects/ace3/pages/api/ace-comm-3-0"
+source = "https://github.com/WoWUIDev/Ace3"
+
+[[library.reviewed]]
+kind = "MOVED"
+api = "RegisterAddonMessagePrefix"
+file = "AceComm-3.0.lua"
+note = "fallback behind `if C_ChatInfo`; C_ChatInfo exists on Forever, so it never runs"
+
+[[library]]
+name = "AceSerializer-3.0"
+folders = ["AceSerializer-3.0"]
+globals = []
+release = "minor 5 (Ace3 commit 0111af4)"
+forever_toc = "16001 listed (Ace3.toc)"
+forever_scan = "clean"
+docs = "https://www.wowace.com/projects/ace3/pages/api/ace-serializer-3-0"
+source = "https://github.com/WoWUIDev/Ace3"
+
+[[library]]
+name = "LibSharedMedia-3.0"
+folders = ["LibSharedMedia-3.0"]
+globals = []
+release = "3.0-184, MINOR 12000005 (X-Date 2026-10-21)"
+forever_toc = "16001 listed (LibSharedMedia-3.0.toc)"
+forever_scan = "clean"
+docs = "https://www.wowace.com/projects/libsharedmedia-3-0/pages/api-documentation"
+source = "https://www.wowace.com/projects/libsharedmedia-3-0"
+
+[[library]]
+name = "LibDataBroker-1.1"
+folders = ["LibDataBroker-1.1"]
+globals = []
+release = "minor 4 (the copy in LibDBIcon-1.0 v12.1.2)"
+forever_toc = "no .toc of its own read"
+forever_scan = "clean"
+docs = "https://github.com/tekkub/libdatabroker-1-1/wiki/Data-Specifications"
+source = "https://github.com/tekkub/libdatabroker-1-1"
+
+[[library]]
+name = "LibDBIcon-1.0"
+folders = ["LibDBIcon-1.0"]
+globals = []
+release = "v12.1.2, minor 57"
+forever_toc = "16001 listed (LibDBIcon-1.0.toc)"
+forever_scan = "12 SECRET leads on its own button geometry and vertex colours (heuristics, not confirmed)"
+docs = "https://www.wowace.com/projects/libdbicon-1-0"
+source = "https://www.wowace.com/projects/libdbicon-1-0"

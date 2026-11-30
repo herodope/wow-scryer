@@ -21,9 +21,11 @@ description: Creating and maintaining the user's own WoW Forever addon projects 
   with a reason, then `addon_install` regenerates `.luacheckrc`.
 - Shared features use the common libraries (LibSharedMedia-3.0 for media,
   AceComm-3.0 for addon messages, LibDataBroker-1.1/LibDBIcon-1.0 for the
-  minimap button, AceDB-3.0 for profiles); embed them under `Libs/` and list
-  `LibStub` under `## Intentional globals` (reason `library`). How to embed
-  and use each: `code_rules libraries`.
+  minimap button, AceDB-3.0 for profiles); embed them under `Libs/`. Their
+  globals (`LibStub`, `ChatThrottleLib`) are declared for luacheck from
+  Scryer's library catalog; a global from another library goes under
+  `## Intentional globals` (reason `library`). How to embed and use each:
+  `code_rules libraries`.
 - Never install into, lint with house rules or edit a third-party addon
   (`house_rules=false` to lint one). `addon_install` accepts only a registered
   addon or a folder directly under `projects_root`; for another folder of the

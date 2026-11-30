@@ -66,8 +66,10 @@ template's `.gitignore`:
   `Constants`, FrameXML globals except LEGACY records, `known_globals.txt`;
   39,466 names at 1.60.1.71139); writable globals are the `.toc`
   SavedVariables, `## Intentional globals` in `.claude/CLAUDE.md`, and
-  `SlashCmdList`. Library folders (`Libs`, `libs`, `Lib`, at any depth; the
-  list scan_addon uses) and `spec/` are excluded. Only Lua identifiers are
+  `SlashCmdList`. The globals of the catalog libraries the addon embeds in a
+  library folder (`LibStub`, `ChatThrottleLib`; the api module's library
+  catalog) are read_globals. Library folders (`Libs`, `libs`, `Lib`, at any
+  depth; the list scan_addon uses) and `spec/` are excluded. Only Lua identifiers are
   written: luacheck runs the file as
   Lua, so a SavedVariables entry that is not an identifier is left out (install
   says so). The file is for editors; Scryer's own lint generates a fresh copy

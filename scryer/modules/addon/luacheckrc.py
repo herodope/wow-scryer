@@ -6,6 +6,8 @@ that are real globals (functions, tables, mixins, named frames, fonts,
 GlobalStrings, colors; LEGACY `overload` records are left out) and
 known_globals.txt. A dotted name adds its top-level table; a field of a Lua
 standard table (string.split, table.wipe) becomes a field of that table.
+The globals of the catalog libraries (data/libraries.toml) the addon embeds
+in a library folder are read_globals too.
 
 globals (writable) are the addon's own: SavedVariables and
 SavedVariablesPerCharacter from its .toc, the names under
@@ -112,9 +114,18 @@ def exclude_globs() -> list[str]:
     return [g for d in LIB_DIRS for g in (f"{d}/**", f"**/{d}/**")] + ["spec/**"]
 
 
+def library_globals(addon_dir) -> list[str]:
+    """Globals set by the catalog libraries the addon embeds (LibStub,
+    ChatThrottleLib): read-only for the addon's own code."""
+    from scryer.modules.api import catalog
+    return sorted(g for g in catalog.load().globals_for(addon_dir) if IDENT.match(g))
+
+
 def render(addon_dir, db: Path, known: Path, build: str | None = None) -> str:
     read, fields = wow_globals(db, known)
     mine = addon_globals(addon_dir)
+    libs = [g for g in library_globals(addon_dir) if g not in mine]
+    read |= set(libs)
     read -= set(mine)
     build = _STAMP.sub("", build)[:64] if build else None
     std_ext = "\n".join(
@@ -142,7 +153,8 @@ stds.wow_std_ext = {{
 }}
 std = "lua51+wow_std_ext" -- Lua 5.1 plus the WoW fields above
 
--- Forever API, FrameXML and runtime globals ({len(read)} names)
+-- Forever API, FrameXML and runtime globals ({len(read)} names), plus the globals of
+-- the catalog libraries embedded under a library folder: {", ".join(libs) or "none"}
 read_globals = {{
 {_lua_list(read)}
 }}

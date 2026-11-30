@@ -28,7 +28,7 @@ include = ["scryer*"]
 
 [tool.setuptools.package-data]
 "*" = ["module.toml", "README.md"]
-"scryer.modules.api" = ["data/api.db", "data/known_globals.txt", "references/*.md"]
+"scryer.modules.api" = ["data/api.db", "data/known_globals.txt", "data/libraries.toml", "references/*.md"]
 "scryer.modules.addon" = ["hooks/*.py", "templates/*", "templates/agents/*.md", "templates/addon/*"]
 "scryer.modules.data" = ["references/*.md"]
 "scryer.datamine" = ["*.ps1"]

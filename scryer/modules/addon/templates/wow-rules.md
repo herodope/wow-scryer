@@ -44,9 +44,11 @@ and the like) are not in the index, so `none` for one of their names means
 only that it is not a client API. Verify a library call against that
 library's source in the addon: Grep its folder for the definition and cite
 it as library source, file:line. A name in neither the index nor an
-embedded library does not exist for this addon. A library global the addon
-reads (`LibStub`) goes under `## Intentional globals` with the reason
-`library`.
+embedded library does not exist for this addon. The globals of the core
+libraries in Scryer's catalog (`LibStub`, `ChatThrottleLib`) are declared
+for luacheck automatically when the library sits in a library folder
+(`scryer api libraries <addon>` lists what it found). A global from any
+other library goes under `## Intentional globals` with the reason `library`.
 
 ## 2. FrameXML
 

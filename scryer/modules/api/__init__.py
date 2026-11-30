@@ -240,6 +240,8 @@ def add_cli(sub, ctx):
     q.add_argument("--db", type=Path)
     q = s.add_parser("rules", help="rule sections matching a topic (no topic: headings)")
     q.add_argument("topic", nargs="*")
+    q = s.add_parser("libraries", help="the core library catalog, or the catalog libraries an addon embeds")
+    q.add_argument("path", nargs="?", type=Path, help="an addon folder")
     q = s.add_parser("scan", help="scan an addon folder")
     q.add_argument("path", type=Path)
     q.add_argument("--json", action="store_true")
@@ -301,6 +303,20 @@ def _cli(args, ctx) -> int:
         res = secrets.lookup(db, args.names)
         print(json.dumps(res, indent=1) if args.json else secrets.render(res), end="" if not args.json else "\n")
         return 0 if any(res.values()) else 1
+    if c == "libraries":
+        from scryer.modules.api import catalog
+        cat = catalog.load()
+        libs = cat.embedded(args.path) if args.path else cat.libraries
+        where = f"embedded in {args.path}" if args.path else "in the catalog"
+        print(f"{len(libs)} core librar{'y' if len(libs) == 1 else 'ies'} {where} "
+              f"(catalog checked {cat.checked} against index {cat.index_build})")
+        for lib in libs:
+            globs = f"; globals {', '.join(lib.globals)}" if lib.globals else ""
+            print(f"  {lib.name:<22} {lib.release}{globs}")
+            print(f"  {'':<22} Forever: .toc {lib.forever_toc}; scan {lib.forever_scan}")
+        if args.path:
+            print("Their LIB findings in this addon: scryer api scan <path>. Use: code_rules libraries.")
+        return 0
     if c == "rules":
         prof = profile_mod.load(cfg)
         topic = " ".join(args.topic)

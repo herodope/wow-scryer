@@ -100,6 +100,26 @@ library's docs, and its Forever status (`.toc` Interface list and a scan
 against the index). It is hand-kept: re-read the library source and re-scan
 when a library or the client build changes.
 
+`data/libraries.toml` is the library catalog: the same core libraries
+(LibStub, CallbackHandler-1.0, the Ace3 modules, LibSharedMedia-3.0,
+LibDataBroker-1.1, LibDBIcon-1.0) with their folder names, the globals they
+set, the release read, the Forever `.toc` and scan status, and LIB findings
+reviewed as harmless (matched by kind, api and file name). scan_addon uses
+it: a global of an embedded catalog library is not a VERIFY lead, and a
+reviewed LIB finding carries its note. The addon module's `.luacheckrc`
+declares those globals. A library counts as embedded when a folder with one
+of its names is inside a library folder; one loaded only as a separate
+addon (`## Dependencies`) is not detected.
+
+```
+scryer api libraries             # the catalog
+scryer api libraries <addon>     # the catalog libraries an addon embeds
+```
+
+Refresh an entry the way the file header says: read the new release, scan
+its Lua with `scryer api scan <folder> --no-house`, review each finding, and
+update the entry and `[meta]`.
+
 ## House rules
 
 General code rules ship in `references/`. The user's own rules live in their

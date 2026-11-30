@@ -340,6 +340,15 @@ class TestLuacheckrc(unittest.TestCase):
         self.assertNotIn("string", names)
         self.assertIn("trim", fields.get("string", set()))
 
+    def test_embedded_catalog_library_globals_are_read_globals(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t) / "Libbed"
+            (d / "Libs" / "LibStub").mkdir(parents=True)
+            (d / "Libbed.toc").write_text("## SavedVariables: LibbedDB\n\nCore.lua\n", encoding="utf-8")
+            self.assertEqual(luacheckrc.library_globals(d), ["LibStub"])
+            (d / "Libs" / "LibStub").rmdir()
+            self.assertEqual(luacheckrc.library_globals(d), [])
+
     def test_excludes_every_library_folder_the_scan_skips(self):
         from scryer.modules.api.scan import LIB_DIRS
         globs = luacheckrc.exclude_globs()

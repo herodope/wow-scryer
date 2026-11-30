@@ -27,6 +27,9 @@ Severities, worst first:
 
 Skips comments. Names a library defines excuse only calls inside library
 files; names the addon defines excuse only calls in the addon's own files.
+The library catalog (catalog.py) adds two things: the globals of embedded
+catalog libraries (LibStub) are not VERIFY leads, and a LIB finding the
+catalog lists as reviewed carries the review note.
 Static only: aliased locals and dynamic calls are not traced. MOVED and VERIFY are leads to confirm, not verdicts.
 Globals FrameXML defines (supplemental table) and names in known_globals.txt
 are left out of VERIFY; they never excuse MISSING or MOVED, which are checked
@@ -42,7 +45,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from scryer.modules.api import paths
+from scryer.modules.api import catalog, paths
 from scryer.modules.api.secrets import PLAYER_EXEMPT
 
 ORDER = {"MISSING": 0, "MOVED": 1, "EVENT": 2, "STYLE": 3, "ID": 4, "SECRET": 5, "NIL": 6, "LIB": 7}
@@ -292,7 +295,8 @@ def lua_files(path: Path, libraries: bool = False) -> list[str]:
 
 
 def scan(path, db: Path, *, no_nil=False, no_style=False, house_style=(), official_only=False,
-         no_predicates=False, known_path: Path | None = None) -> ScanResult:
+         no_predicates=False, known_path: Path | None = None,
+         catalog_path: Path | None = None) -> ScanResult:
     """house_style: extra (label, regex, message) STYLE rules, from the profile.
     Files in library folders get only the LIB_KINDS checks, reported as LIB."""
     path = Path(path)
@@ -312,6 +316,8 @@ def scan(path, db: Path, *, no_nil=False, no_style=False, house_style=(), offici
     finally:
         c.close()
     known = load_known(known_path)
+    cat = catalog.load(catalog_path)
+    lib_globals = cat.globals_for(path)   # e.g. LibStub: defined by an embedded catalog library
     verify = defaultdict(list)
 
     # pass 1: names the addon (or, for library files, the libraries) define
@@ -357,7 +363,8 @@ def scan(path, db: Path, *, no_nil=False, no_style=False, house_style=(), offici
                 elif name in bare_to_ns and name[0].isupper():
                     out.append(("MOVED", rel, ln, name,
                                 f"not a documented global — {', '.join(bare_to_ns[name][:3])} exists; likely moved, verify"))
-                elif name[0].isupper() and not name.isupper() and name not in fx_known and not is_lib:
+                elif (name[0].isupper() and not name.isupper() and name not in fx_known
+                      and name not in lib_globals and not is_lib):
                     verify[name].append(f"{rel}:{ln}")
             for label, rx, msg in ([] if is_lib else style_rules):
                 if rx.search(text):
@@ -380,7 +387,16 @@ def scan(path, db: Path, *, no_nil=False, no_style=False, house_style=(), offici
                 seen.add((rel, ev))
                 out.append(("EVENT", rel, ln, ev, "handler for an event not in this build"))
         if is_lib:
-            out = [("LIB", r, ln, api, f"{sev}: {msg}") for sev, r, ln, api, msg in out if sev in LIB_KINDS]
+            lib = cat.library_for(rel)
+            kept = []
+            for sev, r, ln, api, msg in out:
+                if sev not in LIB_KINDS:
+                    continue
+                note = cat.reviewed_note(lib, sev, api, r) if lib else None
+                if note:
+                    msg += f" [reviewed in Scryer's library catalog ({lib.name}): {note}]"
+                kept.append(("LIB", r, ln, api, f"{sev}: {msg}"))
+            out = kept
         findings += out
 
     findings += style_hits
