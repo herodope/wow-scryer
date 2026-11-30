@@ -85,9 +85,10 @@ pre-commit hook (luacheck and scan before each commit).
 
 ## Planned
 
-- sim module
 - patch-note output redesign
-- leveling
+- WoWSim module support
+- Level route simulations and map pathfinding support
+- WoW Auction House market data support
 - Mac and Linux
 
 ## License
