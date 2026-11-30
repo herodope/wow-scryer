@@ -22,7 +22,7 @@ Severities, worst first:
   VERIFY     capitalized global call not in the docs and not defined by the addon
              (FrameXML helper, undocumented global, or removed API: check in game)
 
-Skips Libs/ folders and comments. Static only: aliased locals and dynamic
+Skips library folders (LIB_DIRS) and comments. Static only: aliased locals and dynamic
 calls are not traced. MOVED and VERIFY are leads to confirm, not verdicts.
 Globals FrameXML defines (supplemental table) and names in known_globals.txt
 are left out of VERIFY; they never excuse MISSING or MOVED, which are checked
@@ -74,6 +74,10 @@ _LIT = r"(?:-?\d+(?:\.\d+)?|\"[^\"\n]*\"|'[^'\n]*'|true|false|nil)"
 RE_LITERAL_ARGS = re.compile(rf"\s*(?:{_LIT}\s*(?:,\s*{_LIT}\s*)*)?\)")
 RE_UNIT_EVENT = re.compile(r"RegisterUnitEvent\s*\(\s*[\"']([A-Z0-9_]+)[\"']((?:\s*,\s*[\"']\w+[\"'])*)")
 ANCHOR_TRIGGERS_EXTRA = {"SetValue", "SetMinMaxValues"}  # StatusBar; warcraft.wiki.gg Secret_Values
+# Folder names that hold embedded third-party libraries, at any depth below
+# the addon root, matched case-sensitively. scan_addon and the addon's
+# .luacheckrc (exclude_files) both read this list.
+LIB_DIRS = ("Libs", "libs", "Lib")
 
 
 @dataclass
@@ -265,7 +269,7 @@ def lua_files(path: Path) -> list[str]:
     for root, dirs, names in os.walk(path):
         dirs[:] = [d for d in dirs if d != ".git"]
         rel = os.path.relpath(root, path).split(os.sep)
-        if any(p in ("Libs", "libs", "Lib") for p in rel):
+        if any(p in LIB_DIRS for p in rel):
             continue  # embedded third-party libraries
         files += [os.path.join(root, n) for n in names if n.endswith(".lua")]
     return sorted(files)

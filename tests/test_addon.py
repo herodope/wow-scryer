@@ -340,6 +340,13 @@ class TestLuacheckrc(unittest.TestCase):
         self.assertNotIn("string", names)
         self.assertIn("trim", fields.get("string", set()))
 
+    def test_excludes_every_library_folder_the_scan_skips(self):
+        from scryer.modules.api.scan import LIB_DIRS
+        globs = luacheckrc.exclude_globs()
+        for d in LIB_DIRS:
+            self.assertIn(f"{d}/**", globs)
+            self.assertIn(f"**/{d}/**", globs)
+
 
 class TestHooks(AddonTestCase):
     def run_hook(self, script, payload, *args, cwd=None):

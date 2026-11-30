@@ -105,6 +105,13 @@ def _lua_list(names, indent="    ", per_line=6) -> str:
                      for i in range(0, len(items), per_line))
 
 
+def exclude_globs() -> list[str]:
+    """Library folders at any depth below the addon (luacheck resolves these
+    against the folder it runs in), plus spec/."""
+    from scryer.modules.api.scan import LIB_DIRS
+    return [g for d in LIB_DIRS for g in (f"{d}/**", f"**/{d}/**")] + ["spec/**"]
+
+
 def render(addon_dir, db: Path, known: Path, build: str | None = None) -> str:
     read, fields = wow_globals(db, known)
     mine = addon_globals(addon_dir)
@@ -120,7 +127,7 @@ def render(addon_dir, db: Path, known: Path, build: str | None = None) -> str:
 max_line_length = false
 codes = true
 ignore = {{ "212/self" }}
-exclude_files = {{ "Libs/**", "libs/**", "spec/**" }}
+exclude_files = {{ {", ".join(f'"{g}"' for g in exclude_globs())} }}
 
 -- the addon's own globals: SavedVariables + "## Intentional globals" in .claude/CLAUDE.md
 globals = {{
