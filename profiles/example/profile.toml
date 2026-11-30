@@ -7,14 +7,9 @@
 # it, and the git pre-commit hook refuses the commit. A pattern is matched line
 # by line against code with comments removed (string contents still match) and
 # has no per-line exemption. Add a check only for something no addon of yours
-# should ever contain. The examples below are off; uncomment one to use it.
+# should ever contain. The example below is off; uncomment it to use it.
 
 # [[scan.style]]
 # label = "OnUpdate"
 # pattern = '''(?:SetScript|HookScript)\s*\(\s*["']OnUpdate["']'''
 # message = "OnUpdate polling is a house-rule violation; use events"
-
-# [[scan.style]]
-# label = "StaticPopup"
-# pattern = '''\bStaticPopup_Show\b|\bStaticPopupDialogs\b'''
-# message = "use the house confirmation helper"

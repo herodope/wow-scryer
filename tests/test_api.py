@@ -304,7 +304,7 @@ class Profiles(unittest.TestCase):
         live = "\n".join(l[2:] if l == "# [[scan.style]]" or l.startswith(keys) else l
                          for l in text.splitlines())
         rules = tomllib.loads(live)["scan"]["style"]
-        self.assertEqual([r["label"] for r in rules], ["OnUpdate", "StaticPopup"])
+        self.assertEqual([r["label"] for r in rules], ["OnUpdate"])
         for r in rules:
             re.compile(r["pattern"])
 
