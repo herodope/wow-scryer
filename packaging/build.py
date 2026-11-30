@@ -41,8 +41,8 @@ CORE_TOOLS = (
 )
 
 
-def tracked_files() -> list[str]:
-    out = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--", *BUNDLE_PATHS],
+def tracked_files(paths=BUNDLE_PATHS) -> list[str]:
+    out = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--", *paths],
                          capture_output=True, check=True).stdout.decode("utf-8")
     return sorted(f for f in out.split("\0") if f and (REPO / f).is_file())
 
@@ -93,8 +93,9 @@ def build_skills(out: Path) -> list[Path]:
         path = out / "skills" / f"{folder}.zip"
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr(f"{folder}/SKILL.md", text)
-            for f in sorted(skill.parent.rglob("*")):
-                if f.is_file() and f != skill:
+            for rel in tracked_files([f"skills/{name}/"]):
+                f = REPO / rel
+                if f != skill:
                     z.write(f, f"{folder}/{f.relative_to(skill.parent).as_posix()}")
         made.append(path)
     return made

@@ -233,10 +233,16 @@ def junction_target(p) -> str:
 
 
 def make_junction(link, target) -> None:
-    r = subprocess.run(["cmd", "/c", "mklink", "/J", os.path.normpath(link), os.path.normpath(target)],
-                       capture_output=True, text=True)
-    if r.returncode != 0 or not is_junction(link):
-        raise AddonError(f"mklink /J failed: {r.stdout.strip()} {r.stderr.strip()}")
+    """Creates a directory junction without a shell: CPython's
+    _winapi.CreateJunction (what its own test suite uses), so cmd
+    metacharacters in a path (& ^ %) are never interpreted."""
+    import _winapi
+    try:
+        _winapi.CreateJunction(os.path.abspath(target), os.path.abspath(link))
+    except OSError as exc:
+        raise AddonError(f"could not create the junction {link} -> {target}: {exc}") from exc
+    if not is_junction(link):
+        raise AddonError(f"could not create the junction {link} -> {target}")
 
 
 def remove_junction(link, expected_target=None) -> bool:

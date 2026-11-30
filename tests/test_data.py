@@ -290,6 +290,23 @@ class ReadOnlyTest(Fixture):
         with db.connect(path) as conn:
             self.assertEqual(db.row_count(path, conn, "T"), 2)
 
+    def test_query_limits(self):
+        import time
+        path = make_db(self.root / "l.db", {"T": (["ID"], [(1,)])})
+        with db.connect(path) as conn:
+            db.limit_query(conn, 0.3)
+            t = time.monotonic()
+            with self.assertRaises(sqlite3.OperationalError) as cm:
+                conn.execute("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) "
+                             "SELECT count(*) FROM c").fetchall()
+            self.assertEqual(str(cm.exception), "interrupted")
+            self.assertLess(time.monotonic() - t, 5)
+        with db.connect(path) as conn:
+            db.limit_query(conn)
+            with self.assertRaises(sqlite3.Error):
+                conn.execute(f"SELECT zeroblob({db.MAX_VALUE_BYTES + 1})").fetchall()
+            self.assertEqual(conn.execute("SELECT length(zeroblob(1000))").fetchone()[0], 1000)
+
 
 class DataFixture(Fixture):
     def setUp(self):
@@ -379,6 +396,15 @@ class HistoryTest(DataFixture):
         h = history.history(src, None, 453, table="Light", column="LightParamsID_0")
         self.assertEqual([c["change"] for c in h["changes"]], ["added"])
 
+    def test_table_and_column_must_be_names(self):
+        from scryer.modules import data
+        write(self.root / "leak.csv", "ID,Secret\n1,x\n")
+        for table, column in (("../../../../leak", "ID"), (str(self.root / "leak"), "ID"),
+                              ('Light" --', "ID"), ("Light", 'ID" OR 1=1 --')):
+            out = data.history_tool(self.cfg, "", 1, table, column)
+            self.assertIn("error", out["data"], (table, column))
+            self.assertNotIn("builds", out["data"])                 # nothing was read
+
 
 class ConventionsTest(unittest.TestCase):
     def test_sections(self):
@@ -421,6 +447,14 @@ class ToolTest(DataFixture):
         self.assertIn("unbounded", out["data"]["refused"])
         out = data.query_tool(self.cfg, "SELECT * FROM Missing")
         self.assertIn("rule7", [r["id"] for r in out["data"]["rules"]])
+        real = db.QUERY_SECONDS
+        db.QUERY_SECONDS = 0.3
+        try:
+            out = data.query_tool(self.cfg, "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 "
+                                            "FROM c) SELECT count(*) FROM c")
+        finally:
+            db.QUERY_SECONDS = real
+        self.assertIn("interrupted", out["data"]["sql_error"])
         out = data.schema_tool(self.cfg, "light")
         self.assertIn("LightParamsID_0..7: ? fk LightParams::ID", out["data"]["columns"])
         self.assertEqual(out["data"]["referenced_by"], [])

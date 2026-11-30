@@ -14,6 +14,12 @@ records the build, the counts and the files that failed.
 
 WTL must be running (Scryer never starts it). `build=` reaches a build WTL
 has not loaded, so the loaded build does not have to match.
+
+Paths come from the community listfile, so a path with an empty, `.` or `..`
+segment or a `:` (a drive or an NTFS stream) is skipped, never written, and
+listed under `skipped` in dump.json; skipped files do not make a dump
+incomplete. None of the client's own UI paths has one (measured on
+1.60.1.71139: 4,493 paths, 0 skipped).
 """
 from __future__ import annotations
 
@@ -43,20 +49,32 @@ class DumpResult:
     written: int = 0
     failed: list = field(default_factory=list)    # [(fdid, path, reason)]
     collisions: list = field(default_factory=list)
+    skipped: list = field(default_factory=list)   # [(fdid, path)]: unsafe paths, never written
 
     @property
     def complete(self) -> bool:
         return self.expected > 0 and self.written == self.expected and not self.failed
 
 
-def ui_paths(files_csv: Path) -> list[tuple[int, str]]:
-    """(fdid, path) of every Interface/AddOns/Blizzard_* file in files.csv."""
+def unsafe_path(p: str) -> bool:
+    """True when a listfile path could land outside the dump folder."""
+    return any(s in ("", ".", "..") or ":" in s for s in p.split("/"))
+
+
+def ui_paths(files_csv: Path, skipped: list | None = None) -> list[tuple[int, str]]:
+    """(fdid, path) of every Interface/AddOns/Blizzard_* file in files.csv.
+    Unsafe paths (unsafe_path) are left out and appended to `skipped`."""
     out = []
     with open(files_csv, encoding="utf-8", newline="") as fh:
         for row in csv.DictReader(fh):
             p = row.get("path") or ""
             if p.lower().startswith(PREFIX):
-                out.append((int(row["fdid"]), p.replace("\\", "/")))
+                item = (int(row["fdid"]), p.replace("\\", "/"))
+                if unsafe_path(item[1]):
+                    if skipped is not None:
+                        skipped.append(item)
+                    continue
+                out.append(item)
     return sorted(out, key=lambda x: x[1].lower())
 
 
@@ -91,12 +109,14 @@ def _fetch(wtl_url, build, fdid, dest: Path):
 
 
 def dump(files_csv: Path, out_root: Path, build: str, wtl_url: str, progress=None) -> DumpResult:
-    items = ui_paths(files_csv)
+    skipped: list = []
+    items = ui_paths(files_csv, skipped)
     out_root = Path(out_root)
     part = out_root.with_name(out_root.name + ".partial")
     if part.exists():
         shutil.rmtree(part)
-    res = DumpResult(build, out_root, len(items))
+    res = DumpResult(build, out_root, len(items), skipped=skipped)
+    base = part.resolve()
     seen = {}
     for fdid, p in items:
         k = p.lower()
@@ -107,7 +127,10 @@ def dump(files_csv: Path, out_root: Path, build: str, wtl_url: str, progress=Non
 
     def work(item):
         fdid, p = item
-        return item, _fetch(wtl_url, build, fdid, part / p)
+        dest = part / p
+        if not dest.resolve().is_relative_to(base):     # second line of defence after unsafe_path
+            return item, "path outside the dump folder"
+        return item, _fetch(wtl_url, build, fdid, dest)
 
     with ThreadPoolExecutor(CONCURRENCY) as ex:
         for (fdid, p), err in ex.map(work, items):
@@ -121,6 +144,7 @@ def dump(files_csv: Path, out_root: Path, build: str, wtl_url: str, progress=Non
     (part / MANIFEST).write_text(json.dumps({
         "build": build, "source": "wtl", "wtl_url": wtl_url, "expected": res.expected,
         "written": res.written, "failed": res.failed, "collisions": res.collisions,
+        "skipped": res.skipped,
     }, indent=1) + "\n", encoding="utf-8")
     if res.complete:
         if out_root.exists():

@@ -98,12 +98,16 @@ def query_tool(cfg, sql: str, build: str = "", full: bool = False) -> dict:
                             build=b.version)
         limit = FULL_ROWS if full else MAX_ROWS
         try:
+            db_mod.limit_query(conn)
             cur = conn.execute(body)
             cols = [d[0] for d in (cur.description or [])]
             rows = cur.fetchmany(limit)
             more = len(rows) == limit and cur.fetchone() is not None
         except Exception as exc:  # noqa: BLE001 - sqlite3.Error and authorizer denials
             msg = str(exc)
+            if msg == "interrupted":
+                msg = (f"interrupted: the query ran past the {db_mod.QUERY_SECONDS} s limit for one "
+                       "statement. Narrow it with WHERE or LIMIT, or aggregate.")
             trig = sqlcheck.triggers(body, refs, error=msg, columns_of=cols_of)
             data = {"sql_error": msg, "rules": _rules(src, trig, full)}
             if "no such table" in msg:
@@ -303,8 +307,11 @@ def history_tool(cfg, kind: str = "", ident=0, table: str = "", column: str = "I
         src = builds_mod.source(cfg)
     except builds_mod.BuildError as exc:
         return _err(str(exc))
-    res = history_mod.history(src, kind or None, ident, table=table or None, column=column or "ID",
-                              variant=variant, full=full)
+    try:
+        res = history_mod.history(src, kind or None, ident, table=table or None, column=column or "ID",
+                                  variant=variant, full=full)
+    except ValueError as exc:
+        return _err(str(exc))
     cut = res.pop("_truncated", False)
     read = [x["build"] for x in res["builds"] if x["status"] == "read"]
     span = f"{read[0]}..{read[-1]}" if read else None
@@ -335,7 +342,8 @@ def register(host):
         "Unprefixed tables are live (shipped + hotfixes), plain_ as shipped, gt_ GameTables. "
         "Results are capped at 100 rows (full=true: 5000) and come with the query rules the "
         "statement touches (array-suffixed columns, gated enums, unverified columns, SoD content); "
-        "follow them before answering. Call data_schema first for columns and relations."))
+        "follow them before answering. A statement stops after 30 s. Call data_schema first for "
+        "columns and relations."))
     def data_query(sql: str, build: str = "", full: bool = False) -> dict:
         return query_tool(_cfg(ctx), sql, build, full)
 

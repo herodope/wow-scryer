@@ -112,6 +112,22 @@ class TestDesktopExtension(unittest.TestCase):
                 self.assertIn(f"\nname: {folder}\n", text)
 
 
+class TestSkillZips(unittest.TestCase):
+    def test_only_tracked_files(self):
+        build = load_build()
+        probe = REPO / "skills" / "api" / "zz-untracked-probe.md"
+        probe.write_text("local notes\n", encoding="utf-8")
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                zips = {p.stem: p for p in build.build_skills(Path(tmp))}
+                with zipfile.ZipFile(zips["scryer-api"]) as z:
+                    names = z.namelist()
+        finally:
+            probe.unlink()
+        self.assertIn("scryer-api/SKILL.md", names)
+        self.assertNotIn("scryer-api/zz-untracked-probe.md", names)
+
+
 class TestInstallKind(unittest.TestCase):
     def test_kinds(self):
         with tempfile.TemporaryDirectory() as tmp:

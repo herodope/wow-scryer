@@ -229,6 +229,21 @@ class HotfixTest(Fixture):
         bad = ex.hotfix_diff_tool(self.cfg, since="20250101")["data"]
         self.assertIn("20260101", bad["error"])
 
+    def test_names_and_since_stay_inside_the_build(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "Spell.csv").write_text("ID,Secret\n1,leak\n", encoding="utf-8")
+        for since in (str(outside), "../../outside", "..", "db2"):
+            err = ex.hotfix_diff_tool(self.cfg, since=since)["data"]
+            self.assertIn("error", err, since)
+        for table in ("../../outside/Spell", str(outside / "Spell"), "Spell;x"):
+            d = ex.hotfix_diff_tool(self.cfg, table=table)["data"]
+            self.assertEqual(d["status"], "invalid name", table)
+            d = ex.patch_diff_tool(self.cfg, table=table)["data"]
+            self.assertEqual(d["status"], "invalid name", table)
+        b = diff_mod._find_hot(self.src, "")
+        self.assertTrue(diff_mod.snapshot_dir(b, "20260101").name.endswith("20260101"))
+
     def test_wave_attribution_bounds(self):
         ns = dm_mod.load(self.cfg)
         b = diff_mod._find_hot(self.src, "")

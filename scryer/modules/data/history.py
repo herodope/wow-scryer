@@ -111,7 +111,11 @@ def _from_csv(b: dm_mod.BuildDir, specs, ident, variant) -> Read:
 def history(src, kind: str | None, ident, *, table: str | None = None, column: str = "ID",
             variant: str = "live", full: bool = False) -> dict:
     if table:
-        specs = [(table, column or "ID")]
+        column = column or "ID"
+        for what, name in (("table", table), ("column", column)):
+            if not db_mod.valid_name(name):
+                raise ValueError(f"{what} must be a name of letters, digits and _, not {name!r}")
+        specs = [(table, column)]
     else:
         from scryer.modules.data.resolve import normalize_kind
         kind = normalize_kind(kind)

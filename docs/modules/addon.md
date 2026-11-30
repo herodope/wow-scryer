@@ -107,7 +107,7 @@ the folder denies every Scryer tool call, the agents' included (measured).
 |---|---|---|
 | `hooks/post_edit.py` (PostToolUse, Edit/Write/MultiEdit) | luacheck on the edited `.lua`, scan_addon on the addon (no NIL); regenerates `.luacheckrc` after a `.toc` edit | any luacheck warning, MISSING/MOVED/EVENT/STYLE: exit 2 with a 30-line report |
 | `hooks/pre_commit.py` (git) | luacheck and scan_addon on the whole working tree | the same: exit 1 |
-| `hooks/guard_spec_only.py` (wow-test-writer PreToolUse) | writes only under `spec/`; Bash only busted/lua, which/where, read-only git, one command per call | anything else: exit 2 |
+| `hooks/guard_spec_only.py` (wow-test-writer PreToolUse) | writes only under `spec/`; Bash/PowerShell only `lua <spec file>`, `busted` with an option allowlist and spec paths, which/where, read-only git, one command per call | anything else, including `lua -e` and busted options that load code (`--helper`, `--lpath`, `-e`, `--lua`): exit 2 |
 
 Each check times out after 20 s and is then reported as NOT checked, never
 passed. An internal error in a hook prints one line and lets the edit or

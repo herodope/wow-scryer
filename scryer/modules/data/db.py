@@ -7,12 +7,32 @@ query cannot bring in a second, writable database.
 
 No handle is held between calls. build_db.py replaces wow.db
 on patch day, and Windows refuses to replace a file another process has open.
+
+limit_query() bounds a caller-written statement: it is interrupted after a
+time limit (SQLite's progress handler), and no single string or blob may
+exceed MAX_VALUE_BYTES, so a runaway recursive CTE or a huge zeroblob() ends
+with an error instead of holding a worker thread and the file.
 """
 from __future__ import annotations
 
 import contextlib
+import re
 import sqlite3
+import time
 from pathlib import Path
+
+# A table or column name a tool takes from its caller. Names are joined into
+# SQL and into CSV paths (out/<build>/db2/<table>.csv), so anything else is
+# refused before use.
+NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def valid_name(name) -> bool:
+    return isinstance(name, str) and bool(NAME.match(name))
+
+QUERY_SECONDS = 30
+MAX_VALUE_BYTES = 16 * 1024 * 1024
+_PROGRESS_STEPS = 10_000        # VM instructions between deadline checks
 
 # Row counts per (path, size, mtime): the unbounded-query guard needs them on
 # every call, and the file only changes when build_db.py rewrites it.
@@ -40,6 +60,15 @@ def connect(path: Path):
         yield conn
     finally:
         conn.close()
+
+
+def limit_query(conn, seconds: float | None = None) -> None:
+    """From now on, interrupt any statement on conn that runs past `seconds`
+    (default QUERY_SECONDS; sqlite3.OperationalError 'interrupted'), and cap
+    value sizes."""
+    deadline = time.monotonic() + (QUERY_SECONDS if seconds is None else seconds)
+    conn.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, _PROGRESS_STEPS)
+    conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_VALUE_BYTES)
 
 
 def _key(path: Path) -> tuple:

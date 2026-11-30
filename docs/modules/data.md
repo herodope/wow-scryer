@@ -29,7 +29,11 @@ returns up to 5000 with `full`), 10 name matches, 60 history changes,
   `build_db.py` can replace the file on patch day.
 - `data_query` accepts one SELECT or WITH statement and refuses a query with
   neither LIMIT nor WHERE over a table above 10,000 rows (aggregates without
-  GROUP BY pass).
+  GROUP BY pass). A statement is interrupted after 30 s, and no single string
+  or blob value may exceed 16 MB (`db.limit_query`), so a runaway recursive
+  CTE ends with an error instead of holding a worker thread and the file.
+- `data_history table=` and `column=` take names of letters, digits and `_`
+  only; anything else is refused before it reaches SQL or a CSV path.
 
 ## Query rules
 

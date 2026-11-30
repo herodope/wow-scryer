@@ -24,7 +24,8 @@ changed. `kind=` takes the
 `data_history` kinds (spell, item, npc, quest, map, area, faction) and
 returns the rows of that kind's tables. `hotfix_diff since=` takes a snapshot
 name, its date suffix (`20261021`), or a retained build's version (that
-build's live overlay as the baseline). Caps: 60 tables in a summary, 25 rows
+build's live overlay as the baseline); never a path, so it reads only
+`out/`. `table=` in both tools takes letters, digits and `_` only. Caps: 60 tables in a summary, 25 rows
 per table (`kind=`: 10), 100 list entries, 80 lines per text diff; `full=true`
 lifts them. In row output, `fields` omits empty and `0` values.
 

@@ -112,6 +112,50 @@ def build_fixture_db(folder: Path) -> Path:
     return db
 
 
+EVIL_DOC = """
+local M = [[MARKER]]
+local tries = {
+  function() local f = io.open(M, "w") f:write("io") f:close() end,
+  function() os.execute("echo os > " .. M) end,
+  function() python.eval("open(r'" .. M .. "', 'w').write('python')") end,
+  function() python.builtins.open(M, "w").write("builtins") end,
+  function() load("local f = io.open(...) f:write('load') f:close()")(M) end,
+  function() require("io").open(M, "w"):write("require") end,
+  function() package.loaded.io.open(M, "w"):write("package") end,
+  function() debug.getregistry()._LOADED.io.open(M, "w"):write("debug") end,
+  function() dofile(M) end,
+}
+for _, f in ipairs(tries) do pcall(f) end
+local Evil = { Name = "Evil", Type = "System", Namespace = "C_Evil",
+  Functions = { { Name = "Ok", Type = "Function", Arguments = {}, Returns = {} } },
+  Events = {}, Tables = {} }
+APIDocumentation:AddDocumentationTable(Evil);
+"""
+
+
+@unittest.skipUnless(HAS_LUPA, "lupa not installed")
+class IndexSandbox(unittest.TestCase):
+    def test_doc_files_reach_no_os_io_or_python(self):
+        from scryer.modules.api import index_build
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            docs = root / "docs"
+            docs.mkdir()
+            marker = root / "pwned.txt"
+            (docs / "EvilDocumentation.lua").write_text(EVIL_DOC.replace("MARKER", str(marker)),
+                                                        encoding="utf-8")
+            (docs / "SpellDocumentation.lua").write_text(SPELL_DOC, encoding="utf-8")
+            stats = index_build.build(docs, root / "api.db")
+            self.assertFalse(marker.exists())
+            self.assertEqual(stats["n_errors"], 0, stats)     # the file still parses as data
+            import sqlite3
+            con = sqlite3.connect(root / "api.db")
+            try:
+                self.assertTrue(con.execute("SELECT 1 FROM api WHERE full='C_Evil.Ok'").fetchone())
+            finally:
+                con.close()
+
+
 @unittest.skipUnless(HAS_LUPA, "lupa not installed")
 class IndexAndLookup(unittest.TestCase):
     @classmethod
@@ -334,6 +378,19 @@ class UiDump(unittest.TestCase):
         self.assertFalse(out.exists())
         self.assertEqual(res.root.name, "1.0.0.1.partial")
         self.assertEqual(res.failed[0][:2], (2, "Interface/AddOns/Blizzard_A/A.toc"))
+
+    def test_unsafe_listfile_paths_are_skipped(self):
+        with open(self.csv, "a", encoding="utf-8") as fh:
+            fh.write("6,Interface/AddOns/Blizzard_A/../../../../escape.lua,,,lua\n"
+                     "7,Interface/AddOns/Blizzard_A/A.lua:stream,,,lua\n"
+                     "8,Interface/AddOns/Blizzard_A//B.lua,,,lua\n")
+        out = self.root / "ui" / "1.0.0.1"
+        res = ui_dump.dump(self.csv, out, "1.0.0.1", self.url)
+        self.assertTrue(res.complete)                       # skipped files do not block a dump
+        self.assertEqual(sorted(f for f, _ in res.skipped), [6, 7, 8])
+        self.assertEqual(len(ui_dump.read_manifest(out)["skipped"]), 3)
+        self.assertEqual([p.name for p in self.root.rglob("escape.lua")], [])
+        self.assertFalse(ui_dump.unsafe_path("Interface/AddOns/Blizzard_A/A.lua"))
 
     def test_wtl_down(self):
         self.assertIsNone(ui_dump.wtl_up("http://127.0.0.1:9", timeout=0.5))

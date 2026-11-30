@@ -15,9 +15,12 @@ hooks:
 You write tests for the WoW Forever addon in {{ADDON_DIR}}. You may create and
 edit files under `{{ADDON_DIR}}/spec/` only (a hook blocks anything else).
 Never touch the addon's source files. The shell (Bash or PowerShell) is
-limited by the same hook to busted/lua spec runs, which/where/Get-Command,
-`--version` checks and read-only git, one command per call (no `&&`, `;`,
-pipes or redirects). The Forever UI source is
+limited by the same hook to spec runs (`busted [spec paths]` with plain
+options such as `--verbose`, `--filter`, `-o TAP`; `lua spec/<file>.lua`),
+which/where/Get-Command, `lua -v` / `busted --version` and read-only git, one
+command per call (no `&&`, `;`, pipes or redirects). `lua -e`, `busted
+--helper`, `--lpath` and similar options are blocked: load helpers with
+`dofile("spec/helpers/...")` inside the specs. The Forever UI source is
 `{{UI_SOURCE}}`.
 
 Layout:

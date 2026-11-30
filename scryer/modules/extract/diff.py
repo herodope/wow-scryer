@@ -36,6 +36,7 @@ from pathlib import Path
 
 from scryer.core import datamine as dm_mod
 from scryer.modules.data import builds as builds_mod
+from scryer.modules.data import db as db_mod
 from scryer.modules.data.wtl import Wtl
 
 CACHE_VERSION = 3
@@ -249,6 +250,8 @@ def pair_summary(cfg, src, frm: dm_mod.BuildDir, to: dm_mod.BuildDir, *, refresh
 
 def table_detail(src, frm, to, table: str, limit: int) -> dict:
     """Row-level output for one table: added, removed, changed with deltas."""
+    if not db_mod.valid_name(table):
+        return {"table": table, "status": "invalid name", "note": "a table name is letters, digits and _"}
     ns = dm_mod.load(src.cfg)
     db = ns.diff_builds
     old_dir, new_dir = frm.path / "db2", to.path / "db2"
@@ -357,10 +360,13 @@ def _attribution(ns, b, wtl_up: bool):
 
 def snapshot_dir(b: dm_mod.BuildDir, since: str) -> Path:
     """A previous hotfix overlay of build `b`: a snapshot folder name
-    (db2_hotfixed.snapshot-20260919), its date suffix (20260919), or a path.
-    A missing folder is an error, never the overlay diffed against itself."""
-    for cand in (Path(since), b.path / since, b.path / f"{SNAPSHOT_PREFIX}{since}"):
-        if cand.is_dir():
+    (db2_hotfixed.snapshot-20260919) or its date suffix (20260919), always
+    inside out/<build>/. A missing folder is an error, never the overlay
+    diffed against itself."""
+    if any(c in since for c in "/\\:") or since in (".", "..") or ".." in since:
+        raise DiffError(f"since is a snapshot name or date, not a path: {since!r}")
+    for cand in (b.path / since, b.path / f"{SNAPSHOT_PREFIX}{since}"):
+        if cand.is_dir() and cand.name.startswith(SNAPSHOT_PREFIX):
             return cand
     raise DiffError(f"no snapshot {since!r} in out/{b.version}/. Available: "
                     f"{', '.join(x.removeprefix(SNAPSHOT_PREFIX) for x in b.snapshots) or 'none'}"
@@ -591,6 +597,8 @@ def hotfix_summary(cfg, src, b: dm_mod.BuildDir, since: str = "", *, wtl_up: boo
 
 
 def hotfix_table_detail(src, b, since: str, table: str, limit: int, wtl_up: bool = False) -> dict:
+    if not db_mod.valid_name(table):
+        return {"table": table, "status": "invalid name", "note": "a table name is letters, digits and _"}
     ns = dm_mod.load(src.cfg)
     baseline = _baseline(src, b, since) if since else b.path / "db2"
     hot_dir = b.path / "db2_hotfixed"

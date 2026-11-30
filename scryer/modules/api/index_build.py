@@ -11,6 +11,12 @@ again afterwards (supplemental.load). Every record's JSON is written with
 sorted keys: two builds of the same input produce the same rows.
 
 Needs `lupa` (python -m pip install lupa); the MCP server does not.
+
+The files are data tables, and the tree can come from a third-party mirror
+(Gethe/wow-ui-source), so each runtime is a sandbox: no Python bridge
+(register_eval/register_builtins off, the `python` global removed) and no
+os, io, debug, package, require, load*, dofile or collectgarbage. A removed
+name resolves to the same harmless proxy as any other unknown global.
 """
 from __future__ import annotations
 
@@ -22,7 +28,10 @@ import sqlite3
 from collections import defaultdict
 from pathlib import Path
 
-PRELUDE = """
+SANDBOX_REMOVED = ("os", "io", "debug", "package", "require", "load", "loadstring", "loadfile",
+                   "dofile", "collectgarbage", "python")
+
+PRELUDE = "\n".join(f"{n} = nil" for n in SANDBOX_REMOVED) + """
 APIDocumentation = { AddDocumentationTable = function(self, t) _captured = t end }
 bit = bit or {
   bor = function(...) local r=0 for _,v in ipairs({...}) do r = r | (v or 0) end return r end,
@@ -62,6 +71,13 @@ def _lupa():
     except ImportError as exc:
         raise RuntimeError("building the API index needs lupa: python -m pip install lupa") from exc
     return lupa, LuaRuntime
+
+
+def new_runtime(LuaRuntime):
+    """A sandboxed runtime with PRELUDE loaded (see the module docstring)."""
+    lua = LuaRuntime(unpack_returned_tuples=True, register_eval=False, register_builtins=False)
+    lua.execute(PRELUDE)
+    return lua
 
 
 def _lua_to_py(lupa, v):
@@ -112,9 +128,8 @@ def build(docs_dir: Path, db_path: Path) -> dict:
         raise FileNotFoundError(f"no .lua files in {docs_dir}")
 
     def collect(path, enum_lua=""):
-        lua = LuaRuntime(unpack_returned_tuples=True)
+        lua = new_runtime(LuaRuntime)
         captured = []
-        lua.execute(PRELUDE)
         if enum_lua:
             lua.execute(enum_lua)
         lua.execute(Path(path).read_text(encoding="utf-8-sig"))
@@ -280,8 +295,7 @@ CREATE VIRTUAL TABLE api_fts USING fts5(full, name, signature, doc, system, cont
     inverse = {e: {v: k for k, v in full_reg["Enum"].get(e, {}).items()} for e in ("SecretAspect", "ForbiddenAspect")}
 
     def collect_any(path, enum_lua):
-        lua = LuaRuntime(unpack_returned_tuples=True)
-        lua.execute(PRELUDE)
+        lua = new_runtime(LuaRuntime)
         if enum_lua:
             lua.execute(enum_lua)
         src = Path(path).read_text(encoding="utf-8-sig")

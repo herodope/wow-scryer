@@ -371,6 +371,18 @@ class TestHooks(AddonTestCase):
         self.assertIsNotNone(guard.bash_allowed("git diff --output=x"))
         self.assertIsNotNone(guard.bash_allowed("git commit -m x"))
         proj = str(self.env.projects)
+        ok = ("busted", "busted spec", "busted --verbose -o TAP spec/a_spec.lua", "busted --filter=enable spec",
+              "busted --version", "lua -v", "lua spec/a_spec.lua", "lua5.1 spec\\helpers\\run.lua x",
+              "busted -t fast --seed 4 spec")
+        for cmd in ok:
+            self.assertIsNone(guard.bash_allowed(cmd, proj), cmd)
+        bad = ('lua -e "os.execute(1)"', "lua -l socket spec/a_spec.lua", "lua -i", "lua", "lua Core.lua",
+               "lua ../x/spec/a.lua", "lua spec/../Core.lua", "busted -e x", "busted --helper=spec/../h.lua",
+               "busted --lpath=./?.lua", "busted --lua=calc.exe", "busted -o ../evil.lua spec",
+               "busted --output=junit spec", "busted Core.lua", "busted --config-file=x spec",
+               "busted --coverage spec", "busted --run=ci", "busted -o")
+        for cmd in bad:
+            self.assertIsNotNone(guard.bash_allowed(cmd, proj), cmd)
         self.assertEqual(guard.check_write("spec/a_spec.lua", proj), 0)
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(guard.check_write(os.path.join(proj, "Core.lua"), proj), 2)
