@@ -20,6 +20,62 @@ World of Warcraft: Forever addon development and game data:
 Windows only. One MCP server (`scryer`) with 19 tools in five modules (api,
 data, extract, addon, kb), four skills, and the `scryer` command line.
 
+## How it fits together
+
+`scryer sync` extracts your own client into per-build CSVs and a `wow.db`.
+The API index ships with Scryer. The MCP server's modules read those local
+stores and answer the agent.
+
+```mermaid
+flowchart LR
+  subgraph SRC["① Sources"]
+    direction TB
+    apisrc["Blizzard API docs<br/>FrameXML · wiki"]
+    client["Your WoW Forever<br/>client files"]
+    refs["WoWDBDefs<br/>TACTKeys · listfile"]
+  end
+
+  subgraph SYNC["② scryer sync, on your machine"]
+    direction TB
+    wtl["wow.tools.local"]
+    ext["extract tables,<br/>files, game tables,<br/>build diff"]
+    build["build_db"]
+    wtl --> ext --> build
+  end
+
+  subgraph STORE["③ Local stores"]
+    direction TB
+    apidb[("api.db<br/>API index<br/>(ships with Scryer)")]
+    csv[("CSVs per build<br/>shipped + hotfixed")]
+    wowdb[("wow.db per build<br/>one SQL file")]
+    kbdb[("kb.sqlite<br/>verified facts")]
+  end
+
+  subgraph MCP["④ scryer MCP server · 19 tools"]
+    direction TB
+    api["<b>api</b><br/>lookup, secrets, rules, scan"]
+    extract["<b>extract</b><br/>patch and hotfix diffs"]
+    data["<b>data</b><br/>resolve, schema, SQL, history"]
+    kb["<b>kb</b><br/>search, record"]
+    addon["<b>addon</b><br/>new, install, lint"]
+  end
+
+  agent(["⑤ Claude Code<br/>Claude Desktop<br/>any MCP client"])
+
+  apisrc -. "build-index" .-> apidb
+  client --> wtl
+  refs --> wtl
+  ext --> csv
+  build --> wowdb
+
+  apidb --> api
+  csv --> extract
+  wowdb --> data
+  kbdb <--> kb
+
+  MCP --> agent
+```
+
 ## Requirements
 
 - Windows 10 or 11
