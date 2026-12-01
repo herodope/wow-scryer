@@ -7,8 +7,12 @@
 A locally installed toolkit that makes Claude a grounded assistant for
 World of Warcraft: Forever addon development and game data:
 
-- exact API answers from Blizzard's docs, FrameXML and the secret-value rules
+- a query system built to read game data correctly: name and ID resolution,
+  table schemas with foreign keys and decoded enums, and SQL that returns the
+  query rules each statement touches (array columns, unverified fields,
+  hotfixed versus shipped rows, joins that need a key)
 - game data from your **own** local extraction of your client
+- exact API answers from Blizzard's docs, FrameXML and the secret-value rules
 - addon development with enforced rules, lint and review
 - one command (`scryer sync`) to update your extraction after a patch
 - tools return the relevant slice, not whole reference documents
