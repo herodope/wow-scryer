@@ -155,6 +155,12 @@ def code_status(home: Path, repo: Path = REPO) -> str:
             "changes only with a version bump and claude plugin update (INSTALL.md)")
 
 
+def installed_manifest(claude: Path, ext_id: str, record: dict) -> dict:
+    """The manifest of an installed extension: in its record, or in its unpacked folder."""
+    return record.get("manifest") or read_json(
+        claude / "Claude Extensions" / ext_id / "manifest.json") or {}
+
+
 def extension_status(bundle: Path, claude: Path) -> tuple[str, bool]:
     """(report line, needs reinstall) for the installed Claude Desktop extension.
 
@@ -163,13 +169,16 @@ def extension_status(bundle: Path, claude: Path) -> tuple[str, bool]:
     installs = read_json(claude / "extensions-installations.json")
     if installs is None:
         return "Claude Desktop not found", False
-    ext = next((e for e in installs.get("extensions", {}).values()
-                if e.get("manifest", {}).get("name") == "scryer"), None)
-    if ext is None:
+    for ext_id, rec in installs.get("extensions", {}).items():
+        m = installed_manifest(claude, ext_id, rec)
+        if m.get("name") == "scryer":
+            break
+    else:
         return "not installed", False
-    if ext.get("hash") == sha256(bundle):
-        return f"current ({ext.get('version')})", False
-    return f"STALE: install {bundle} (replaces {ext.get('version')})", True
+    version = rec.get("version") or m.get("version")
+    if rec.get("hash") == sha256(bundle):
+        return f"current ({version})", False
+    return f"STALE: install {bundle} (replaces {version})", True
 
 
 def synced_skills(claude: Path) -> dict[str, Path]:

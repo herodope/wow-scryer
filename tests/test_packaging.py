@@ -177,6 +177,18 @@ class TestInstallStatus(unittest.TestCase):
         self.install("0" * 64)
         self.assertTrue(self.build.extension_status(self.bundle, self.claude)[1])
 
+    def test_extension_manifest_in_folder(self):
+        """A record without a manifest: the name comes from the unpacked folder."""
+        rec = {"extensions": {"local.mcpb.x.scryer": {"hash": self.build.sha256(self.bundle)}}}
+        (self.claude / "extensions-installations.json").write_text(json.dumps(rec), encoding="utf-8")
+        self.assertEqual(self.build.extension_status(self.bundle, self.claude)[0], "not installed")
+        folder = self.claude / "Claude Extensions" / "local.mcpb.x.scryer"
+        folder.mkdir(parents=True)
+        (folder / "manifest.json").write_text('{"name": "scryer", "version": "0.0.1"}',
+                                              encoding="utf-8")
+        self.assertEqual(self.build.extension_status(self.bundle, self.claude),
+                         ("current (0.0.1)", False))
+
     def test_skills(self):
         first, rest = self.zips[0], self.zips[1:]
         d = self.sync(first)

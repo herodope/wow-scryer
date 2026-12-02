@@ -48,7 +48,7 @@ the same bytes. The build then reports what each install runs:
 | Line | Compares |
 |---|---|
 | Claude Code | whether a marketplace in `~/.claude/plugins/known_marketplaces.json` is this clone: then the plugin loads in place and a new session picks up edits |
-| Claude Desktop extension | the new `.mcpb`'s sha256 with the `hash` Claude Desktop recorded in `%APPDATA%\Claude\extensions-installations.json` |
+| Claude Desktop extension | the new `.mcpb`'s sha256 with the `hash` Claude Desktop recorded in `%APPDATA%\Claude\extensions-installations.json`; the extension is found by the manifest name `scryer`, from the record or, when the record carries no manifest, from `Claude Extensions\<id>\manifest.json` |
 | Claude Desktop skill | each zip's files with Claude Desktop's local copy of the uploaded skill, `%APPDATA%\Claude\rpm\*\*\*\skills\scryer-<name>\` (newest per name) |
 
 Both Claude Desktop files are undocumented app state, read only when the
