@@ -42,6 +42,21 @@ Check the manifests with `claude plugin validate .` (source-read checks only).
 - `skills/scryer-<name>.zip`: each skill as a folder `scryer-<name>`, for
   Claude Desktop's skill upload
 
+The zips are reproducible (fixed entry dates and modes): the same files give
+the same bytes. The build then reports what each install runs:
+
+| Line | Compares |
+|---|---|
+| Claude Code | whether a marketplace in `~/.claude/plugins/known_marketplaces.json` is this clone: then the plugin loads in place and a new session picks up edits |
+| Claude Desktop extension | the new `.mcpb`'s sha256 with the `hash` Claude Desktop recorded in `%APPDATA%\Claude\extensions-installations.json` |
+| Claude Desktop skill | each zip's files with Claude Desktop's local copy of the uploaded skill, `%APPDATA%\Claude\rpm\*\*\*\skills\scryer-<name>\` (newest per name) |
+
+Both Claude Desktop files are undocumented app state, read only when the
+build runs: if their layout changes, the report says `Claude Desktop not
+found` or `not uploaded` rather than `current`. Claude Desktop has no command
+line to install an extension or upload a skill; a stale line names the file to
+install or upload by hand. `--show` opens the output folder when one is stale.
+
 The extension runs `${user_config.python} ${__dirname}/scryer/__main__.py
 serve`. Its options reach the server as environment variables, which win over
 `scryer.toml`:
@@ -90,3 +105,10 @@ Check the manifest with `npx @anthropic-ai/mcpb validate <unpacked>/manifest.jso
 - Measured: `claude plugin validate .` passes and lists the four skills as
   `scryer:<name>`; a plugin installed from a clone with `--config` starts its
   server and serves the tools as `mcp__plugin_scryer_scryer__<tool>`.
+- Measured: a plugin installed from a clone runs its server and skills from
+  the clone (doctor reports `scryer install` as `clone`), although
+  `~/.claude/plugins/installed_plugins.json` names a cache folder under
+  `~/.claude/plugins/cache/`. `claude plugin update` refreshes that cache only
+  when the version changes.
+- Measured: two builds of the same files give byte-identical `.mcpb` and skill
+  zips; the extension hash Claude Desktop records is the `.mcpb` file's sha256.

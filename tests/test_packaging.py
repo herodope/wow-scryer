@@ -128,6 +128,78 @@ class TestSkillZips(unittest.TestCase):
         self.assertNotIn("scryer-api/zz-untracked-probe.md", names)
 
 
+class TestReproducible(unittest.TestCase):
+    def test_same_files_same_bytes(self):
+        build = load_build()
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp) / "a", Path(tmp) / "b"
+            for d in (a, b):
+                d.mkdir()
+            for x, y in zip(build.build_skills(a), build.build_skills(b)):
+                self.assertEqual(x.read_bytes(), y.read_bytes(), x.name)
+
+
+class TestInstallStatus(unittest.TestCase):
+    """The report on what Claude Desktop and Claude Code run, against fake install folders."""
+
+    def setUp(self):
+        self.build = load_build()
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.out, self.claude, self.home = root / "dist", root / "Claude", root / "home"
+        for d in (self.out, self.claude, self.home):
+            d.mkdir()
+        self.zips = self.build.build_skills(self.out)
+        self.bundle = self.out / "fake.mcpb"
+        self.bundle.write_bytes(b"bundle")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def install(self, digest: str):
+        rec = {"extensions": {"local.mcpb.x.scryer": {
+            "version": "0.0.1", "hash": digest, "manifest": {"name": "scryer"}}}}
+        (self.claude / "extensions-installations.json").write_text(json.dumps(rec), encoding="utf-8")
+
+    def sync(self, zip_path: Path) -> Path:
+        d = self.claude / "rpm" / "a" / "b" / "plugin_x" / "skills" / zip_path.stem
+        d.mkdir(parents=True)
+        for name, data in self.build.zip_files(zip_path).items():
+            (d / name).parent.mkdir(parents=True, exist_ok=True)
+            (d / name).write_bytes(data)
+        return d
+
+    def test_extension(self):
+        self.assertEqual(self.build.extension_status(self.bundle, self.claude),
+                         ("Claude Desktop not found", False))
+        self.install(self.build.sha256(self.bundle))
+        self.assertFalse(self.build.extension_status(self.bundle, self.claude)[1])
+        self.install("0" * 64)
+        self.assertTrue(self.build.extension_status(self.bundle, self.claude)[1])
+
+    def test_skills(self):
+        first, rest = self.zips[0], self.zips[1:]
+        d = self.sync(first)
+        rows = {name: upload for name, _, upload in self.build.skill_status(self.zips, self.claude)}
+        self.assertFalse(rows[first.stem])
+        for z in rest:
+            self.assertTrue(rows[z.stem], "never uploaded")
+        (d / "SKILL.md").write_text("older text\n", encoding="utf-8")
+        rows = {name: upload for name, _, upload in self.build.skill_status(self.zips, self.claude)}
+        self.assertTrue(rows[first.stem])
+
+    def test_code(self):
+        self.assertIn("no marketplaces", self.build.code_status(self.home))
+        plugins = self.home / ".claude" / "plugins"
+        plugins.mkdir(parents=True)
+        rec = {"wow-scryer": {"installLocation": str(REPO)}}
+        (plugins / "known_marketplaces.json").write_text(json.dumps(rec), encoding="utf-8")
+        self.assertIn("from this clone", self.build.code_status(self.home))
+        rec["wow-scryer"]["installLocation"] = str(self.home)
+        (plugins / "known_marketplaces.json").write_text(json.dumps(rec), encoding="utf-8")
+        self.assertIn("cache copy", self.build.code_status(self.home))
+
+
 class TestInstallKind(unittest.TestCase):
     def test_kinds(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -100,6 +100,13 @@ updates it at the next session start.
 The Chat tab gets the tools and skills only: no hooks, subagents or project
 rules. Develop addons in Claude Code; use Chat for questions.
 
+After a `git pull` or your own edits, run `python packaging\build.py` again.
+It ends with a report: Claude Code needs only a new session, and for Claude
+Desktop it names the extension and each skill zip that differs from what is
+installed (`current` or `STALE`). Claude Desktop has no command line for
+installs, so reinstall the `.mcpb` and upload the stale zips as in steps 2
+and 4. `--show` opens `dist\` in Explorer when something is stale.
+
 ## 6. Extract your build (game data)
 
 Scryer ships no game data. You extract it from your own client with
