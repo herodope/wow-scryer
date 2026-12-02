@@ -176,7 +176,10 @@ idle while WTL runs.
 6. Stop WTL with Ctrl+C when the sync is done, so you can play.
 
 Run `scryer sync` again on every new client build, and `scryer sync
---hotfixes` after a hotfix downtime. More detail:
+--hotfixes` after a hotfix downtime. Between syncs, `scryer hotfix capture`
+keeps a copy of the client's hotfix cache after you play. To have every
+Scryer call do that and tell you when new hotfix data arrived, set
+`hotfix_auto_capture = true` in scryer.toml. More detail:
 [docs/datamine/sync.md](docs/datamine/sync.md) and
 [docs/datamine/wtl-setup.md](docs/datamine/wtl-setup.md).
 

@@ -50,6 +50,7 @@ serve`. Its options reach the server as environment variables, which win over
 |---|---|
 | `data_root` (no default; unset means `%LOCALAPPDATA%\scryer`) | `SCRYER_DATA_ROOT` |
 | `client` (no default; unset means `scryer.toml` or auto-detect) | `SCRYER_CLIENT` |
+| `hotfix_auto_capture` (default off) | `SCRYER_HOTFIX_AUTO_CAPTURE` = `true` or `false` |
 | `module_api`, `module_data`, `module_extract`, `module_kb` (default on), `module_addon` (default off) | `SCRYER_MODULE_<NAME>` = `true` or `false` |
 
 An empty value, or a `${...}` placeholder left unsubstituted, counts as unset

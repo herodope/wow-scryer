@@ -5,6 +5,13 @@ and after the diff. `scryer sync` runs steps 3-10 of the checklist in order
 (`--dry-run` first walks the plan and changes nothing); `scryer extract run
 <step>` runs one step on its own. Paths below are under `data_root`.
 
+Both forms of `scryer sync` start by capturing the client's hotfix cache
+(`DBCache.bin`) into `hotfixes\captures\`; see
+[docs/modules/extract.md](../modules/extract.md#hotfix-cache-captures).
+Whether a new client build resets `DBCache.bin` is NOT MEASURED. To keep the
+previous build's final hotfix state either way, run `scryer hotfix capture`
+after Battle.net patches and before the first launch of the new build.
+
 ## Sync checklist
 
 1. Let Battle.net finish patching, then **launch the game client once** so the
@@ -69,10 +76,11 @@ previous live state, not the shipped build**.
 - **Snapshot before extracting, always.** A re-extract overwrites
   `db2_hotfixed/` in place. Skip the copy and the previous live state is gone
   — the same class of unrecoverable miss as not capturing `buildConfig`.
-- **Log out of the client before extracting.** WTL's `HotfixManager` globs the
+- **Exit the client before extracting.** WTL's `HotfixManager` globs the
   exact filename `DBCache.bin` and never the session buffer
   `DBCache.bin<pid>.tmp`, which the client holds under an exclusive lock, so a
-  wave measured mid-session is a lower bound.
+  wave measured mid-session is a lower bound. A logout to character select
+  does not write `DBCache.bin`; a clean exit does (measured 2026-12-02).
 - **A re-extract on an unchanged build is cheap.** 13s for all 1161 tables,
   because WTL serves the exports from cache. There is no reason to extract
   selectively.

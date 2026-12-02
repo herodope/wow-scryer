@@ -2,9 +2,15 @@
 
 Core tools `doctor` and `modules`, plus the tools of every active module.
 stdout carries the protocol; logs go to stderr.
+
+With scryer.toml `hotfix_auto_capture = true` and the extract module active,
+every tool call first runs the hotfix cache capture
+(scryer.modules.extract.capture.auto); a notice it returns is added once to
+that call's envelope as a note and a next_step.
 """
 from __future__ import annotations
 
+import functools
 import sys
 from pathlib import Path
 
@@ -81,11 +87,39 @@ def module_listing(ctx: context_mod.Context) -> list[dict]:
     return out
 
 
+def hotfix_capture_on(ctx: context_mod.Context) -> bool:
+    st = ctx.registry.modules.get("extract")
+    return bool(ctx.config and ctx.config.hotfix_auto_capture and st and st.state == "active")
+
+
+def with_notice(fn, check):
+    """`fn` with `check()` run before each call. A notice dict that check
+    returns goes into the result envelope once: its line as a note, its
+    next_step after any next_step the tool set. functools.wraps keeps the
+    signature and type hints the MCP SDK reads (it follows __wrapped__)."""
+    @functools.wraps(fn)
+    def call(*args, **kwargs):
+        notice = check()
+        out = fn(*args, **kwargs)
+        if notice and isinstance(out, dict) and "verified" in out:
+            from scryer.modules.extract import capture
+            out["notes"] = list(out.get("notes") or []) + [capture.notice_line(notice)]
+            out["next_step"] = " ".join(x for x in (out.get("next_step"), capture.NEXT_STEP) if x)
+        return out
+    return call
+
+
 def build(config_path: Path | None = None) -> tuple[MCPServer, context_mod.Context]:
     ctx = context_mod.load(config_path)
     server = MCPServer(name="scryer", version=scryer.__version__, instructions=instructions(ctx))
+    check = None
+    if hotfix_capture_on(ctx):
+        from scryer.modules.extract import capture
+        check = functools.partial(capture.auto, ctx.config)
 
     def add(name, fn, description, *, read_only=True, always_load=False, title=None):
+        if check is not None:
+            fn = with_notice(fn, check)
         server.tool(
             name=name, title=title, description=description,
             annotations=ToolAnnotations(read_only_hint=read_only,

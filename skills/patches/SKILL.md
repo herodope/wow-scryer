@@ -14,6 +14,7 @@ description: WoW Forever patches, hotfixes and patch notes from the user's own e
 | What Blizzard changed live in a build (hotfixes) | `hotfix_diff build=` |
 | One hotfix wave (a downtime with no new build) | `hotfix_diff since=<snapshot date or build>` |
 | One record across every build | `data_history` |
+| Whether the client's hotfix cache is captured | `extract_status` (`hotfix_cache`) or `doctor` |
 
 Reading results:
 
@@ -36,5 +37,12 @@ hotfixes), then WoW closed, Battle.net idle and WTL running
   DBCs on the builds page).
 - downtime with hotfixes only: `scryer sync --hotfixes`. No manual WTL step:
   it snapshots the current overlay, re-extracts it and rebuilds `wow.db`.
+
+Hotfix cache captures: `scryer hotfix capture` copies the client's
+`DBCache.bin` into the data folder when it changed; `scryer sync` does it
+first. With `hotfix_auto_capture = true` every Scryer call does it, and a
+result can carry a note about new hotfix data with a next_step: tell the user
+in a line or two and ask whether they want the full report
+(`scryer sync --hotfixes`, then `hotfix_diff since=<date>`).
 
 Never run extraction steps yourself unless the user asks.

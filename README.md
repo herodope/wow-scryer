@@ -15,6 +15,8 @@ World of Warcraft: Forever addon development and game data:
 - exact API answers from Blizzard's docs, FrameXML and the secret-value rules
 - addon development with enforced rules, lint and review
 - one command (`scryer sync`) to update your extraction after a patch
+- copies of your client's hotfix cache, compared copy to copy; opt in and
+  every Scryer call captures it and tells you when new hotfix data arrived
 - tools return the relevant slice, not whole reference documents
 
 Windows only. One MCP server (`scryer`) with 19 tools in five modules (api,

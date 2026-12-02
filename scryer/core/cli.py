@@ -10,6 +10,10 @@
 A module adds commands by defining add_cli(subparsers, ctx) next to
 register(host); each parser it adds sets `_handler(args, ctx) -> exit code`.
 A top-level command added without help= is hidden from the usage line and -h.
+
+With scryer.toml `hotfix_auto_capture = true`, every command except those in
+NO_AUTO_CAPTURE first runs the hotfix cache capture and prints a notice about
+new hotfix data to stderr, once.
 """
 from __future__ import annotations
 
@@ -19,6 +23,21 @@ import sys
 from pathlib import Path
 
 import scryer
+
+# serve captures per tool call; hotfix and sync capture explicitly.
+NO_AUTO_CAPTURE = {"serve", "version", "hotfix", "sync", "patchday"}
+
+
+def _auto_capture(args, ctx) -> None:
+    from scryer.core.server import hotfix_capture_on
+    if args.cmd in NO_AUTO_CAPTURE or ctx.config_error or not hotfix_capture_on(ctx):
+        return
+    from scryer.modules.extract import capture
+    notice = capture.auto(ctx.config)
+    if notice:
+        print(f"scryer: {capture.notice_line(notice)}\n"
+              "scryer: full report: run `scryer sync --hotfixes` (WoW closed, WTL running), "
+              "then ask for hotfix_diff since=<today's date>.", file=sys.stderr)
 
 
 def _parser(ctx=None) -> argparse.ArgumentParser:
@@ -70,6 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "serve":
         from scryer.core import server
         return server.serve(args.config)
+    _auto_capture(args, ctx)
     handler = getattr(args, "_handler", None)
     if handler is not None:
         return handler(args, ctx)

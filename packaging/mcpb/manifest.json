@@ -19,6 +19,7 @@
       "env": {
         "SCRYER_DATA_ROOT": "${user_config.data_root}",
         "SCRYER_CLIENT": "${user_config.client}",
+        "SCRYER_HOTFIX_AUTO_CAPTURE": "${user_config.hotfix_auto_capture}",
         "SCRYER_MODULE_API": "${user_config.module_api}",
         "SCRYER_MODULE_DATA": "${user_config.module_data}",
         "SCRYER_MODULE_EXTRACT": "${user_config.module_extract}",
@@ -45,6 +46,12 @@
       "title": "WoW Forever client folder",
       "description": "The _forever_ folder inside your World of Warcraft install. Leave empty to use scryer.toml or auto-detect.",
       "required": false
+    },
+    "hotfix_auto_capture": {
+      "type": "boolean",
+      "title": "Capture hotfixes on every call",
+      "description": "On each Scryer tool call, copy the client's hotfix cache (DBCache.bin) into the data folder when it changed and tell you what moved. Nothing runs between calls. Off: only scryer hotfix capture and scryer sync capture.",
+      "default": false
     },
     "module_api": {
       "type": "boolean",

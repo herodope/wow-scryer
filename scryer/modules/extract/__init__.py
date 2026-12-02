@@ -1,13 +1,16 @@
 """extract module: the extraction pipeline (scryer/datamine/) and its diffs as data.
 
 MCP tools: extract_status, patch_diff, hotfix_diff.
-CLI: scryer extract status|run|patch-diff|hotfix-diff, scryer sync
-     (scryer extract -h, scryer sync -h).
+CLI: scryer extract status|run|patch-diff|hotfix-diff, scryer sync,
+     scryer hotfix capture|status (scryer extract -h, scryer sync -h, scryer hotfix -h).
 
 Extraction and sync run from the CLI only. The diff tools read
 <data_root>/out/<build>/ as it is and call the pipeline's diff functions
 (diff_builds, diff_hotfixes) and the hotfix-wave functions in diff.py; they
-write nothing into out/ and render no reports.
+write nothing into out/ and render no reports. Hotfix cache captures
+(capture.py) are taken by `scryer hotfix capture`, `scryer sync`, and, when
+hotfix_auto_capture is on, by every Scryer call; extract_status and
+hotfix_diff report whether the current cache is captured.
 """
 from __future__ import annotations
 
@@ -19,6 +22,7 @@ from scryer.modules.data import builds as builds_mod
 from scryer.modules.data import history as history_mod
 from scryer.modules.extract import diff as diff_mod
 from scryer.core import datamine as dm_mod
+from scryer.modules.extract import capture as capture_mod
 from scryer.modules.extract import pipeline
 from scryer.modules.extract import status as status_mod
 
@@ -44,6 +48,16 @@ def _wtl_up(cfg) -> bool:
     return pipeline.wtl_state(cfg, force=False)[0] is not None
 
 
+def _cache_status(cfg) -> tuple[dict, str | None]:
+    """(capture status, reminder or None). Never raises: a failure is reported
+    as NOT MEASURED."""
+    try:
+        s = capture_mod.status(cfg)
+    except Exception as exc:  # noqa: BLE001 - a status read must not break the tool
+        return {"state": f"NOT MEASURED: {exc}"}, None
+    return s, capture_mod.reminder(s)
+
+
 # --- extract_status -----------------------------------------------------------
 
 
@@ -58,9 +72,11 @@ def status_tool(cfg, full: bool = False) -> dict:
         data["forever"], cut = cap_rows(data["forever"], limit=12)
     else:
         cut = False
-    return envelope(data, source=f"out/ ({data['out_dir']}) + WTL /casc/buildname",
+    data["hotfix_cache"], remind = _cache_status(cfg)
+    notes = res["notes"] + ([remind] if remind else [])
+    return envelope(data, source=f"out/ ({data['out_dir']}) + WTL /casc/buildname + the client's DBCache.bin",
                     verified="measured", build=data["forever"][-1]["version"] if data["forever"] else None,
-                    truncated=cut, notes=res["notes"], next_step=res["next_step"])
+                    truncated=cut, notes=notes, next_step=res["next_step"])
 
 
 # --- patch_diff ---------------------------------------------------------------
@@ -353,6 +369,9 @@ def hotfix_diff_tool(cfg, build: str = "", since: str = "", table: str = "", ful
     if s["attribution_source"]:
         notes.append(f"Push IDs from {s['attribution_source']}. A synthetic ID (2^24 + record ID) marks bulk "
                      "injection, not a real push.")
+    data["hotfix_cache"], remind = _cache_status(cfg)
+    if remind:
+        notes.append(remind)
     return envelope(data, source=source, verified="measured", build=b.version, truncated=cut, notes=notes,
                     next_step="Row-level changes with push IDs: table=<name>.")
 
@@ -429,6 +448,14 @@ def add_cli(sub, ctx):
     q.add_argument("--refresh", action="store_true")
     p.set_defaults(_handler=_cli)
 
+    q = sub.add_parser("hotfix", help="copy the client's hotfix cache (DBCache.bin) into the data folder")
+    s = q.add_subparsers(dest="hotfix_cmd", required=True)
+    c = s.add_parser("capture", help="store the cache when it changed and say what moved since the last copy")
+    c.add_argument("--json", action="store_true")
+    c = s.add_parser("status", help="whether the client's current cache is captured (reads, writes nothing)")
+    c.add_argument("--json", action="store_true")
+    q.set_defaults(_handler=_hotfix_cli)
+
     q = sub.add_parser("sync", help="bring game data up to date with the client: capture, extract, "
                                     "rebuild, check (--dry-run first)")
     _sync_args(q)
@@ -452,6 +479,51 @@ def _sync_args(q) -> None:
 def _sync(args, ctx) -> int:
     from scryer.modules.extract import sync
     return sync.main(args, ctx)
+
+
+def capture_report(cfg, trigger: str, log=print) -> dict:
+    """Run a capture and print what it did; the notice counts as shown."""
+    res = capture_mod.capture(cfg, trigger=trigger)
+    notice = capture_mod.take_notice(cfg)       # this capture's, or one an earlier auto capture left
+    for e in res["stored"]:
+        log(f"  stored {e['source']} (build {e['version']}, written {e['written']}) -> "
+            f"hotfixes/captures/{e['path']}")
+    if not res["files"]:
+        log(f"  no hotfix cache under {res['client']}\\Cache\\ADB (the client writes it on exit)")
+    elif not res["stored"]:
+        log(f"  nothing new: {res['unchanged']} cache file(s) already captured"
+            + (f"; {res['locked']} in use by a running client (captured after it exits)" if res["locked"] else ""))
+    if notice:
+        log("  " + capture_mod.notice_line(notice))
+    return res
+
+
+def _hotfix_cli(args, ctx) -> int:
+    cfg = _cfg(ctx)
+    if cfg is None:
+        print(f"scryer hotfix: {getattr(ctx, 'config_error', None) or 'no scryer.toml loaded'}", file=sys.stderr)
+        return 2
+    try:
+        if args.hotfix_cmd == "status":
+            out = capture_mod.status(cfg)
+            if args.json:
+                _print(out)
+            else:
+                last = out.get("last_capture") or {}
+                print(f"hotfix cache: {out['state']}; last capture: "
+                      + (f"build {last['version']}, written {last['written']}" if last else "none")
+                      + f"; auto capture {'on' if out['auto_capture'] else 'off'}")
+            return 0
+        if args.json:
+            res = capture_mod.capture(cfg, trigger="command")
+            notice = capture_mod.take_notice(cfg)
+            _print({**res, "notice": notice, "notice_line": capture_mod.notice_line(notice) if notice else None})
+        else:
+            capture_report(cfg, "command")
+        return 0
+    except capture_mod.CaptureError as exc:
+        print(f"scryer hotfix: {exc}", file=sys.stderr)
+        return 2
 
 
 def _patchday_alias(args, ctx) -> int:

@@ -13,6 +13,11 @@ tools only read.
 | `patch_diff` | two builds, shipped data (`db2/` vs `db2/`): changed tables, schema changes, spells by reachability, files and encryption, file contents, GameTables; `table=` or `kind=` for rows |
 | `hotfix_diff` | one build: live overlay vs shipped (`db2/` vs `db2_hotfixed/`), or with `since=` one hotfix wave (an earlier overlay vs the current one), with push IDs |
 
+`extract_status` and `hotfix_diff` also carry `hotfix_cache`: whether the
+client's current hotfix cache is captured (see
+[Hotfix cache captures](#hotfix-cache-captures)), with a note telling the user
+to run `scryer hotfix capture` when it is not.
+
 `patch_diff` defaults to the newest Forever build with `db2/` and the retained
 build just before it; a NOT RETAINED build in between is never picked, and the
 answer names the ones the diff spans. `section=` picks `summary` (default),
@@ -92,6 +97,8 @@ scryer extract run content-diff --from A --to B [--refresh]
 scryer extract patch-diff [--from A] [--to B] [--table T | --kind K] [--section S] [--full] [--refresh]
 scryer extract hotfix-diff [--build B] [--since S] [--table T] [--full] [--refresh]
 scryer sync --dry-run | [--hotfixes] [--build B] [--ship-api]
+scryer hotfix capture [--json]
+scryer hotfix status [--json]
 ```
 
 `extract run` steps: `fetch_builds`, `sync_refs`, `extract_db2`, `inventory`,
@@ -105,6 +112,83 @@ WTL is reachable. A failed check stops with what to do. Scryer never starts
 WTL: it needs WoW closed and Battle.net idle, and is started with
 `scryer/datamine/run-wtl.ps1`.
 
+## Hotfix cache captures
+
+The client keeps the hotfix records it received in
+`<client>\Cache\ADB\<locale>\DBCache.bin`. Scryer stores copies of that file
+in `data_root\hotfixes\` (`scryer/modules/extract/capture.py`). A capture runs
+only when a Scryer command runs; nothing runs in the background or looks at
+processes.
+
+When a capture runs:
+
+| Trigger | When |
+|---|---|
+| `scryer hotfix capture` | on request |
+| `scryer sync` (both modes) | its first step |
+| `hotfix_auto_capture = true` in scryer.toml (Desktop extension option "Capture hotfixes on every call", variable `SCRYER_HOTFIX_AUTO_CAPTURE`) | every MCP tool call and every other `scryer` command. Off by default |
+
+Each capture checks the size and modification time of `DBCache.bin` and of
+every `DBCache.bin<pid>.tmp` next to it. An unchanged file is not read again.
+A changed file is read and hashed. If its content is new, it is stored xz-compressed as:
+
+```
+hotfixes\captures\<flavor>\<version>\<written UTC>-<sha256[:8]>[-<locale>][-pid<pid>].bin.xz
+```
+
+`<written UTC>` is the file's modification time: the hotfixes in it reached
+the client before then. `<version>` comes from the header build (the client's
+version, an extracted build's folder, or `builds.json`). A file the running
+client holds locked is skipped and captured once it is released.
+`hotfixes\capture_state.json` records what was seen and stored. Copies placed
+in `hotfixes\captures\` by hand are recognised by content. A
+file that is not DBCache data is ignored.
+
+After storing a new `DBCache.bin`, Scryer compares it with the previous
+capture of the same cache and keeps one notice:
+
+- `changed`: entries added, removed and changed, keyed on (push ID, table
+  hash, record ID), with the status moves (for example `Invalid -> Valid`),
+  push IDs not in the previous capture, and the tables touched. Table names
+  come from the newest extraction's `manifest.json` (`tablehash`, written by
+  `extract_db2.py` from WTL's `/dbc/info`), then WTL's `hotfixes.db`; an
+  unknown hash shows as hex. A new file whose entries match the previous
+  capture gives no notice.
+- `first_capture`, `new_build` (the header build changed), `leftover` (only
+  session files were stored).
+
+The notice is shown once: with auto capture, appended to the next tool
+result as a note plus a `next_step` that asks the agent to tell the user and
+offer the full report (`scryer sync --hotfixes`, which the user runs), or
+printed to stderr by the next `scryer` command; `scryer hotfix capture` and
+`scryer sync` print it themselves.
+
+Status names follow DBCD's `RecordState` (source-read, wowdev/DBCD
+`DBCD.IO/Common/HTFXStructs.cs`): 0 NotSet, 1 Valid, 2 Delete, 3 Invalid,
+4 NotPublic.
+
+Reminders: `doctor` (check `hotfix cache`), `extract_status` and
+`hotfix_diff` report whether the current cache is captured. They read the
+cache files and write nothing.
+
+Measured 2026-12-02 on a 10.2 MB cache: an unchanged check 0.08 ms; read and
+SHA-256 8 ms; compression 0.19 s (758 KB); parsing two captures 0.44 s and
+their diff 0.29 s.
+
+Cache file behaviour, measured on build 71139 (2026-12-02):
+
+- During a session the client writes `DBCache.bin<pid>.tmp` and holds it
+  locked. `DBCache.bin` stays unchanged and readable, also across a logout to
+  character select.
+- A clean exit rewrites `DBCache.bin` and deletes the session's `.tmp`
+  files.
+- `DBCache.bin<pid>.tmp` files from earlier sessions can stay behind,
+  unlocked, with their own header build.
+- The cache is not append-only: between two exits, entries appeared,
+  disappeared and changed status under the same push ID (55 entries kept
+  their push, table and record and went Invalid -> Valid).
+- Whether a new client build resets `DBCache.bin` is NOT MEASURED.
+
 ## scryer sync
 
 `scryer sync` brings the extracted game data up to date with the client.
@@ -112,6 +196,8 @@ It runs from an interactive PowerShell window after Battle.net
 has finished patching, the client has been launched once and closed, and
 Battle.net is idle. `--dry-run` runs only `fetch_builds.py --dry-run` (reads
 the version service, writes nothing) and prints every other step.
+
+Both modes first capture the client's hotfix cache (see above).
 
 New build:
 
@@ -203,6 +289,14 @@ IDs (544 records) from `hotfixes.csv`, the same 33 from the live list;
 - Spells by reachability need both builds' `wow.db`: for a pair with an older
   build that keeps only CSVs (retention plan) the spell partition is NOT MEASURED, or
   covers only the added and changed spells (`removed_spells_unmeasured`).
+- A hotfix cache capture sees only what the client wrote to disk: a session
+  that is not followed by a capture before the next exit rewrites the file
+  leaves no copy of its intermediate state. Push order is still exact; the
+  time a push arrived is bounded by the captures around it.
+- Only DBCache format version 9 is parsed. A capture of another version is
+  stored, and its notice says the entry diff is NOT MEASURED.
+- The per-table session files next to the cache (`<Table><pid>.tmp`, magic
+  `FCHT`) are not captured.
 - Row keys follow `diff_hotfixes.key_index`: the `ID` column, else the
   column the `.dbd` marks `$id$`, else column 0; the `.dbd` is read from
   `vendor/WoWDBDefs`, so a missing clone changes the key of tables whose ID

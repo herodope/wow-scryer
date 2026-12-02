@@ -303,6 +303,30 @@ def check_extract(r: Report, ctx: Context) -> None:
     r.add("diff scripts", "ok", f"diff_builds, diff_hotfixes, spell_reach load from {ns.scripts}")
 
 
+def check_hotfix_cache(r: Report, ctx: Context) -> None:
+    """The client's hotfix cache: captured into data_root/hotfixes/ or not."""
+    st = ctx.registry.modules.get("extract")
+    if st is None or st.state != "active" or not ctx.config:
+        r.add("hotfix cache", "skip", "NOT MEASURED: the extract module is not active")
+        return
+    from scryer.modules.extract import capture
+    try:
+        s = capture.status(ctx.config)
+    except Exception as exc:  # noqa: BLE001 - doctor reports, never raises
+        r.add("hotfix cache", "warn", f"NOT MEASURED: {exc}")
+        return
+    auto = "auto capture on" if s.get("auto_capture") else "auto capture off"
+    remind = capture.reminder(s)
+    if remind:
+        r.add("hotfix cache", "warn", f"{remind} ({auto})", **s)
+    elif s.get("state", "").startswith(("NOT MEASURED", "no hotfix cache")):
+        r.add("hotfix cache", "skip", f"{s['state']} ({auto})", **s)
+    else:
+        last = s.get("last_capture") or {}
+        r.add("hotfix cache", "ok", f"captured; last capture build {last.get('version')}, cache written "
+              f"{last.get('written')} ({auto})", **s)
+
+
 def check_addons(r: Report, ctx: Context) -> None:
     """The addon module's registry: project folders and junctions."""
     st = ctx.registry.modules.get("addon")
@@ -443,6 +467,7 @@ def run(ctx: Context) -> Report:
     check_api_index(r, ctx, client)
     check_game_data(r, ctx)
     check_extract(r, ctx)
+    check_hotfix_cache(r, ctx)
     check_interface(r, ctx, client)
     check_luacheck(r, ctx)
     check_addons(r, ctx)

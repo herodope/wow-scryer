@@ -10,6 +10,8 @@ Before running: let Battle.net finish patching, launch the client once (a new
 build's CASC index, or today's hotfixes in DBCache.bin), then close WoW and
 leave Battle.net idle.
 
+Both modes first store the client's hotfix cache (capture.py) when it changed.
+
 New build:
  1. fetch_builds.py: capture buildConfig/cdnConfig into builds.json FIRST
     (unrecoverable once Blizzard rotates the build off the version list)
@@ -121,6 +123,20 @@ def previous_retained(dm, version: str) -> str | None:
 
 
 # --- steps ------------------------------------------------------------------
+
+
+def step_hotfix_cache(cfg, dry: bool) -> None:
+    step("Capture the client's hotfix cache (DBCache.bin)")
+    from scryer.modules.extract import capture_report
+    from scryer.modules.extract import capture as capture_mod
+    try:
+        if dry:
+            s = capture_mod.status(cfg)
+            log(f"  [dry-run] hotfix cache: {s['state']}; a real run stores what is not captured")
+            return
+        capture_report(cfg, "sync", log=log)
+    except capture_mod.CaptureError as exc:
+        log(f"  skipped: {exc}")
 
 
 def step_capture(cfg, dm, dry: bool, hotfix: bool, client: str | None):
@@ -415,6 +431,7 @@ def main(args, ctx) -> int:
     flavor = cfg.client if cfg.client else winpaths.detect_client()
     cb = winpaths.client_build(flavor) if flavor else None
     try:
+        step_hotfix_cache(cfg, dry)
         if args.build:
             version = args.build
             log(f"\n  --build {version}: skipping detection")

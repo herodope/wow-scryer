@@ -122,10 +122,11 @@ def fetch_table_list(build):
 
 
 def fetch_layouthashes(build):
-    """name.lower() -> layouthash, from /dbc/info.
+    """(name.lower() -> layouthash, name.lower() -> tablehash), from /dbc/info.
 
     Row shape is positional: [name, recordCount, fieldCount, recordSize,
-    tableHash, layoutHash, ...] -- layoutHash is index 5.
+    tableHash, layoutHash, ...] -- tableHash is index 4, layoutHash index 5,
+    both hex strings. The table hash is the one DBCache.bin entries carry.
 
     This route needs DBCs extracted to disk and reports that failure as HTTP
     200 with a populated `error` string, so check `error`, not the status.
@@ -133,19 +134,20 @@ def fetch_layouthashes(build):
     status, body = get("/dbc/info", {"build": build}, timeout=INFO_TIMEOUT)
     if status != 200:
         log(f"/dbc/info returned HTTP {status}; layouthashes unavailable")
-        return {}
+        return {}, {}
     payload = json.loads(body)
     err = payload.get("error") or ""
     if err:
         log(f"/dbc/info error: {err}")
         log("  Extract DBCs for this build first (builds page, or /dbc/export/alltodisk).")
         log("  Continuing without layouthashes.")
-        return {}
-    out = {}
+        return {}, {}
+    out, tables = {}, {}
     for row in payload.get("data", []):
         if len(row) > 5:
             out[row[0].lower()] = row[5]
-    return out
+            tables[row[0].lower()] = row[4]
+    return out, tables
 
 
 # --- Extraction -------------------------------------------------------------
@@ -200,11 +202,12 @@ def export_one(table, build, hotfixed, dest_dir):
     return status, count_csv_rows(dest), hashlib.sha256(body).hexdigest()
 
 
-def extract_table(table, build, plain_dir, hotfixed_dir, layouthashes):
+def extract_table(table, build, plain_dir, hotfixed_dir, layouthashes, tablehashes=None):
     """Both variants of one table. Never raises -- failures become a record."""
     rec = {
         "table": table,
         "layouthash": layouthashes.get(table.lower()),
+        "tablehash": (tablehashes or {}).get(table.lower()),
         "http": {"plain": None, "hotfixed": None},
         "rows": {"plain": None, "hotfixed": None},
         "hotfix_delta": False,
@@ -461,7 +464,7 @@ def main(argv=None):
         tables = tables[: args.limit]
         log(f"--limit {args.limit}: extracting {len(tables)}")
 
-    layouthashes = fetch_layouthashes(build)
+    layouthashes, tablehashes = fetch_layouthashes(build)
     log(f"{len(layouthashes)} layouthash(es) from /dbc/info")
 
     todo = [t for t in tables if t not in records]
@@ -473,7 +476,7 @@ def main(argv=None):
     if total:
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             futures = {
-                pool.submit(extract_table, t, build, plain_dir, hotfixed_dir, layouthashes): t
+                pool.submit(extract_table, t, build, plain_dir, hotfixed_dir, layouthashes, tablehashes): t
                 for t in todo
             }
             try:

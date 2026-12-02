@@ -33,6 +33,13 @@ wtl_url = 'http://localhost:5080'
 
 profile = 'default'
 
+# Capture the client's hotfix cache (Cache\ADB\<locale>\DBCache.bin) on every
+# Scryer call: each MCP tool call and each `scryer` command checks the file's
+# size and time and stores a copy in data_root\hotfixes\ when it changed, then
+# says once what moved since the last copy. Nothing runs between calls.
+# Off: captures happen only on `scryer hotfix capture` and `scryer sync`.
+# hotfix_auto_capture = false
+
 # The ## Interface number, once verified in game with
 # /dump select(4, GetBuildInfo()). Default: derived from the client version.
 # interface = 16001

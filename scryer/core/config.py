@@ -11,8 +11,9 @@ everything takes its default and doctor says so.
 
 Launchers (the Claude Code plugin, the Claude Desktop extension) pass their
 options as environment variables, which win over the file: `SCRYER_DATA_ROOT`,
-`SCRYER_CLIENT`, and `SCRYER_MODULE_<NAME>` = true|false per module. An empty
-value, or a `${...}` placeholder a launcher left unsubstituted, counts as unset.
+`SCRYER_CLIENT`, `SCRYER_HOTFIX_AUTO_CAPTURE` = true|false, and
+`SCRYER_MODULE_<NAME>` = true|false per module. An empty value, or a `${...}`
+placeholder a launcher left unsubstituted, counts as unset.
 
 Relative paths in the file
 resolve against the file's folder. Unknown keys are warnings, not errors;
@@ -33,6 +34,7 @@ CONFIG_NAME = "scryer.toml"
 CONFIG_ENV = "SCRYER_CONFIG"
 DATA_ROOT_ENV = "SCRYER_DATA_ROOT"
 CLIENT_ENV = "SCRYER_CLIENT"
+AUTO_CAPTURE_ENV = "SCRYER_HOTFIX_AUTO_CAPTURE"
 MODULE_ENV_PREFIX = "SCRYER_MODULE_"
 _TRUE, _FALSE = ("true", "1", "yes", "on"), ("false", "0", "no", "off")
 DEFAULT_WTL_URL = "http://localhost:5080"
@@ -40,8 +42,9 @@ DEFAULT_PROFILE = "default"
 
 _PATH_KEYS = ("data_root", "client", "python", "luacheck", "projects_root", "findings")
 _STR_KEYS = ("wtl_url", "profile")
+_BOOL_KEYS = ("hotfix_auto_capture",)
 _TABLE_KEYS = ("modules",)
-KNOWN_KEYS = frozenset(_PATH_KEYS + _STR_KEYS + _TABLE_KEYS + ("interface",))
+KNOWN_KEYS = frozenset(_PATH_KEYS + _STR_KEYS + _BOOL_KEYS + _TABLE_KEYS + ("interface",))
 
 
 class ConfigError(Exception):
@@ -65,6 +68,7 @@ class Config:
     extra_paths: tuple[Path, ...]   # extra module folders
     warnings: tuple[str, ...] = field(default=())
     modules_from_env: frozenset[str] = field(default=frozenset())  # switched by SCRYER_MODULE_*
+    hotfix_auto_capture: bool = False   # capture DBCache.bin on every Scryer call (opt-in)
 
 
 def env_value(env: Mapping[str, str], key: str) -> str | None:
@@ -188,6 +192,15 @@ def from_dict(raw: dict, *, path: Path | None = None, found_by: str = "dict",
             warnings.append(f"{key.upper()}={env[key]!r} is not true or false; ignored")
     env_client = env_value(env, CLIENT_ENV)
 
+    auto_capture = raw.get("hotfix_auto_capture", False)
+    if not isinstance(auto_capture, bool):
+        raise ConfigError("hotfix_auto_capture must be true or false")
+    env_auto = (env_value(env, AUTO_CAPTURE_ENV) or "").lower()
+    if env_auto in _TRUE or env_auto in _FALSE:
+        auto_capture = env_auto in _TRUE
+    elif env_auto:
+        warnings.append(f"{AUTO_CAPTURE_ENV}={env[AUTO_CAPTURE_ENV]!r} is not true or false; ignored")
+
     return Config(
         path=Path(path) if path is not None else None,
         found_by=found_by,
@@ -204,4 +217,5 @@ def from_dict(raw: dict, *, path: Path | None = None, found_by: str = "dict",
         extra_paths=tuple(extra),
         warnings=tuple(warnings),
         modules_from_env=frozenset(from_env),
+        hotfix_auto_capture=auto_capture,
     )
