@@ -732,7 +732,12 @@ the DBD manifest.
 
 Clears hotfix state and re-reads the DBCache files. Returns
 `"Reloaded hotfixes"`. Needed after the client writes new hotfix data —
-otherwise `useHotfixes=true` serves a stale overlay.
+otherwise `useHotfixes=true` serves a stale overlay. WTL has no file watcher:
+it reads the caches at startup, on this route, and on the first hotfixed
+request after `/dbc/reloadDefs` clears them (source-read,
+`HotfixManager.LoadCaches`). It also clears WTL's DBC caches. `scryer sync`
+calls it before every extract, so a WTL left running across a client session
+still extracts the new `DBCache.bin`.
 
 ---
 

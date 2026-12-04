@@ -206,7 +206,7 @@ New build:
    new build is the live-product Forever version that appeared; with none, a
    client build that is not extracted yet; otherwise the sync stops.
 2. `sync_refs.py`; wait for WTL to serve the build (stops if it serves
-   another); `/dbc/updateDefs`; the manual Extract DBCs step in WTL's builds
+   another); `/dbc/updateDefs`; `/dbc/reloadHotfixes`; the manual Extract DBCs step in WTL's builds
    page, verified with `/dbc/info`.
 3. `extract_db2`, `inventory`, `extract_gametables`, `build_db`, and the
    content-key diff against the newest retained build before it.
@@ -229,7 +229,8 @@ New build:
 Hotfixes only (`--hotfixes`, the newest extracted build or `--build`):
 `db2_hotfixed/` is copied to `db2_hotfixed.snapshot-<YYYYMMDD>` before
 anything is re-extracted (file and folder times kept: the folder time is the
-wave's cutoff), then `extract_db2 --restart` and `build_db`, then
+wave's cutoff), then `/dbc/reloadHotfixes` (WTL re-reads `DBCache.bin`;
+it has no file watcher), `extract_db2 --restart` and `build_db`, then
 `check_findings.py`; ask for `hotfix_diff since=<date>`. An existing snapshot
 of the same day stops the sync; `--build` resumes with it. The copy is made in
 `.db2_hotfixed.snapshot-<YYYYMMDD>.partial` and renamed only when every CSV

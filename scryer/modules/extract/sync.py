@@ -15,8 +15,9 @@ Both modes first store the client's hotfix cache (capture.py) when it changed.
 New build:
  1. fetch_builds.py: capture buildConfig/cdnConfig into builds.json FIRST
     (unrecoverable once Blizzard rotates the build off the version list)
- 2. sync_refs.py; WTL up and serving the build; /dbc/updateDefs; the manual
-    Extract DBCs step in WTL, verified with /dbc/info
+ 2. sync_refs.py; WTL up and serving the build; /dbc/updateDefs;
+    /dbc/reloadHotfixes; the manual Extract DBCs step in WTL, verified with
+    /dbc/info
  3. extract_db2, inventory, extract_gametables, build_db; the content-key
     diff against the newest retained build before it
  4. ui_dump and the API index rebuild (index + FrameXML together), then the
@@ -27,6 +28,7 @@ New build:
 
 Hotfixes only: snapshot out/<b>/db2_hotfixed/ to
 db2_hotfixed.snapshot-<YYYYMMDD> BEFORE re-extracting (unrecoverable), then
+/dbc/reloadHotfixes (so a WTL left running sees the new DBCache.bin),
 extract_db2 --restart and build_db, then hotfix_diff since=<date>.
 
 Scryer never starts WTL, never commits, never pushes. No reports are written:
@@ -261,6 +263,28 @@ def wait_for_wtl(cfg, version: str, dry: bool) -> None:
         time.sleep(5)
 
 
+def reload_hotfixes(cfg, version: str, dry: bool) -> None:
+    """Make WTL re-read the client's DBCache.bin before an extract.
+
+    WTL reads the hotfix caches when it starts and again only on
+    GET /dbc/reloadHotfixes (HotfixManager.LoadCaches; source-read, no file
+    watcher). A WTL left running across a client session would otherwise serve
+    the overlay it loaded at startup, and the re-extract would report no wave.
+    The route also clears WTL's DBC caches, so the export after it is a fresh
+    read."""
+    if dry:
+        log("  [dry-run] would call GET /dbc/reloadHotfixes (re-read DBCache.bin)")
+        return
+    t0 = time.monotonic()
+    st, body = Wtl(cfg.wtl_url).get("/dbc/reloadHotfixes", timeout=600)
+    if st != 200:
+        raise Stop(f"/dbc/reloadHotfixes returned {st or 'no answer'}: WTL would serve the hotfixes "
+                   "it loaded at startup. Restart WTL, then resume with "
+                   f"scryer sync --hotfixes --build {version}.")
+    log(f"  reloadHotfixes: {body.decode('utf-8', 'replace').strip()[:200]} "
+        f"({time.monotonic() - t0:.1f}s)")
+
+
 def step_wtl(cfg, version: str, dry: bool) -> None:
     step("sync_refs.py; WTL serving the build; /dbc/updateDefs; Extract DBCs (manual)")
     run(cfg, "sync_refs", None, dry=dry)
@@ -274,6 +298,7 @@ def step_wtl(cfg, version: str, dry: bool) -> None:
             raise Stop(f"/dbc/updateDefs returned {st}: WTL may still be loading; resume shortly "
                        f"with scryer sync --build {version}")
         log(f"  updateDefs: {body.decode('utf-8', 'replace').strip()[:200]}")
+    reload_hotfixes(cfg, version, dry)
     log("")
     log("  Extract DBCs is yours (Scryer does not click it):")
     log(f"    1. Open {cfg.wtl_url}/builds/")
@@ -309,9 +334,10 @@ def step_extract(cfg, version: str, previous: str | None, dry: bool) -> None:
 
 
 def step_hotfix_extract(cfg, version: str, dry: bool) -> None:
-    step("Re-extract the overlay: extract_db2 --restart, build_db")
-    log("  Launch the client once first so DBCache.bin holds today's hotfixes, then close WoW.")
+    step("Re-extract the overlay: /dbc/reloadHotfixes, extract_db2 --restart, build_db")
+    log("  Launch the client once first so DBCache.bin holds today's hotfixes, then exit WoW.")
     wait_for_wtl(cfg, version, dry)
+    reload_hotfixes(cfg, version, dry)
     run(cfg, "extract_db2", version, ["--restart"], dry=dry, hotfix=True)
     run(cfg, "build_db", version, dry=dry, hotfix=True)
 

@@ -68,8 +68,8 @@ scryer sync --hotfixes
 ```
 
 It copies `out/<build>/db2_hotfixed/` to `db2_hotfixed.snapshot-<YYYYMMDD>`
-(file and folder times kept), then runs `extract_db2 --restart` and
-`build_db`. The wave is then `hotfix_diff build=<build> since=<YYYYMMDD>`.
+(file and folder times kept), then calls `/dbc/reloadHotfixes` and runs
+`extract_db2 --restart` and `build_db`. The wave is then `hotfix_diff build=<build> since=<YYYYMMDD>`.
 Both sides are live data, so in that answer the "before" rows are **the
 previous live state, not the shipped build**.
 
@@ -83,6 +83,11 @@ previous live state, not the shipped build**.
   `DBCache.bin<pid>.tmp`, which the client holds under an exclusive lock, so a
   wave measured mid-session is a lower bound. A logout to character select
   does not write `DBCache.bin`; a clean exit does (measured 2026-12-02).
+- **WTL can stay running across the client session.** WTL reads
+  `DBCache.bin` only at startup and on `/dbc/reloadHotfixes` (source-read;
+  no file watcher), so `scryer sync` calls that route before it extracts.
+  Without the call, a WTL started before the session re-extracts the
+  overlay it loaded at startup and misses the new wave (source-read).
 - **A re-extract on an unchanged build is cheap.** 13s for all 1161 tables,
   because WTL serves the exports from cache. There is no reason to extract
   selectively.
