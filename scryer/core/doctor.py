@@ -467,19 +467,24 @@ def check_modules(r: Report, ctx: Context) -> None:
         status = {"active": "ok", "parked": "skip", "disabled": "skip"}.get(st.state, "warn")
         detail = st.state + (f": {st.reason}" if st.reason else "")
         if st.spec and st.state == "active" and st.spec.binaries:
-            missing = [b for b in st.spec.binaries if not binary_path(ctx, b)]
+            missing = [b for b in st.spec.binaries if not binary_path(ctx, b, st.name)]
             if missing:
                 status, detail = "warn", detail + f"; missing binaries {missing}"
         r.add(f"module {st.name}", status, detail)
 
 
-def binary_path(ctx: Context, name: str) -> Path | None:
-    """A module binary: the scryer.toml key of that name, else PATH."""
+def binary_path(ctx: Context, name: str, module: str | None = None) -> Path | None:
+    """A module binary: the scryer.toml key of that name, else the one the module
+    built into data_root/<module>/bin/ (the sim's bisrun), else PATH."""
     import shutil
     cfg = ctx.config
     configured = getattr(cfg, name, None) if cfg else None
     if isinstance(configured, Path):
         return configured if configured.is_file() else None
+    if cfg is not None and module:
+        built = Path(cfg.data_root) / module / "bin" / f"{name}.exe"
+        if built.is_file():
+            return built
     found = shutil.which(name)
     return Path(found) if found else None
 

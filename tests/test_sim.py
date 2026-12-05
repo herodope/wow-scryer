@@ -1,0 +1,432 @@
+"""sim module: objectives, seeds, paths, envelopes and registration, the job
+runner, and (when a built sim is present) the rules, item database quirks,
+clash rules, the harness and character gear.
+
+Every test works in a temporary data_root. The tests that need the sim read
+the checkout and bisrun of the data_root named by the user's SCRYER_DATA_ROOT,
+read-only, and skip when it has no built sim; everything they write goes to
+the temporary folder. Characters, GUIDs and rules profiles are invented.
+"""
+from __future__ import annotations
+
+import json
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+from scryer.core import registry
+from scryer.core.envelope import EVIDENCE
+from scryer.modules import sim as sim_mod
+from scryer.modules.sim import harness, jobs, paths
+from scryer.modules.sim.consts import BUDGETS, SEED_STRIDE
+from scryer.modules.sim.objective import parse, parse_bool
+from tests import USER_ENV
+
+_real = USER_ENV.get("SCRYER_DATA_ROOT")
+REAL = paths.SimPaths(Path(_real)) if _real else None
+HAVE_DB = bool(REAL and REAL.db_json.is_file())
+HAVE_SIM = bool(HAVE_DB and REAL.bisrun.is_file())
+
+ACA = 272437            # Adaptive Combat Assistant: not unique, limit category 707
+WEAKNESS = 272438       # Weakness Analyzer: limit category 707
+HOTS = 13164            # Heart of the Scale: unique
+SIGNET = 275968         # Initiate's Signet of Ferocity: limit category 710
+FURY_VISOR = 20521      # warrior Sunken Temple quest reward
+BAND = 284716           # Band of the Better Half
+ELEMENTAL_FOCUS = 20682 # Elemental Focus Band
+GREATHELM = 226976      # Soulforge Greathelm (T0.5)
+
+# An invented profile holding the exclusions the tests check.
+TEST_RULES = {"faction": "horde", "race": "RaceUndead", "exclude_limit_categories": [710],
+              "exclude_quest_ids": [8413, 8422, 8425], "exclude_item_ids": [BAND, ELEMENTAL_FOCUS],
+              "exclude_random_suffix": True, "allow_unknown_source": True}
+
+
+class _Paths(paths.SimPaths):
+    """A temporary data_root that reads the real checkout and bisrun."""
+
+    @property
+    def vendor(self):
+        return REAL.vendor
+
+    @property
+    def bin(self):
+        return REAL.bin
+
+
+class TempRoot(unittest.TestCase):
+    """A temporary data_root with the invented rules profile 'test_rules'."""
+
+    real_sim = False
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        old = paths._current
+        self.addCleanup(setattr, paths, "_current", old)
+        cls = _Paths if self.real_sim else paths.SimPaths
+        paths._current = self.p = cls(self.root)
+        self.p.rules.mkdir(parents=True)
+        (self.p.rules / "test_rules.json").write_text(json.dumps(TEST_RULES), encoding="utf-8")
+
+
+class ObjectiveTest(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(parse("TPS").metric, "Tps")
+        o = parse("dtps_min_hp:5000")
+        self.assertEqual((o.metric, o.min_hp), ("Dtps", 5000.0))
+        self.assertTrue(o.lower_better)
+
+    def test_no_substring_matching(self):
+        # 't05' in 'Tmi_not05' is True: objectives and toggles are parsed, not matched.
+        with self.assertRaises(ValueError):
+            parse("Tmi_not05")
+        self.assertFalse(parse_bool("off", "t05"))
+        with self.assertRaises(ValueError):
+            parse_bool("not05", "t05")
+
+    def test_scores(self):
+        better, worse = {"Tmi": 40, "Dtps": 200, "Err": ""}, {"Tmi": 41, "Dtps": 190, "Err": ""}
+        self.assertGreater(parse("tmi").score(better), parse("tmi").score(worse))
+        self.assertGreater(parse("dtps").score(worse), parse("dtps").score(better))
+        self.assertLess(parse("tps").score({"Err": "boom"}), -1e8)
+        hp = parse("dtps_min_hp:5000")
+        low = {"Dtps": 190, "Tmi": 40, "Err": "", "Final": [0] * 29 + [4000]}
+        ok = {"Dtps": 195, "Tmi": 40, "Err": "", "Final": [0] * 29 + [5000]}
+        self.assertGreater(hp.score(ok), hp.score(low))
+
+
+class SeedTest(unittest.TestCase):
+    def test_stride_clears_every_budget(self):
+        # Iteration i is seeded RandomSeed + i; a second seed must not overlap.
+        most = max(max(b.values()) for b in BUDGETS.values())
+        self.assertGreater(SEED_STRIDE, 100 * most)
+
+
+class PathsTest(unittest.TestCase):
+    def test_layout(self):
+        root = Path(tempfile.gettempdir()) / "data_root"
+        p = paths.SimPaths(root)
+        self.assertEqual(p.checkout, root / "sim" / "vendor" / "forever")
+        self.assertEqual(p.bisrun.parent, root / "sim" / "bin")
+        self.assertEqual(p.rules, root / "sim" / "rules")
+        self.assertEqual(p.results, root / "sim" / "results")
+        # The shipped go.mod's replace path names the checkout from the build copy.
+        rel = (p.build_dir / "../../vendor/forever").resolve()
+        self.assertEqual(rel, p.checkout.resolve())
+        gomod = (paths.BISRUN_SRC / "go.mod").read_text(encoding="utf-8")
+        self.assertIn("=> ../../vendor/forever", gomod)
+
+    def test_specs_name_shipped_presets(self):
+        for spec, sd in harness.load_specs().items():
+            self.assertTrue((paths.PRESETS_DIR / sd["preset"]).is_file(), spec)
+
+
+class ModuleTest(TempRoot):
+    def test_registers_the_manifest_tools(self):
+        spec = registry.discover({}, ()).modules["sim"].spec
+        self.assertEqual(spec.status, "active")
+        self.assertEqual(spec.requires, ("characters",))
+        cfg = SimpleNamespace(data_root=self.root, client=None)
+        host = registry.ToolHost("sim", SimpleNamespace(config=cfg))
+        old = paths._current
+        sim_mod.register(host)
+        self.addCleanup(setattr, paths, "_current", old)
+        self.assertEqual(sorted(t.name for t in host.tools), sorted(spec.tools))
+        writes = {t.name for t in host.tools if not t.read_only}
+        self.assertEqual(writes, {"sim_optimize", "sim_results_save"})
+        self.assertEqual(paths.current().data_root, self.root)
+
+    def test_simulated_evidence(self):
+        self.assertIn("simulated", EVIDENCE)
+
+    def test_unbuilt_sim_is_an_error_envelope(self):
+        from scryer.modules.sim import api
+        out = sim_mod.call(api.sim_gear, "preset")
+        self.assertEqual(out["verified"], "unverified")
+        self.assertIn("scryer sim build", out["data"]["error"])
+        self.assertIn("--setup-toolchains", out["next_step"])
+        self.assertEqual(out["source"], "wowsims/forever (not built)")
+
+    def test_no_rules_profile_says_what_to_do(self):
+        from scryer.modules.sim import api
+        (self.p.rules / "test_rules.json").unlink()
+        out = sim_mod.call(api.sim_gear, "preset")
+        self.assertIn("No rules profiles", out["data"]["error"])
+        self.assertIn("rules", out["next_step"])
+
+    def test_results_start_empty(self):
+        from scryer.modules.sim import api
+        self.assertEqual(api.results_list(), "no saved sim results")
+
+
+class RunnerTest(TempRoot):
+    def test_runner_gets_the_data_root_and_records_failure(self):
+        # The runner is a separate, detached process: it finds the job only
+        # through the data_root on its command line.
+        jid = jobs.start("nope", {"objective": "tps"})
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            st = jobs.status(jid)
+            if st["status"] not in ("starting", "running"):
+                break
+            time.sleep(0.5)
+        self.assertEqual(st["status"], "failed", st)
+        self.assertIn("unknown job kind", st["error"])
+        self.assertIn(st["spawned_by"], ("breakaway", "wmi"))
+        self.assertTrue((self.p.jobs / jid / "log.txt").is_file())
+
+
+@unittest.skipUnless(HAVE_DB, "no built sim in the user's data_root")
+class SimDBTest(TempRoot):
+    real_sim = True
+
+    def setUp(self):
+        super().setUp()
+        from scryer.modules.sim.simdb import db
+        self.db = db()
+
+    def test_enchant_named_by_slot(self):
+        # One effectId, three slots, three names.
+        self.assertIn("Bracer", self.db.enchant_name(929, 5))
+        self.assertIn("Boots", self.db.enchant_name(929, 9))
+        self.assertIn("Shield", self.db.enchant_name(929, 15))
+
+    def test_faction_vendor(self):
+        self.assertIn("Mokvar", self.db.sources(GREATHELM, "horde"))
+        self.assertNotIn("Deliana", self.db.sources(GREATHELM, "horde"))
+        self.assertIn("Deliana", self.db.sources(GREATHELM, "alliance"))
+
+    def test_resolve(self):
+        self.assertEqual(self.db.resolve("Heart of the Scale"), HOTS)
+        self.assertEqual(self.db.resolve(str(HOTS)), HOTS)
+        with self.assertRaises(ValueError):
+            self.db.resolve("no such item zzz")
+
+
+@unittest.skipUnless(HAVE_DB, "no built sim in the user's data_root")
+class RulesTest(TempRoot):
+    real_sim = True
+
+    def setUp(self):
+        super().setUp()
+        from scryer.modules.sim.rules import Rules
+        from scryer.modules.sim.simdb import db
+        self.r = Rules("test_rules")
+        self.db = db()
+
+    def cand(self, iid, suffix=0):
+        from scryer.modules.sim.consts import ITEM_TYPE_SLOTS
+        it = self.db.item(iid)
+        return {"id": iid, "name": it["name"], "suffix": suffix,
+                "slots": ITEM_TYPE_SLOTS.get(it.get("type"), [14]), "q": it["quality"],
+                "ilvl": self.db.ilvl(iid), "setId": it.get("setId"),
+                "src": self.db.source_tags(it), "armorType": it.get("armorType")}
+
+    def test_exclusions(self):
+        self.assertEqual(self.r.excluded_reason(self.cand(BAND)), "item blocklist")
+        self.assertEqual(self.r.excluded_reason(self.cand(ELEMENTAL_FOCUS)), "item blocklist")
+        self.assertEqual(self.r.excluded_reason(self.cand(SIGNET)), "limit category 710")
+        self.assertEqual(self.r.excluded_reason(self.cand(FURY_VISOR)), "quest blocklist")
+        self.assertEqual(self.r.excluded_reason(self.cand(GREATHELM), t05=False, t05_set=1673),
+                         "T0.5 off")
+        self.assertEqual(self.r.excluded_reason(self.cand(HOTS, suffix=5)), "random suffix")
+
+    def test_allowed(self):
+        for iid in (HOTS, ACA, GREATHELM):
+            self.assertIsNone(self.r.excluded_reason(self.cand(iid), t05=True, t05_set=1673), iid)
+
+    def test_hash_is_stable(self):
+        from scryer.modules.sim.rules import Rules
+        self.assertEqual(Rules("test_rules").sha256, self.r.sha256)
+
+
+@unittest.skipUnless(HAVE_DB, "no built sim in the user's data_root")
+class ClashTest(TempRoot):
+    real_sim = True
+
+    def test_limit_category_and_unique(self):
+        from scryer.modules.sim.optimize import Context
+        self.assertTrue(Context.clash(ACA, ACA))          # not unique, but limit category 707
+        self.assertTrue(Context.clash(ACA, WEAKNESS))     # same limit category
+        self.assertTrue(Context.clash(HOTS, HOTS))        # unique
+        self.assertFalse(Context.clash(HOTS, ACA))
+        self.assertFalse(Context.clash(None, ACA))
+
+
+# A T0.5 prot set as (id, suffix) per slot, and its enchants.
+T05_GEAR = [[226976, 0], [22403, 0], [226969, 0], [272411, 0], [226973, 0], [12936, 0],
+            [226975, 0], [226971, 0], [226972, 0], [287033, 0], [22339, 0], [272406, 0],
+            [272437, 0], [13164, 0], [22332, 0], [13375, 0], [23203, 0]]
+T05_ENCH = {0: 2544, 8: 2544, 3: 7667, 4: 1891, 5: 7665, 6: 2613, 9: 1887, 14: 2504, 15: 7603}
+PROT_TALENTS = "050050002-05302102213301531-502"   # config/presets/prot_paladin.json
+RUNED_RING = 862                                   # random suffix options 13002, 13003, ...
+
+
+@unittest.skipUnless(HAVE_SIM, "no built sim in the user's data_root")
+class HarnessTest(TempRoot):
+    real_sim = True
+
+    def test_siml_round_trip_and_header(self):
+        from scryer.modules.sim.gear import Gear
+        base = harness.preset_path("prot_paladin")
+        g = Gear.from_preset(base)
+        text = g.siml(base, header="test | header")
+        lines = text.splitlines()
+        self.assertEqual(lines[0], "siml 1")
+        self.assertEqual(lines[1], "// test | header")   # // on line 2 is accepted; # is not
+        self.assertEqual(Gear.from_siml(text, base).items, g.items)
+
+    def test_bad_job_reports_error(self):
+        o = harness.one({"name": "x", "tschool": "Nope", "statsOnly": True},
+                        harness.preset_path("prot_paladin"))
+        self.assertIn("unknown spell school", o["Err"])
+
+    def _saved_result(self, rules):
+        from scryer.modules.sim import results
+        from scryer.modules.sim.gear import Gear
+        g = Gear([tuple(x) for x in T05_GEAR], T05_ENCH)
+        r = {**g.to_json(), "objective": "tps", "t05": True, "rules": rules.name,
+             "rules_sha256": rules.sha256, "budget": "quick", "race": "RaceUndead",
+             "eval": {"Dps": 1.0, "Tps": 2.0, "Dtps": 3.0, "Tmi": 4.0, "Cod": 0.0}, "final": []}
+        common = {"spec": "prot_paladin", "sim_sha": harness.build_info().get("sim_sha"),
+                  "db_json_sha256": None, "budget": "quick", "race": "RaceUndead",
+                  "encounter": "boss", "rules_profile": rules.name, "rules_sha256": rules.sha256}
+        return results.write("2026-01-01_test", "test", {"tps_t05": r},
+                             harness.preset_path("prot_paladin"), common)
+
+    def test_rebase_refuses_wider_rules(self):
+        # An old profile stricter than the current one means the current one
+        # widens: a saved optimum may no longer be optimal, so no re-stamp.
+        from scryer.modules.sim import api, results
+        from scryer.modules.sim.rules import Rules
+        stricter = dict(TEST_RULES, exclude_item_ids=TEST_RULES["exclude_item_ids"] + [ACA])
+        old = Rules("test_rules", stricter)
+        fid = self._saved_result(old)
+        ctx = api.context("prot_paladin", "test_rules")
+        with self.assertRaisesRegex(results.ResultError, "allows items the old one did not"):
+            results.rebase_rules(fid, ctx, stricter)
+        self.assertEqual(results.load(fid)[0]["rules_sha256"], old.sha256)
+
+    def test_staleness(self):
+        from scryer.modules.sim import results
+        meta = {"sim_sha": "0000000000", "db_json_sha256": "x", "rules_profile": "test_rules",
+                "rules_sha256": "y"}
+        self.assertEqual(len(results.staleness(meta)), 3)
+
+    def test_saved_result_reads_back(self):
+        from scryer.modules.sim import api
+        from scryer.modules.sim.rules import Rules
+        fid = self._saved_result(Rules("test_rules"))
+        self.assertIn(fid, api.results_list())
+        self.assertIn("Soulforge Greathelm", api.results_get(f"{fid}/tps_t05"))
+
+
+def _export(name, items, cls="paladin", spec="protection", talents="", race="Undead"):
+    return {"class": cls, "flavor": "forever", "id": f"Player-1-{name}", "level": 60,
+            "name": name, "realm": "Forever", "race": race, "spec": spec, "talents": talents,
+            "professions": [], "gear": {"items": items}, "version": "test"}
+
+
+def _t05_items():
+    return [{"id": i, "enchant": T05_ENCH.get(s, 0), "random_suffix": sfx}
+            for s, (i, sfx) in enumerate(T05_GEAR)]
+
+
+@unittest.skipUnless(HAVE_DB, "no built sim in the user's data_root")
+class CharacterTest(TempRoot):
+    """gear='character:<name>': profiles in the temporary data_root."""
+
+    real_sim = True
+
+    def setUp(self):
+        super().setUp()
+        from scryer.modules import characters
+        from scryer.modules.sim import characters as C
+        self.C = C
+        self.S = characters.store
+        self.store = characters.store_for(self.root)
+
+    def put(self, d, bags=None):
+        p = self.S.profile_from_export(d, saved_at=1764600000, origin="test")
+        self.store.put(p)
+        if bags is not None:
+            self.store.import_text(json.dumps({"items": bags}), d["name"])
+        return self.store.find(d["name"])
+
+    def test_gear_mapping_drops_what_the_sim_lacks(self):
+        items = _t05_items()
+        items[1] = {"id": 999999901}                                  # not in the sim's db
+        items[3] = dict(items[3], enchant=999999)                     # unknown enchant
+        items[10] = {"id": RUNED_RING, "random_suffix": -13002}       # suffix sign flipped
+        items[11] = {"id": RUNED_RING, "random_suffix": 77}           # not an option
+        g, notes = self.C.gear(self.put(_export("Ser Vale", items)))
+        self.assertIsNone(g.items[1])
+        self.assertNotIn(3, g.ench)
+        self.assertEqual(g.items[10], (RUNED_RING, 13002))
+        self.assertEqual(g.items[11], (RUNED_RING, 0))
+        self.assertEqual(g.items[0], (226976, 0))
+        self.assertEqual(g.ench[0], 2544)
+        self.assertEqual(len(notes), 3, notes)
+
+    def test_spec_race_and_talents(self):
+        from scryer.modules.sim import api
+        self.put(_export("Ser Vale", _t05_items(), talents=PROT_TALENTS))
+        spec, race, talents, p = api.character_setup("character:ser vale")
+        self.assertEqual((spec, race, talents), ("prot_paladin", "RaceUndead", PROT_TALENTS))
+        # Another spec of the same class keeps the preset's talents.
+        spec, _, talents, _ = api.character_setup("character:ser vale", spec="ret_paladin")
+        self.assertEqual((spec, talents), ("ret_paladin", None))
+        # A given race wins over the profile's.
+        self.assertEqual(api.character_setup("character:ser vale", race="RaceHuman")[1], "RaceHuman")
+        # Other gear arguments pass through.
+        self.assertEqual(api.character_setup("preset", "ret_paladin"), ("ret_paladin", None, None, None))
+
+    def test_unsupported_class_and_spec(self):
+        from scryer.modules.sim import api
+        self.put(_export("Ada Quill", [], cls="warrior", spec="fury", race="Orc"))
+        with self.assertRaisesRegex(ValueError, "no local sim spec for fury warrior"):
+            api.character_setup("character:ada quill")
+        with self.assertRaisesRegex(ValueError, "is a warrior; spec prot_paladin sims a paladin"):
+            api.character_setup("character:ada quill", spec="prot_paladin")
+
+    def test_owned_items_fit_the_slot(self):
+        bags = [{"id": 13164}, {"id": 226976}, {"id": 999999901}, {"id": 13164}]
+        p = self.put(_export("Ser Vale", _t05_items()), bags=bags)
+        pool = harness.load_specs()["prot_paladin"]["pool"]
+        self.assertEqual(self.C.owned(p, 12, pool), ([(13164, 0)], [999999901]))  # trinket, once
+        self.assertEqual(self.C.owned(p, 0, pool)[0], [(226976, 0)])              # helm
+        self.assertEqual(self.C.owned(p, 1, pool)[0], [])
+
+    def test_owned_items_include_the_bank(self):
+        p = self.put(_export("Ser Vale", _t05_items()))
+        self.store.put({"bank": {"items": [{"id": 13164, "enchant": 0, "random_suffix": 0}],
+                                 "containers": [], "other": 0},
+                        "sections": {"bank": {"saved_at": 1764600001, "origin": "test"}}},
+                       key=p["key"])
+        p = self.store.find("Ser Vale")
+        pool = harness.load_specs()["prot_paladin"]["pool"]
+        self.assertEqual(self.C.owned(p, 12, pool), ([(13164, 0)], []))
+        self.assertIn("bank", self.C.owned_source(p))
+
+    @unittest.skipUnless(HAVE_SIM, "no built sim in the user's data_root")
+    def test_character_sims_like_the_same_set(self):
+        # The character wears the set with the preset's talents, so the same
+        # seed gives the same numbers as the set given as .gear.siml.
+        from scryer.modules.sim import api
+        from scryer.modules.sim.gear import Gear
+        self.put(_export("Ser Vale", _t05_items(), talents=PROT_TALENTS))
+        siml = Gear([tuple(x) for x in T05_GEAR], T05_ENCH).siml(harness.preset_path("prot_paladin"))
+        a = api.sim_gear("character:ser vale", iterations=300, rules="test_rules")
+        b = api.sim_gear(siml, race="RaceUndead", iterations=300, rules="test_rules")
+        line = lambda t: next(x for x in t.splitlines() if "TPS" in x)  # noqa: E731
+        self.assertEqual(line(a), line(b))
+        self.assertIn("talents " + PROT_TALENTS, a)
+        self.assertIn("character Ser Vale", a)
+
+
+if __name__ == "__main__":
+    unittest.main()

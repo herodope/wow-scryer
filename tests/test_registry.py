@@ -47,13 +47,14 @@ class Discover(unittest.TestCase):
     def discover(self, cfg=None, extra=None):
         return registry.discover(cfg or {}, (extra or self.root / "ext",), builtin_dir=self.empty)
 
-    def test_builtin_sim_is_parked_and_long_running(self):
+    def test_builtin_sim_is_long_running_and_needs_characters(self):
         reg = registry.discover()
         sim = reg.modules["sim"]
-        self.assertEqual(sim.state, "parked")
+        self.assertEqual(sim.state, "active")
         self.assertTrue(sim.spec.long_running)
-        self.assertEqual(sim.spec.tools, ())
-        self.assertNotIn(sim.spec, reg.active())
+        self.assertEqual(sim.spec.requires, ("characters",))
+        reg = registry.discover({"characters": False})
+        self.assertEqual(reg.modules["sim"].state, "blocked")
 
     def test_parked_ignores_config_enable(self):
         module(self.root / "ext", "later", status="parked")

@@ -1,0 +1,381 @@
+"""sim module: local wowsims/forever sims for the user's gear. See docs/modules/sim.md.
+
+MCP tools: sim_status, sim_gear, sim_weights, sim_compare, sim_optimize,
+sim_job_status, sim_job_result, sim_export, sim_results_list, sim_results_get,
+sim_results_save.
+CLI: scryer sim build|status|sim|weights|compare|close-calls|optimize|job|result|
+export|results|save|rebase-rules|preset (scryer sim -h).
+
+The sim runs in the bisrun harness (bisrun/, built by `scryer sim build` into
+data_root/sim/bin) as a subprocess; no sim runs inside the Scryer process.
+sim_optimize starts a detached job (runner.py) and returns its id at once; the
+job keeps running if the server stops. Every tool answers with the same
+compact text as the CLI, in the envelope's data.
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from scryer.core.envelope import envelope
+
+from . import paths
+
+EVIDENCE = "simulated"
+
+
+def _cfg(ctx):
+    return getattr(ctx, "config", None) if ctx is not None else None
+
+
+def configure(ctx) -> paths.SimPaths | None:
+    """Point the module at the loaded config's data_root and client folder."""
+    cfg = _cfg(ctx)
+    if cfg is None:
+        return None
+    from scryer.modules.characters import client_dir
+    return paths.use(Path(cfg.data_root), client_dir(cfg))
+
+
+def source() -> str:
+    """The envelope source: the sim sha and its item database hash."""
+    from . import harness
+    try:
+        info = harness.build_info()
+    except paths.NotConfigured:
+        return "wowsims/forever (no data_root)"
+    sha, dbh = info.get("sim_sha"), info.get("db_json_sha256")
+    if not sha:
+        return "wowsims/forever (not built)"
+    return f"wowsims/forever {sha[:10]}, sim item db {(dbh or '?')[:10]} (local bisrun)"
+
+
+def _next_step(msg: str) -> str | None:
+    if "scryer sim build" in msg:
+        return ("Tell the user the sim is not built here: they run `scryer sim build "
+                "--setup-toolchains` once (downloads Go and protoc into the data folder, then "
+                "builds; several minutes), then retry.")
+    if "No rules profiles" in msg:
+        return ("Tell the user no rules profile exists yet and ask which items they accept; a "
+                "profile is a JSON file in <data_root>/sim/rules/.")
+    if "character" in msg.lower() and ("snapshot" in msg or "no character" in msg):
+        return "Call character_list and pick a character from it."
+    return None
+
+
+def call(fn, *args, verified: str = EVIDENCE, **kwargs) -> dict:
+    """Run one api function and wrap its text, or its error, in an envelope."""
+    from scryer.modules.characters.store import CharacterError
+    try:
+        paths.current()
+        text = fn(*args, **kwargs)
+    except (ValueError, RuntimeError, OSError, CharacterError) as exc:
+        msg = str(exc)
+        return envelope({"error": msg}, source=source(), verified="unverified",
+                        next_step=_next_step(msg))
+    return envelope(text, source=source(), verified=verified)
+
+
+def register(host):
+    from . import api
+    configure(host.context)
+
+    @host.tool("sim_status", title="Sim build and setup", description=(
+        "What is built (sim sha vs pin), the sim item db hash, rules profiles, specs with their "
+        "default rules and metric, budgets and recent jobs. Call when a sim errors, before "
+        "trusting a saved sim result, or to see which specs are configured."))
+    def sim_status() -> dict:
+        return call(api.status, verified="measured")
+
+    @host.tool("sim_gear", title="Sim one gear set", description=(
+        "Sim one gear set: TPS/DPS/DTPS/TMI/CoD with standard errors, HP, armor, defense, active "
+        "set bonuses. gear: .gear.siml text, a sim result set id, a job id, 'preset', or "
+        "'character:<name>' (that character's equipped gear, race and talents). encounter: boss "
+        "(the preset's lvl-63 raid boss) or trash62 (lvl-62 pack, 60 s); targets: count. tschool: "
+        "physical|arcane|fire|frost|holy|nature|shadow melee school, to model magic melee."))
+    def sim_gear(gear: str = "preset", spec: str | None = None, race: str | None = None,
+                 iterations: int = 10000, targets: int = 1, encounter: str = "boss",
+                 tschool: str | None = None, rules_profile: str | None = None) -> dict:
+        return call(api.sim_gear, gear, spec, race, iterations, targets, encounter, tschool,
+                    rules_profile)
+
+    @host.tool("sim_weights", title="Stat weights", description=(
+        "Stat weights at a gear set by finite differences, two paired seeds, with ± noise. "
+        "metrics: any of tps, dps, dtps, tmi. Normalised Sta=1 for TMI and SP=1 for TPS/DPS; DTPS "
+        "per point. targets: list of target counts, e.g. [1,3,5,7] for AoE weights (uses the "
+        "trash62 encounter when any count > 1). Weights are local to the gear measured on."))
+    def sim_weights(gear: str = "preset", metrics: list[str] | None = None,
+                    targets: list[int] | None = None, iterations: int = 8000,
+                    spec: str | None = None, race: str | None = None,
+                    encounter: str | None = None, tschool: str | None = None,
+                    rules_profile: str | None = None) -> dict:
+        return call(api.stat_weights, gear, metrics or ["tps", "dps", "dtps", "tmi"],
+                    targets or [1], iterations, spec, race, encounter, tschool, rules_profile)
+
+    @host.tool("sim_compare", title="Compare items in one slot", description=(
+        "Swap alternatives into one slot of a gear set and report paired deltas on a metric "
+        "(dps|tps|dtps|tmi|dtps_min_hp:N) with measured ± noise, plus the other metrics' deltas "
+        "and each item's source. Give items (names or ids), top_n (best allowed under the rules "
+        "profile: a full-sim screen for trinkets/weapons/shields/librams, EP otherwise), or "
+        "owned=true with gear='character:<name>' to try the items in that character's stored bags "
+        "and bank that fit the slot (rules do not filter owned items). Slot: head, neck, ..., "
+        "finger1, finger2, trinket1, trinket2, main_hand, off_hand, ranged. metric defaults to "
+        "the spec's (sim_status lists it)."))
+    def sim_compare(gear: str, slot: str, items: list[str] | None = None,
+                    top_n: int | None = None, metric: str | None = None, iterations: int = 4000,
+                    t05: bool = True, spec: str | None = None, race: str | None = None,
+                    encounter: str | None = None, targets: int = 1,
+                    tschool: str | None = None, rules_profile: str | None = None,
+                    owned: bool = False) -> dict:
+        return call(api.compare_items, gear, slot, items, top_n, metric, iterations, t05,
+                    spec, race, encounter, targets, tschool, rules_profile, owned)
+
+    @host.tool("sim_optimize", read_only=False, title="Start a gear optimization", description=(
+        "Start a full gear optimization in the background and return its job id at once. "
+        "objective: tps|dps|dtps|tmi|dtps_min_hp:<HP>. t05: allow the Soulforge T0.5 set. "
+        "rules_profile: exclusion rules (default: the last one used for this spec). budget: "
+        "quick (~4 min on 12 threads) | standard | thorough. seed_from: optional gear (a sim "
+        "result set id, a job id, or 'character:<name>', which also sims that character's race "
+        "and talents) to start from; with t05 on and no seed_from, the matching no-T0.5 sim "
+        "result seeds it. Poll sim_job_status, then sim_job_result."))
+    def sim_optimize(objective: str, t05: bool, rules_profile: str | None = None,
+                     budget: str = "quick", seed_from: str | None = None,
+                     spec: str | None = None, race: str | None = None) -> dict:
+        return call(api.start_optimize, objective, t05, rules_profile, budget, seed_from,
+                    spec, race, verified="measured")
+
+    @host.tool("sim_job_status", title="Background job progress", description=(
+        "Progress of a background job: status, phase, elapsed time and the last log lines. "
+        "With no job_id, lists recent jobs."))
+    def sim_job_status(job_id: str | None = None) -> dict:
+        return call(api.job_status, job_id, verified="measured")
+
+    @host.tool("sim_job_result", title="Optimization result", description=(
+        "Result of a finished optimize job: slot table with enchants and sources, final metrics "
+        "with standard errors, seed scores, and items the rules excluded that rank higher by EP."))
+    def sim_job_result(job_id: str) -> dict:
+        return call(api.job_result, job_id)
+
+    @host.tool("sim_export", title="Export a set as .gear.siml", description=(
+        "A .gear.siml export (paste into the wowsims site or CLI) for an optimize job id, a sim "
+        "result set id or 'character:<name>', with a // header naming its provenance."))
+    def sim_export(result_id: str) -> dict:
+        return call(api.export_gear_siml, result_id)
+
+    @host.tool("sim_results_list", title="Saved sim results", description=(
+        "Saved sim results (previous sims, not ground truth), each flagged stale when the sim "
+        "sha, the sim item db or its rules profile changed. Optional substring filter."))
+    def sim_results_list(contains: str = "") -> dict:
+        return call(api.results_list, contains, verified="measured")
+
+    @host.tool("sim_results_get", title="One saved sim result", description=(
+        "One saved sim result: its sets' metrics and staleness; with a set ('<id>/<set>' or "
+        "set_name), that set's slot table. Re-sim a stale result before quoting its numbers."))
+    def sim_results_get(result_id: str, set_name: str | None = None) -> dict:
+        return call(api.results_get, result_id, set_name)
+
+    @host.tool("sim_results_save", read_only=False, title="Save an optimization", description=(
+        "Save a finished optimize job as a new sim result in the data folder "
+        "(sim/results/<date>_<topic>/: meta, result, summary.md, .gear.siml)."))
+    def sim_results_save(job_id: str, topic: str, set_name: str | None = None) -> dict:
+        return call(api.results_save, job_id, topic, set_name, verified="measured")
+
+
+# --- CLI ----------------------------------------------------------------------
+
+
+def add_cli(sub, ctx):
+    p = sub.add_parser("sim", help="local wowsims/forever gear sims (build, sim, weights, "
+                                   "compare, optimize)")
+    shared = _shared_parser()
+    s = p.add_subparsers(dest="sim_cmd", required=True)
+
+    def add(name, help_):
+        return s.add_parser(name, parents=[shared], help=help_)
+
+    q = s.add_parser("build", help="clone the pinned sim and build bisrun into the data folder")
+    q.add_argument("--setup-toolchains", action="store_true",
+                   help="download Go, protoc and protoc-gen-go into data_root/sim/vendor/toolchains")
+    q.add_argument("--ref", help="commit to build (default: the pin)")
+    q.add_argument("--force", action="store_true", help="rebuild everything")
+    q.add_argument("--check", action="store_true", help="report state only")
+    q = s.add_parser("preset", help="a full .siml setup as the RaidSimRequest JSON a spec "
+                                    "preset holds (stdout)")
+    q.add_argument("siml", type=Path)
+    add("status", "what is built, rules profiles, specs, recent jobs")
+    q = add("sim", "sim one gear set")
+    q.add_argument("--gear", default="preset")
+    q.add_argument("--iterations", type=int, default=10000)
+    q.add_argument("--targets", type=int, default=1)
+    q.add_argument("--encounter", default="boss")
+    q.add_argument("--tschool")
+    q = add("weights", "stat weights at a gear set")
+    q.add_argument("--gear", default="preset")
+    q.add_argument("--metrics", default="tps,dps,dtps,tmi")
+    q.add_argument("--targets", default="1")
+    q.add_argument("--iterations", type=int, default=8000)
+    q.add_argument("--encounter")
+    q.add_argument("--tschool")
+    q = add("compare", "compare items in one slot")
+    q.add_argument("--gear", required=True)
+    q.add_argument("--slot", required=True)
+    q.add_argument("--items")
+    q.add_argument("--top-n", type=int)
+    q.add_argument("--metric", help="default: the spec's default_metric")
+    q.add_argument("--iterations", type=int, default=4000)
+    q.add_argument("--t05", default="on")
+    q.add_argument("--owned", action="store_true",
+                   help="try the bag and bank items stored for --gear character:<name>")
+    q = add("close-calls", "per slot, the best alternatives to the current item")
+    q.add_argument("--gear", required=True)
+    q.add_argument("--metric", help="default: the spec's default_metric")
+    q.add_argument("--t05", default="on")
+    q.add_argument("--iterations", type=int, default=4000)
+    q = add("optimize", "start a gear optimization job")
+    q.add_argument("--objective", required=True)
+    q.add_argument("--t05", required=True)
+    q.add_argument("--budget", default="quick")
+    q.add_argument("--seed-from")
+    q.add_argument("--wait", action="store_true", help="poll until the job finishes")
+    q = add("job", "a job's progress; no id lists recent jobs")
+    q.add_argument("job_id", nargs="?")
+    q = add("result", "a finished optimize job's result")
+    q.add_argument("job_id")
+    q = add("export", ".gear.siml for a job, a sim result set or character:<name>")
+    q.add_argument("result_id")
+    q = add("results", "saved sim results; with an id, one of them")
+    q.add_argument("result_id", nargs="?")
+    q = add("save", "save a finished optimize job as a sim result")
+    q.add_argument("job_id")
+    q.add_argument("--topic", required=True)
+    q.add_argument("--set-name")
+    q = add("rebase-rules", "re-stamp a sim result after a rules edit that only removes items")
+    q.add_argument("result_id")
+    q.add_argument("--old-profile", help="the profile JSON the result was simmed under "
+                                         "(default: its rules_snapshot)")
+    p.set_defaults(_handler=_cli)
+
+
+def _shared_parser():
+    import argparse
+    shared = argparse.ArgumentParser(add_help=False)
+    shared.add_argument("--spec", help="spec key (sim status lists them; default prot_paladin)")
+    shared.add_argument("--rules", help="rules profile in data_root/sim/rules/ (default: the last "
+                                        "one used for this spec, else the spec's default_rules)")
+    shared.add_argument("--race", help="proto race, e.g. RaceUndead (default: the profile's)")
+    return shared
+
+
+def _print(text: str) -> None:
+    out = getattr(sys.stdout, "buffer", None)
+    if out is None:
+        print(text)
+    else:
+        out.write(text.encode("utf-8") + b"\n")
+        out.flush()
+
+
+def _csv(s):
+    return [x.strip() for x in s.split(",") if x.strip()] if s else None
+
+
+def _cli(args, ctx) -> int:
+    from scryer.modules.characters.store import CharacterError
+
+    from .build import BuildError
+    if configure(ctx) is None:
+        print(f"sim: no scryer.toml loaded ({getattr(ctx, 'config_error', None) or 'none found'})",
+              file=sys.stderr)
+        return 1
+    try:
+        return _run(args)
+    except BuildError as exc:
+        print(f"sim build: {exc}", file=sys.stderr)
+        return exc.code
+    except (ValueError, RuntimeError, OSError, CharacterError) as exc:
+        print(f"sim: {exc}", file=sys.stderr)
+        return 1
+
+
+def _run(a) -> int:
+    from . import api, jobs, results
+    c = a.sim_cmd
+    if c == "build":
+        return _build(a)
+    if c == "preset":
+        return _preset(a.siml)
+    common = dict(spec=a.spec, race=a.race, rules=a.rules)
+    if c == "status":
+        _print(api.status())
+    elif c == "sim":
+        _print(api.sim_gear(a.gear, iterations=a.iterations, targets=a.targets,
+                            encounter=a.encounter, tschool=a.tschool, **common))
+    elif c == "weights":
+        _print(api.stat_weights(a.gear, _csv(a.metrics), [int(t) for t in _csv(a.targets)],
+                                a.iterations, encounter=a.encounter, tschool=a.tschool, **common))
+    elif c == "compare":
+        _print(api.compare_items(a.gear, a.slot, _csv(a.items), a.top_n, a.metric, a.iterations,
+                                 a.t05, owned=a.owned, **common))
+    elif c == "close-calls":
+        _print(api.close_calls(a.gear, a.metric, a.t05, iterations=a.iterations, **common))
+    elif c == "optimize":
+        jid, msg = api.start_optimize_job(a.objective, a.t05, a.rules, a.budget, a.seed_from,
+                                          a.spec, a.race)
+        _print(msg)
+        if a.wait:
+            while jobs.status(jid)["status"] in ("starting", "running"):
+                time.sleep(5)
+            _print(api.job_status(jid))
+            if jobs.status(jid)["status"] == "done":
+                _print(api.job_result(jid))
+    elif c == "job":
+        _print(api.job_status(a.job_id))
+    elif c == "result":
+        _print(api.job_result(a.job_id))
+    elif c == "export":
+        _print(api.export_gear_siml(a.result_id))
+    elif c == "results":
+        _print(api.results_get(a.result_id) if a.result_id else api.results_list())
+    elif c == "save":
+        _print(api.results_save(a.job_id, a.topic, a.set_name))
+    elif c == "rebase-rules":
+        meta, _ = results.load(a.result_id)
+        ctx = api.context(meta.get("spec"), meta["rules_profile"], a.race, log=print)
+        old = json.loads(Path(a.old_profile).read_text(encoding="utf-8")) if a.old_profile else None
+        _print(results.rebase_rules(a.result_id, ctx, old))
+    return 0
+
+
+def _build(a) -> int:
+    from . import pins
+    from .build import Builder
+    b = Builder(paths.current())
+    if a.check:
+        for k, v, note in b.check():
+            print(f"{k:<14} {v:<12} {note}")
+        return 0
+    b.run_build(a.ref or pins.SIM_PIN, force=a.force, setup_toolchains=a.setup_toolchains)
+    return 0
+
+
+def _preset(siml: Path) -> int:
+    """bisrun preset on a copy of the .siml in data_root/sim/build/presets/, so its
+    `use "../../vendor/forever/..."` lines name the checkout."""
+    from . import harness
+    harness.require_built()
+    p = paths.current()
+    src = Path(siml)
+    if not src.is_file():
+        src = paths.PRESETS_DIR / siml
+    d = p.root / "build" / "presets"
+    d.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, d / src.name)
+    r = subprocess.run([str(p.bisrun), "preset", src.name], cwd=d, capture_output=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    sys.stderr.write(r.stderr.decode("utf-8", "replace"))
+    sys.stdout.buffer.write(r.stdout)
+    return r.returncode

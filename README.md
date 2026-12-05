@@ -21,10 +21,16 @@ World of Warcraft: Forever addon development and game data:
   Market, Auctionator, aux, TSM's desktop app data), kept as one price
   history: an item's price per house and source, its daily history, and what
   moved most
+- your own characters (gear, bags, bank, talents, professions) from the
+  ScryerSnapshot addon that ships with Scryer, or the WowSimsExporter addon
+- gear sims on [wowsims/forever](https://www.wowsims.com/forever/), built
+  from source on your machine: sim a set or your character, stat weights,
+  item comparisons, full gear optimization
 - tools return the relevant slice, not whole reference documents
 
-Windows only. One MCP server (`scryer`) with 23 tools in six modules (api,
-data, extract, addon, kb, market), five skills, and the `scryer` command line.
+Windows only. One MCP server (`scryer`) with 37 tools in eight modules (api,
+data, extract, addon, kb, market, characters, sim), six skills, and the
+`scryer` command line.
 
 ## How it fits together
 
@@ -38,7 +44,7 @@ flowchart LR
     direction TB
     apisrc["Blizzard API docs<br/>FrameXML · wiki"]
     client["Your WoW Forever<br/>client files"]
-    addons["Your auction addons'<br/>saved data"]
+    addons["Your auction and<br/>character addons'<br/>saved data"]
     refs["WoWDBDefs<br/>TACTKeys · listfile"]
   end
 
@@ -57,9 +63,11 @@ flowchart LR
     wowdb[("wow.db per build<br/>one SQL file")]
     kbdb[("kb.sqlite<br/>verified facts")]
     mktdb[("market.sqlite<br/>auction prices")]
+    chars[("characters/<br/>profiles")]
+    simbin[("wowsims/forever<br/>+ bisrun, built<br/>by scryer sim build")]
   end
 
-  subgraph MCP["④ scryer MCP server · 23 tools"]
+  subgraph MCP["④ scryer MCP server · 37 tools"]
     direction TB
     api["<b>api</b><br/>lookup, secrets, rules, scan"]
     extract["<b>extract</b><br/>patch and hotfix diffs"]
@@ -67,6 +75,8 @@ flowchart LR
     kb["<b>kb</b><br/>search, record"]
     addon["<b>addon</b><br/>new, install, lint"]
     market["<b>market</b><br/>prices, history, movers"]
+    characters["<b>characters</b><br/>gear, bags, bank, talents"]
+    sim["<b>sim</b><br/>sims, weights, optimize"]
   end
 
   agent(["⑤ Claude Code<br/>Claude Desktop<br/>any MCP client"])
@@ -83,6 +93,10 @@ flowchart LR
   kbdb <--> kb
   addons -. "read on each call" .-> mktdb
   mktdb --> market
+  addons -. "read on each call" .-> chars
+  chars --> characters
+  chars --> sim
+  simbin --> sim
 
   MCP --> agent
 ```
@@ -97,6 +111,8 @@ flowchart LR
 - for game data and `scryer sync`: the WoW Forever client and the .NET 10 SDK,
   which builds wow.tools.local (WTL)
 - optional: luacheck, for addon lint
+- for gear sims: about 1 GB in the data folder for the sim, Go and protoc,
+  which `scryer sim build --setup-toolchains` downloads and builds once
 
 ## Install
 
@@ -128,8 +144,8 @@ work without it. Details in [INSTALL.md](INSTALL.md#6-extract-your-build-game-da
 | | Claude Code (CLI, IDE, or Desktop's Code tab) | Claude Desktop Chat tab |
 |---|---|---|
 | Install | plugin `scryer@wow-scryer`, from the clone | extension `scryer-<version>.mcpb` |
-| MCP tools | all 23 | all 23; addon project tools off by default |
-| Skills | `scryer:api`, `scryer:data`, `scryer:addon`, `scryer:patches`, `scryer:market` | uploaded `scryer-*.zip` |
+| MCP tools | all 37 | all 37; addon project tools off by default |
+| Skills | `scryer:api`, `scryer:data`, `scryer:addon`, `scryer:patches`, `scryer:market`, `scryer:sim` | uploaded `scryer-*.zip` |
 | Per-addon rules, agents, hooks | yes | no |
 | `scryer` command, `scryer sync` | yes, from the clone | no; use a clone |
 
@@ -157,10 +173,12 @@ pre-commit hook (luacheck and scan before each commit).
 ## Planned
 
 - patch-note output redesign
-- WoWSim module support
+- sims for more classes and specs
 - Level route simulations and map pathfinding support
 - Mac and Linux
 
 ## License
 
-MIT. See [LICENSE](LICENSE) and [NOTICES.md](NOTICES.md).
+MIT. See [LICENSE](LICENSE) and [NOTICES.md](NOTICES.md). The gear sims run
+[wowsims/forever](https://github.com/wowsims/forever) (MIT), built from source
+on your machine.

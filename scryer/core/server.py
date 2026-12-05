@@ -29,7 +29,7 @@ INSTRUCTIONS = """\
 Scryer: grounded World of Warcraft: Forever tools (API, game data, addons).
 Answer from these tools, not from memory.
 Every result is an envelope {build, source, verified, data}: say which build an
-answer describes and whether it was measured or source-read. A result with
+answer describes and whether it was measured, source-read or simulated. A result with
 truncated=true was capped; narrow the request or pass full=true.
 NOT MEASURED means nobody checked; never report it as zero or absent.
 Follow a result's next_step before continuing.
@@ -82,7 +82,7 @@ def module_listing(ctx: context_mod.Context) -> list[dict]:
             "requires": list(spec.requires) if spec else [],
             "tools": list(spec.tools) if spec else [],
             "skills": list(spec.skills) if spec else [],
-            "binaries": {b: (str(p) if (p := doctor_mod.binary_path(ctx, b)) else None)
+            "binaries": {b: (str(p) if (p := doctor_mod.binary_path(ctx, b, spec.name)) else None)
                          for b in spec.binaries} if spec else {},
             "long_running": spec.long_running if spec else False,
             "path": str(spec.path if spec else st.path),

@@ -1,0 +1,10 @@
+name = "characters"
+version = "0.0.1"
+status = "active"
+description = "The user's own characters: gear, bags, bank, gold, talents, professions and race from the saved data of the module's ScryerSnapshot addon (/snapshot in game) and the WowSimsExporter addon, one profile per GUID in data_root"
+requires = []
+tools = ["character_list", "character_get", "character_import"]
+skills = []
+binaries = []
+long_running = false
+instructions = "Characters: the user's own characters (gear, bags, bank, gold, enchants, talents, professions, race) come from the ScryerSnapshot addon's /snapshot and the WowSimsExporter addon's saved data. Call character_list, then character_get, before advising on what a character wears, owns, can equip or should change, instead of asking; say when the part you use was saved (each part has its own time). When character_list says the ScryerSnapshot addon is not installed, tell the user its next_step; never write the addon yourself, it ships with the module. To sim a character as it is, pass its sim_gear_arg (character:<key>) as gear to the sim tools."

@@ -17,8 +17,9 @@ from __future__ import annotations
 from typing import Any, Iterable, Sequence
 
 # measured: read from data or a live check. source-read: from reading code or
-# docs. unverified: neither; say so in the answer.
-EVIDENCE = ("measured", "source-read", "unverified")
+# docs. simulated: computed by a simulation (the sim module), with the noise it
+# reports. unverified: none of these; say so in the answer.
+EVIDENCE = ("measured", "source-read", "simulated", "unverified")
 
 MAX_ROWS = 100
 MAX_FIELD = 300

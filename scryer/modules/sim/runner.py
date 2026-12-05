@@ -1,0 +1,62 @@
+"""Run one background sim job: python <this file> <job id> --data-root <folder>.
+
+Spawned detached by jobs.start(); not meant to be run by hand except to re-run
+a job folder. Run as a script, it puts the Scryer checkout on sys.path. Reads
+<data_root>/sim/jobs/<id>/args.json, logs to log.txt (its stdout), writes
+state.json as it goes and result.json at the end.
+"""
+import argparse
+import json
+import sys
+import time
+import traceback
+from datetime import datetime
+from pathlib import Path
+
+if not __package__:
+    # This folder's files (jobs.py, paths.py, ...) must not shadow other modules.
+    here = Path(__file__).resolve().parent
+    sys.path = [p for p in sys.path if Path(p or ".").resolve() != here]
+    sys.path.insert(0, str(here.parents[2]))
+
+from scryer.modules.sim import api, jobs, paths  # noqa: E402
+
+
+def main(job_id: str, data_root: Path) -> None:
+    p = paths.use(data_root)
+    d = p.jobs / job_id
+    args = json.loads((d / "args.json").read_text(encoding="utf-8"))
+    paths.use(data_root, args.get("client"))
+    # Started detached (possibly through WMI): no console, no inherited handles.
+    sys.stdout = sys.stderr = open(d / "log.txt", "a", encoding="utf-8", buffering=1)
+
+    def log(msg):
+        print(f"{datetime.now():%H:%M:%S} {msg}", flush=True)
+
+    jobs.write_state(job_id, status="running", started=time.time(), phase="setup")
+    try:
+        if args["kind"] != "optimize":
+            raise ValueError(f"unknown job kind {args['kind']!r}")
+        res = api.run_optimize(args, log=log,
+                               progress=lambda phase: jobs.write_state(job_id, phase=phase))
+        res["job_id"] = job_id
+        tmp = d / "result.json.tmp"
+        tmp.write_text(json.dumps(res, indent=1), encoding="utf-8")
+        tmp.replace(d / "result.json")
+        e = res["eval"]
+        log(f"done in {res['elapsed_s']:.0f}s: TPS {e['Tps']:.1f} DPS {e['Dps']:.1f} "
+            f"DTPS {e['Dtps']:.1f} TMI {e['Tmi']:.1f}")
+        jobs.write_state(job_id, status="done", phase="done", finished=time.time())
+    except Exception as exc:  # noqa: BLE001 -- recorded for sim_job_status, then exit 1
+        traceback.print_exc()
+        jobs.write_state(job_id, status="failed", finished=time.time(),
+                         error=f"{type(exc).__name__}: {exc}"[:500])
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description="run one background sim job")
+    ap.add_argument("job_id")
+    ap.add_argument("--data-root", type=Path, required=True)
+    a = ap.parse_args()
+    main(a.job_id, a.data_root)

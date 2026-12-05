@@ -48,7 +48,11 @@ key is in `scryer.example.toml`. The module contract (`module.toml`,
 - `pylock.toml` pins every dependency for security scanning; refresh it whenever
   `pyproject.toml` dependencies change. It is resolved for Windows and the Python
   version that ran `pip lock`.
-- No extracted game data in the repo. The only shipped data file is `api.db`.
+- No extracted game data in the repo. The shipped data files are `api.db` and
+  the sim module's configuration (presets made from upstream's setups, spec
+  files, rules templates).
+- Users' sim rules profiles, sim results and character profiles live in
+  `data_root`, never in the repo.
 - No machine-specific data in tracked files: no absolute paths, drive letters,
   user names or emails. Paths come from `scryer.toml` in the user's `data_root`.
 - Personal content (house rules, addon lists) goes in a profile in `data_root`,
@@ -64,6 +68,8 @@ key is in `scryer.example.toml`. The module contract (`module.toml`,
 ## Evidence
 
 - Every rule states whether it was **measured** or **source-read**.
+- A number computed by the sim is **simulated**: it carries the iterations and
+  the noise it was simmed with, and the sim sha, item db and rules it depends on.
 - A table or field that was not scanned is **NOT MEASURED**, never 0.
 - A fix that works does not confirm its diagnosis.
 

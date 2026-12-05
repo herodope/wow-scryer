@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: ScryerSnapshot
+## Notes: Saves a snapshot of your character (gear, bags, bank, talents, professions, gold) for Scryer when you type /snapshot.
+## Version: 0.1.0
+## SavedVariables: ScryerSnapshotDB
+## Category: Development Tools
+
+ScryerSnapshot.lua

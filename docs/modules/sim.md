@@ -1,0 +1,307 @@
+# sim module
+
+Gear sims, stat weights, item comparisons and gear optimization for WoW
+Forever, run locally on [wowsims/forever](https://github.com/wowsims/forever)
+(MIT license; the site is [wowsims.com/forever](https://www.wowsims.com/forever/)).
+The sim is built from source on the user's machine by `scryer sim build`;
+nothing of it ships in Scryer except the batch harness source and the spec
+configuration. MCP tools and the `scryer sim` command give the same answers.
+
+The sim reads its own item database (`assets/database/db.json` in its
+checkout), not `wow.db`, and is versioned by the wowsims commit, not by the
+WoW build. Every result is `verified: simulated` and names the sim sha, the
+spec, the rules profile and its hash, the race, the iterations and the noise.
+The envelope's `source` names the sim sha and the item db hash; its `build` is
+not set.
+
+The skill `scryer:sim` carries the workflow, the metric definitions and the
+gotchas for an agent. The `character:<key>` gear argument comes from the
+characters module ([characters.md](characters.md)), which this module
+requires.
+
+## Files
+
+| Where | Holds |
+|---|---|
+| `scryer/modules/sim/bisrun/` | the Go batch harness source (`main.go`, `go.mod`, `go.sum`) |
+| `scryer/modules/sim/config/specs.json` | per-spec pool filters, enchant options, seed sets |
+| `scryer/modules/sim/config/presets/<spec>.json` | base RaidSimRequest per spec (protojson) |
+| `scryer/modules/sim/config/presets/ret_paladin.siml` | the setup `ret_paladin.json` is generated from |
+| `<data_root>/sim/vendor/forever/` | the wowsims checkout, at the pin (`pins.py`) |
+| `<data_root>/sim/vendor/toolchains/` | Go, protoc, protoc-gen-go, GOPATH, GOCACHE |
+| `<data_root>/sim/build/bisrun/` | the harness copy the build compiles |
+| `<data_root>/sim/bin/` | `bisrun.exe`, `build_info.json` |
+| `<data_root>/sim/rules/<name>.json` | the user's rules profiles |
+| `<data_root>/sim/results/<date>_<topic>/` | saved sim results |
+| `<data_root>/sim/jobs/<id>/` | background jobs |
+| `<data_root>/sim/pool/` | the per-spec item pool cache |
+| `<data_root>/sim/state.json` | the rules profile last used per spec |
+
+Disk use, measured on one machine: checkout 114 MB, toolchains with their Go
+module and build caches 686 MB, `bisrun.exe` about 30 MB.
+
+## Build
+
+```
+scryer sim build --setup-toolchains   # first time
+scryer sim build                      # after moving the pin, or after a Scryer update
+scryer sim build --check              # state only
+scryer sim build --force              # rebuild everything
+```
+
+`--setup-toolchains` downloads Go, protoc and protoc-gen-go into
+`vendor/toolchains/` and refuses any zip whose sha256 differs from the hash
+pinned in `pins.py` (Go 1.27.3, protoc 36.2 as the sim's CI pins it,
+protoc-gen-go matching the sim's `google.golang.org/protobuf`). Every Go
+command runs with `GOPATH`, `GOCACHE` and `GOENV` under that folder,
+`GOTOOLCHAIN=local` and `CGO_ENABLED=0`, so nothing outside `data_root/sim/`
+is written. The zips are Windows builds; on another OS install the same
+versions onto `PATH` and skip the flag. `git` must be on `PATH`.
+
+The build:
+
+1. Clones the sim into `vendor/forever` if missing and checks out the pin. It
+   refuses a checkout with modified tracked files: upstream is never patched.
+2. Checks Go against the `go` line of the sim's `go.mod`.
+3. Generates `sim/core/proto/*.pb.go` with protoc (upstream does not track
+   them).
+4. Copies the shipped harness source to `build/bisrun/` (its `go.mod`
+   replaces the sim module with `../../vendor/forever`, the checkout from
+   there) and builds `bin/bisrun.exe` with `-tags=with_db` when the sim sha,
+   the harness source or `--force` asks for it.
+5. Writes `bin/build_info.json` (sim sha, Go version, sha256 of `db.json`,
+   `db.bin` and the harness source). When the sim sha or the db changes, the
+   pool cache is deleted.
+
+Measured: with the toolchains and checkout in place, building bisrun takes
+about 25 s. A first build with downloads has not been timed.
+
+To follow upstream, change `SIM_PIN` and rebuild. Sim results simmed on the
+old sha then read as stale.
+
+## The harness (`bisrun`)
+
+```
+bisrun -base <preset>.json [-workers N] < jobs.jsonl
+bisrun preset <setup>.siml
+```
+
+Batch mode reads one JSON job per line and writes one result per line, in
+completion order (match by `Name`). Workers default to the CPU count. Each job
+clones the base request, applies its overrides, calls `core.ComputeStats` and,
+unless `statsOnly`, `core.RunRaidSim` (`core.RunRaidSimConcurrent` with
+`concurrent`).
+
+| Job field | Meaning |
+|---|---|
+| `name` | result key |
+| `base` | RaidSimRequest JSON path; default the `-base` file |
+| `gear` | `.gear.siml` text, parsed by the sim's own `siml` package |
+| `items` | `[{slot, id, enchant, suffix}]` per-slot overrides, applied after `gear` |
+| `full` | start from empty gear |
+| `bonus` | `{"<stat index>": amount}` added to bonus stats |
+| `race`, `talents` | proto Race name; talent string |
+| `consumables` | ConsumesSpec protojson; replaces the base's |
+| `targets`, `tlevel`, `tmindmg`, `thealth`, `duration` | encounter overrides on the first target, which `targets` copies |
+| `tschool` | proto SpellSchool name for every target's melee (magic melee) |
+| `iterations`, `seed` | sim options |
+| `statsOnly` | ComputeStats only |
+| `concurrent` | split iterations over every core |
+| `printGear` | return the gear as `.gear.siml` text (`Siml`) |
+
+Result: `Name, Dps, Tps, Dtps, Tmi, Cod, Hps, DpsSd, TpsSd, DtpsSd, TmiSd, Err,
+Final[], Gear[], Sets[], Items[], Siml`. `Final` and `Gear` are indexed by
+proto `Stat`.
+
+A spec's `character` entry in `config/specs.json` (`{"class": "paladin",
+"spec": "protection"}`, the exporter's names) is how a `character:` gear
+argument picks the spec.
+
+`preset` turns a full `.siml` setup into the RaidSimRequest JSON the site's
+individual sim sends, without the potions and conjured items the site adds for
+its APL. For the prot preset its output equals `config/presets/prot_paladin.json`
+except for the random seed. A new spec needs that JSON plus an entry in
+`config/specs.json`.
+
+The sim runs APL rotations only. A `defaults.siml` with a `simple:` rotation
+(ret's) gets `TypeSimple`, which the site expands into an APL in TypeScript
+and `preset` warns about. `config/presets/ret_paladin.siml` uses ret's
+`defaults.siml` and `apls/default.apl.siml` with `type apl`. For the default
+build (Unsealed Wrath, Retribution Aura, Crusader assigned) the site's
+expansion is that APL with its variables unchanged and no cooldown rows.
+Regenerate with:
+
+```
+scryer sim preset ret_paladin.siml > ret_paladin.json
+```
+
+`scryer sim preset` runs `bisrun preset` on a copy of the file in
+`data_root/sim/build/presets/`, where its `use "../../vendor/forever/..."`
+lines name the checkout. A bare file name is looked up in `config/presets/`.
+
+## Tools
+
+| MCP tool | CLI | Read-only |
+|---|---|---|
+| `sim_status` | `scryer sim status` | yes |
+| `sim_gear` | `scryer sim sim --gear …` | yes |
+| `sim_weights` | `scryer sim weights --gear … [--targets 1,3,5,7]` | yes |
+| `sim_compare` | `scryer sim compare --gear … --slot … (--items … \| --top-n N)` | yes |
+| — | `scryer sim close-calls --gear …` | — |
+| `sim_optimize` | `scryer sim optimize --objective … --t05 on\|off [--wait]` | **no** |
+| `sim_job_status`, `sim_job_result` | `scryer sim job [id]`, `scryer sim result <id>` | yes |
+| `sim_export` | `scryer sim export <job id \| result/set \| character:<key>>` | yes |
+| `sim_results_list`, `sim_results_get` | `scryer sim results [id[/set]]` | yes |
+| `sim_results_save` | `scryer sim save <job id> --topic …` | **no** |
+| — | `scryer sim rebase-rules <result id>` | — |
+
+Gear arguments take `.gear.siml` text, a sim result set id
+(`2026-12-05_prot_tps/tps_t05`), an optimize job id, a `.siml` path (CLI),
+`character:<key>`, or `preset`. `character:<key>` is one of the user's
+characters: its equipped gear, race and talents, with the spec inferred from
+it. `sim_compare` with `owned` (CLI `--owned`) tries that character's stored
+bag and bank items for the slot. Item arguments take names or ids from the
+sim's database. Outputs are short markdown tables.
+
+Every tool takes `spec` (`prot_paladin` by default, or `ret_paladin`); the
+CLI takes `--spec`, `--rules` and `--race` after the subcommand. The rules
+profile defaults to the last one used for that spec, else the spec's
+`default_rules`; `sim_compare` and `close-calls` default to the spec's
+`default_metric`.
+
+| Spec | Preset | Default rules | Default metric | Screened slots |
+|---|---|---|---|---|
+| `prot_paladin` | prot `defaults.siml` | `prot_v3` | `tps` | trinkets, main hand, shield, libram |
+| `ret_paladin` | `ret_paladin.siml` (Unsealed Wrath build, default APL) | `ret_v1` | `dps` | trinkets, two-hander, libram |
+
+The default rules names are only defaults: a profile of that name exists only
+if the user made one. With no profile at all, the tools say so and name the
+folder.
+
+- `sim_gear` reports each metric with the standard error of its mean.
+- `sim_weights` and `sim_compare` run two paired seeds and report the mean,
+  with ± as half the spread of the two seeds.
+- The MCP server runs these tools in worker threads (the `mcp` package calls
+  a plain function through `anyio.to_thread.run_sync`; source-read), so a
+  minute-long sim does not block other calls.
+- `sim_optimize` spawns `runner.py` detached, with the job id and the
+  data_root on its command line, and returns a job id. The job writes
+  `jobs/<id>/{args.json, state.json, log.txt, result.json}` and keeps running
+  if the server stops. On Windows an MCP client can run the server inside a
+  job object that kills its whole tree on exit and forbids breakaway (the
+  Python `mcp` client does). The runner is then started through WMI
+  (`Win32_Process.Create`), which puts it outside that job; `state.json`
+  records which way it was started (`spawned_by`). A runner that dies without
+  writing its state reads as `died` in `sim_job_status`.
+
+## Optimizer
+
+1. Stat weights at the starting gear, for EP.
+2. Seeds: EP-greedy, or the given start set with disallowed slots refilled;
+   plus one seed per configured forced set (the PvP 6pc sets the rules allow;
+   Soulforge 8pc with T0.5 on, tank pieces for `dtps`/`tmi` and str/SP pieces
+   for `tps`/`dps`; Lightforge with T0.5 off). Over a start set, forced pieces
+   replace its slots, so the seed can reach a set bonus a one-slot climb
+   cannot.
+3. With T0.5 on and no `seed_from`, the newest non-stale sim result with the
+   same spec, rules and objective and T0.5 off is the start set.
+4. Screen: every allowed trinket, main hand, shield and libram simmed in the
+   first seed. Procs, on-use effects and weapon damage do not show up in EP.
+5. Climb: per seed, in parallel, slot by slot in a shuffled order. Every
+   candidate swap is simmed with one seed, and the best one that beats the
+   current score by 0.05% is kept. Armor slots try the top EP candidates;
+   screened slots try the top screen results; configured set pieces are always
+   tried.
+6. Enchant pass on the best seed: all slots' options simmed in one batch per
+   round, two rounds. With `standard` and `thorough`, one more climb pass
+   follows with the chosen enchants.
+7. Final sim at the budget's final iterations.
+
+| Budget | Climb iters | Passes | Armor cands | Screen top | Screen iters | Enchant iters | Final iters |
+|---|---|---|---|---|---|---|---|
+| quick | 1000 | 2 | 4 | 5 | 1000 | 2000 | 10000 |
+| standard | 1500 | 3 | 6 | 7 | 1500 | 4000 | 20000 |
+| thorough | 2500 | 4 | 8 | 10 | 2500 | 4000 | 20000 |
+
+Measured on a 12-thread desktop: `quick` for TPS with T0.5 on takes about
+235 s; with T0.5 off about 160 s. The screen, about 325 sims at screen
+iterations, is the largest fixed cost. `standard` and `thorough` have not been
+timed.
+
+Objectives: `tps`, `dps`, `dtps` (ties broken by TMI), `tmi` (ties broken by
+DTPS), `dtps_min_hp:<N>` (DTPS plus 0.1 per HP below N).
+
+The optimizer enforces what the sim does not: `limitCategory` (707 Pix
+Xizzix trinkets, 710 Watchers signets) and unique items across the ring and
+trinket pairs. `sim_job_result` lists items the rules excluded that rank above
+the chosen item by EP, with the rule that excluded each.
+
+## Rules profiles
+
+`<data_root>/sim/rules/<name>.json`, the user's own; none ship. Keys are
+documented one by one in `scryer/modules/sim/rules.py`; every key but
+`faction` is optional, and a profile without `race` sims `RaceUndead`. A
+profile is hashed as canonical JSON; every result and saved sim result
+records the hash.
+
+## Saved sim results
+
+Saved results are previous data, never ground truth. A result is **stale**
+when the sim sha, the sim's `db.json` hash or its rules profile hash differs
+from the current one. Re-sim a stale result before quoting it. The store
+starts empty.
+
+A result keeps a snapshot of its rules profile (`rules_snapshot` in
+`meta.json`). After a profile edit that only adds exclusions,
+`scryer sim rebase-rules <result>` re-stamps it with the new hash, and
+refuses unless both hold: every pool item the new profile allows, the old one
+allowed too; and no saved set holds a newly excluded item. A set that was
+best over the old items and is still allowed is then still best over the new
+ones. Any other rules change means a re-sim. For a result with no snapshot,
+pass the old profile with `--old-profile`; its hash must match the result's
+stamp.
+
+## Sim behaviour the tools account for
+
+- **Seeds.** The sim seeds iteration *i* with `RandomSeed + i`. Seeds 77 and
+  78 share all but one iteration and give near-identical results, so a second
+  independent seed sits `SEED_STRIDE` (10,000,019) away. The optimizer's final
+  sim uses a seed clear of every climb seed's iterations.
+- **Repeatability.** Measured: the same command with the same bisrun build,
+  rules and seeds gives identical numbers on repeated runs.
+- **GearStats** includes base stats and imbues; item stat vectors subtract the
+  empty-gear baseline. Every main hand carries the preset's weapon oil.
+- **Enchant effectIds** can serve several slots under different names; names
+  are chosen by slot.
+- **`limitCategory` is not enforced by the sim**, including an item paired
+  with itself (Adaptive Combat Assistant is not unique but is limit category
+  707).
+- The preset boss deals no magic damage; `tschool` models magic melee.
+
+## Tests
+
+```
+python -m unittest tests.test_sim
+```
+
+Objectives, seeds, paths, registration, error envelopes and the job runner
+run anywhere. The item database, rules, clash, harness and character tests
+read the built sim of the data_root the user's `SCRYER_DATA_ROOT` names,
+read-only, and skip without one; everything they write goes to a temporary
+data_root, with an invented rules profile and invented characters.
+
+## Limits
+
+- Two specs are configured (`prot_paladin`, `ret_paladin`). Others need a
+  preset JSON (`scryer sim preset`) and a `config/specs.json` entry.
+- `ret_paladin` sims the Unsealed Wrath build only. The Holy Shock build
+  (`builds/holy_shock.siml` upstream) uses another APL and an item-swap set,
+  and has no preset.
+- The sim db marks Signet of the Soulless Rider (284102) neither unique nor
+  limit-category, so the optimizer can put it in both ring slots.
+- The climb changes one slot at a time; forced-set seeds are how it reaches
+  multi-piece bonuses.
+- AoE weights use the preset APL, which is mostly single-target.
+- Item names come from the sim's database, not from `wow.db`.
+- The envelope's `build` is not set: `build_info.json` does not record which
+  client build the sim's item database was made from.

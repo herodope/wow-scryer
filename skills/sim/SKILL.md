@@ -1,0 +1,138 @@
+---
+name: sim
+description: WoW Forever gear sims run locally on wowsims/forever with Scryer's sim tools - best-in-slot optimization, stat weights, item comparisons, AoE weights, sims of the user's own character. Use for any "what's BiS", "which item is better", "what is this stat worth" or "sim my gear" question about WoW Forever. Never answer from memory of other WoW versions or sim sites.
+---
+
+# Gear sims (Scryer)
+
+Local wowsims/forever sims through Scryer's `sim_*` tools, or the same
+answers from the shell: `scryer sim <command>` (`scryer sim -h`). Reference:
+`docs/modules/sim.md`. `sim_status` lists the configured specs with their
+default rules profile and metric.
+
+## Workflow
+
+1. **Saved results first.** `sim_results_list`, then `sim_results_get` on a
+   match. If the result is not stale (same sim sha, sim item db and rules
+   profile hash), answer from it and say it is **saved data from <date>**, not
+   a fresh sim. If it is stale, re-sim before quoting a number.
+2. **Fast tools next.** One item vs another: `sim_compare`. What a stat is
+   worth: `sim_weights`. A set's numbers: `sim_gear`. Each takes seconds to a
+   minute.
+3. **`sim_optimize` only for a full set.** It returns a job id; poll
+   `sim_job_status` (cheap) until done, then `sim_job_result`. `quick` takes a
+   few minutes; `standard` and `thorough` take longer. Offer
+   `sim_results_save` for a result worth keeping, and `sim_export` when the
+   user wants to import it.
+4. **Always state** the budget or iterations, and the noise (`±`) of every
+   number you report. A difference inside its `±` is a tie: say so instead of
+   ranking.
+
+Gear arguments take `.gear.siml` text, a sim result set id (`<id>/<set>`), an
+optimize job id, `preset`, or `character:<key>`.
+
+When a tool says the sim is not built, tell the user to run
+`scryer sim build --setup-toolchains` once (it downloads Go and protoc into
+the data folder and builds; several minutes). When it says no rules profile
+exists, ask which items the user accepts (see Rules profiles).
+
+## The user's own characters
+
+When the question is about the user's character ("my gear", "should I swap
+this trinket"), start from the character, not the preset:
+
+1. `character_list` / `character_get` give what the character wears, its
+   talents and professions, when each part was saved, and its
+   `sim_gear_arg` (`character:<key>`).
+2. Pass that as `gear`. The spec comes from the character (a spec `sim_status`
+   lists; others need `spec=` or are not configured), and so do the race and,
+   for its own spec, the talents. Say the save date.
+3. "What do I already own that's better": `sim_compare(gear=..., slot=...,
+   owned=true)`. It needs stored bags or bank; if there are none, tell the
+   user to type `/snapshot` in game (at an open bank to include the bank),
+   then `/reload`.
+4. Lines starting `not simmed:` list items, enchants or suffixes the sim's db
+   lacks; mention them, since the numbers leave them out.
+
+## Specs
+
+- Pass `spec=` on **every** call about a spec other than the default
+  (`prot_paladin`), results aside. Without it a tool sims the default spec,
+  and its gear, rules and results do not carry over.
+- `preset` gear is the spec's upstream default set. It ignores the rules, so
+  do not compare it with an optimized set as if the optimized set were worse.
+- Race/class pairs new in WoW Forever (such as Undead paladins) are valid:
+  never flag them or re-sim as another race unless asked.
+
+## Metrics
+
+- **TPS / DPS**: threat and damage per second, higher is better.
+- **DTPS** counts **melee damage taken only**. Lower is better; ties are
+  broken by TMI.
+- **Stamina's DTPS value is 0 by definition**: health does not reduce damage
+  taken. Use TMI to value Stamina.
+- **TMI** is health-normalised spike damage. Lower is better; ties are broken
+  by DTPS.
+- `dtps_min_hp:<N>` minimises DTPS with a penalty of 0.1 DTPS per HP below N:
+  the middle ground between a DTPS set and a TMI set.
+- **The preset boss deals no magic damage.** Use `tschool` (e.g. `shadow`) to
+  model magic melee; nothing else in the preset does.
+
+## Rules profiles
+
+The rules decide which items the optimizer may propose. They are the user's
+own files in `<data_root>/sim/rules/<name>.json`; none ship. Ask which profile
+applies, or default to the last one used for the spec (tools default to it,
+else the spec's `default_rules`) and name it in the answer. Never sim one
+spec under another spec's profile: a profile can carry spec rules (plate
+only). When presenting an optimize result, list the items the rules excluded
+that would have ranked higher (`sim_job_result` shows them), so the user can
+see what the rules cost.
+
+## Presenting
+
+- A compact slot table (slot, item, enchant, source) and one metrics row. No
+  raw stat arrays.
+- Name the race, the encounter, the rules profile and the sim sha the tools
+  report in their header line. Results are `verified: simulated`.
+- Hand out `.gear.siml` exports when asked (`sim_export`). Line 2 is a `//`
+  comment with provenance; the site and CLI accept it.
+
+## Gotchas
+
+1. **GearStats includes base stats and imbues.** The pool subtracts the
+   empty-gear baseline. Every main hand carries the preset's weapon oil, the
+   same for each, so it does not change a main-hand ranking.
+2. **Enchant ids are effectIds, and one effectId can serve several slots**
+   (929 is the bracer, boot and shield Stamina enchant). Name enchants by
+   slot; the tools do.
+3. **`factionRestriction` is often unset** in the sim's db. Enemy-faction PvP
+   and rep items are filtered by name, vendor faction and quest faction.
+4. **Class quest rewards are not class-restricted** in the db (Voodoo
+   Feathers: Fury Visor, Razorsteel Shoulders). Profiles carry a quest-id
+   blocklist.
+5. **The sim does not enforce `limitCategory`**: it equips two Warden's
+   Signets, or Adaptive Combat Assistant twice (not unique, but limit category
+   707). The optimizer and `sim_compare` enforce it and unique items across
+   ring and trinket pairs.
+6. **Some vendors list a Horde and an Alliance NPC** (Soulforge: Mokvar /
+   Deliana). Sources show the profile faction's vendor.
+7. **Comparisons use common random numbers** (one seed per comparison). At
+   4000 iterations the paired noise is about ±0.5 DPS/TPS/DTPS.
+8. **Objectives and toggles are structured arguments**, never matched by
+   substring (`'t05' in 'Tmi_not05'` is True).
+9. **Soulforge items have several ilvl variants** (`soulforge_gauntlets_ilvl55`
+   vs `_ilvl65`). Forced-set seeds take the highest ilvl of a name.
+10. **Weights are local** to the gear they were measured on: hit reads 0 when
+    capped. Always say which set the weights came from.
+11. **AoE weights use the preset APL**, which is mostly single-target.
+12. **The siml printer's slugs** are what the site and CLI accept.
+13. **The sim seeds iteration i with `RandomSeed + i`.** Seeds 77 and 78 share
+    all but one iteration, so they are not independent samples. A second seed
+    must sit more than the iteration count away; the tools use a stride of
+    10,000,019.
+14. **Siml item names are pinned in the checkout's `sim/siml/names.json`**
+    (`<data_root>/sim/vendor/forever`) and can differ from the db name (Horn of
+    Ve'han is `horn_of_veho`). A wrong name fails `sim_gear` / `sim_compare`
+    with a bare error; `sim_compare` `items` take ids, so look the id up
+    before writing siml.

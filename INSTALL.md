@@ -81,7 +81,7 @@ Or, inside a Claude Code session: `/plugin marketplace add <clone path>`, then
 
 Restart Claude Code. `/mcp` lists `plugin:scryer:scryer` as connected, and
 the skills show as `scryer:api`, `scryer:data`, `scryer:addon`,
-`scryer:patches` and `scryer:market`. The plugin is read in place from the clone, so `git pull`
+`scryer:patches`, `scryer:market` and `scryer:sim`. The plugin is read in place from the clone, so `git pull`
 updates it at the next session start.
 
 - Add the marketplace from your clone, not from GitHub. A GitHub marketplace

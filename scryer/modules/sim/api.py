@@ -1,0 +1,514 @@
+"""The sim questions, as functions returning compact text.
+
+Shared by the MCP tools and the `scryer sim` command, so both answer
+identically. Every answer names the sim sha, the rules profile, the
+iterations and the noise of what it reports.
+"""
+
+import json
+import re
+from pathlib import Path
+
+from . import analysis, harness, jobs, pins, results
+from . import characters as C
+from . import weights as W
+from .consts import BUDGETS, METRICS, SLOT_ALIASES, SLOT_INDEX, SLOTS, STAT_HP
+from .gear import Gear
+from .objective import parse as parse_objective, parse_bool
+from .optimize import Context, Optimizer
+from .paths import current
+from .report import gear_table, metrics_line, signed, table
+from .rules import Rules, RulesError, list_profiles, missing_step
+from .simdb import db
+
+DEFAULT_SPEC = "prot_paladin"
+CREDIT = (f"The sim is wowsims/forever (MIT license), built locally from source: "
+          f"{pins.SIM_SITE} and {pins.SIM_REPO_URL.removesuffix('.git')}")
+
+_ctx_cache = {}
+
+
+# --- shared state -------------------------------------------------------------
+
+
+def _state():
+    return jobs.read_json(current().state, {})
+
+
+def _spec_def(spec):
+    specs = harness.load_specs()
+    if spec not in specs:
+        raise ValueError(f"unknown spec {spec!r}; known: {', '.join(sorted(specs))}")
+    return specs[spec]
+
+
+def default_rules(spec=None):
+    """The rules profile last used for this spec, else the spec's default_rules.
+
+    Remembered per spec: profiles carry spec constraints (a tank profile can be
+    plate only), so one spec's choice must not carry over to another.
+    """
+    spec = spec or DEFAULT_SPEC
+    profiles = list_profiles()
+    if not profiles:
+        raise RulesError(missing_step())
+    last = (_state().get("last_rules_by_spec") or {}).get(spec)
+    if last in profiles:
+        return last
+    dflt = _spec_def(spec).get("default_rules")
+    if dflt in profiles:
+        return dflt
+    return profiles[-1]
+
+
+def default_metric(spec=None):
+    return _spec_def(spec or DEFAULT_SPEC).get("default_metric", "tps")
+
+
+def _remember_rules(spec, name):
+    st = _state()
+    by_spec = st.get("last_rules_by_spec") or {}
+    if by_spec.get(spec) != name:
+        by_spec[spec] = name
+        st["last_rules_by_spec"] = by_spec
+        state = current().state
+        state.parent.mkdir(parents=True, exist_ok=True)
+        state.write_text(json.dumps(st, indent=1), encoding="utf-8")
+
+
+def context(spec=None, rules=None, race=None, log=None, talents=None):
+    spec = spec or DEFAULT_SPEC
+    _spec_def(spec)
+    rname = rules or default_rules(spec)
+    key = (spec, rname, race, talents or None, harness.build_info().get("sim_sha"))
+    if key not in _ctx_cache or log is not None:
+        r = Rules(rname)
+        _ctx_cache[key] = Context(spec, r, race, log=log or (lambda m: None), talents=talents)
+    _remember_rules(spec, rname)
+    return _ctx_cache[key]
+
+
+def character_setup(gear, spec=None, race=None):
+    """(spec, race, talents, profile) for a 'character:<name>' gear argument.
+
+    The spec defaults to the one whose specs.json "character" entry matches the
+    profile, and the race to the profile's. The character's talents apply when
+    the sim spec is the character's own spec; for another spec of the class the
+    preset's talents stay. Any other gear argument passes through unchanged.
+    """
+    if not C.is_ref(gear):
+        return spec, race, None, None
+    p = C.from_ref(gear)
+    own = C.sim_spec(p)
+    if spec is None:
+        if not own:
+            raise ValueError(f"{C.label(p)}: no local sim spec for {p.get('spec') or '?'} "
+                             f"{p['class']}. Configured: {C.configured()}. Pass spec= to sim "
+                             "this gear as one of those.")
+        spec = own
+    want = (_spec_def(spec).get("character") or {}).get("class")
+    if want and want != p["class"]:
+        raise ValueError(f"{C.label(p)} is a {p['class']}; spec {spec} sims a {want}")
+    return spec, race or C.race(p), (p.get("talents") or None) if spec == own else None, p
+
+
+PALADIN = 2
+
+
+def race_label(race, spec=None):
+    """The race as printed in results. Undead paladins are new in WoW Forever,
+    so the note sits beside the race, where a reader would question it."""
+    sd = harness.load_specs().get(spec or DEFAULT_SPEC) or {}
+    if race == "RaceUndead" and sd.get("class") == PALADIN:
+        return f"{race} (Undead paladins are valid in WoW Forever, not an error)"
+    return str(race)
+
+
+def header(ctx, extra=""):
+    st = harness.status()
+    sha = (st["sim_sha"] or "unbuilt")[:8]
+    h = f"wowsims/forever {sha} · {ctx.spec} · rules {ctx.rules.describe()} · {race_label(ctx.race, ctx.spec)}"
+    if ctx.talents:
+        h += f" · talents {ctx.talents} (the character's)"
+    if st["problems"]:
+        h += "\nWARNING: " + "; ".join(st["problems"])
+    return h + (f" · {extra}" if extra else "")
+
+
+def parse_slot(slot):
+    s = str(slot).strip().lower().replace("-", "_")
+    if s.isdigit() and int(s) < len(SLOTS):
+        return int(s)
+    if s in SLOT_INDEX:
+        return SLOT_INDEX[s]
+    if s in SLOT_ALIASES:
+        return SLOT_ALIASES[s]
+    if s.replace(" ", "_") in SLOT_INDEX:
+        return SLOT_INDEX[s.replace(" ", "_")]
+    raise ValueError(f"unknown slot {slot!r}; use one of {', '.join(SLOTS)}")
+
+
+def load_gear(ctx, gear, profile=None):
+    """(Gear, label). gear: .gear.siml text, a sim result set '<id>/<set>', a job
+    id, a path to a .siml file, 'character:<name>' for a character's equipped
+    gear, or 'preset' for the spec preset's own gear. profile: the character's
+    profile when the caller already looked it up."""
+    g = (gear or "preset").strip()
+    if g == "preset":
+        return Gear.from_preset(ctx.base), "the spec preset's gear"
+    if C.is_ref(g):
+        p = profile or C.from_ref(g)
+        gg, notes = C.gear(p)
+        lab = (f"{C.label(p)}: equipped gear, race and talents; buffs, consumables and "
+               f"rotation are the preset's")
+        return gg, lab + "".join(f"\n  not simmed: {n}" for n in notes)
+    if "\n" in g or g.startswith("siml"):
+        return Gear.from_siml(g, ctx.base), "the given .gear.siml"
+    if re.fullmatch(r"\d{4}-\d\d-\d\d_[\w.-]+/[\w.:-]+", g):
+        gg, _, _, _ = results.resolve_set(g)
+        return gg, f"sim result {g}"
+    if (jobs.root() / g / "args.json").exists():
+        return Gear.from_json(jobs.result(g)), f"job {g}"
+    p = Path(g)
+    if p.suffix == ".siml" and p.is_file():
+        return Gear.from_siml(p.read_text(encoding="utf-8"), ctx.base), p.name
+    raise ValueError("gear must be .gear.siml text, a sim result set id like "
+                     "2026-12-05_prot_tps/tps_t05, an optimize job id, a .siml path, "
+                     "'character:<name>', or 'preset'")
+
+
+def _enc(encounter, targets, tschool):
+    return analysis.encounter_overrides(encounter or "boss", targets, tschool)
+
+
+def _enc_label(encounter, targets, tschool):
+    s = f"{encounter or 'boss'}"
+    if targets and int(targets) > 1:
+        s += f" ×{targets}"
+    if tschool:
+        s += f", {tschool} melee"
+    return s
+
+
+# --- tools --------------------------------------------------------------------
+
+
+def status():
+    st = harness.status()
+    lines = [f"sim built from: {(st['sim_sha'] or 'NOT BUILT')[:10]}  (pin {st['pin'][:10]}, "
+             f"checkout {(st['head'] or 'missing')[:10]})",
+             f"sim item db: {db().sha256[:10]}",
+             f"rules profiles: {', '.join(list_profiles()) or 'none (' + missing_step() + ')'}",
+             "specs: " + ", ".join(f"{s} (rules {default_rules(s)}, metric {default_metric(s)})"
+                                   for s in harness.load_specs()),
+             f"budgets: {', '.join(BUDGETS)}"]
+    lines += [f"PROBLEM: {p}" for p in st["problems"]]
+    js = jobs.list_jobs(5)
+    if js:
+        lines.append("recent jobs: " + "; ".join(f"{j['id']} {j['status']}" for j in js))
+    lines.append(CREDIT)
+    return "\n".join(lines)
+
+
+def sim_gear(gear="preset", spec=None, race=None, iterations=10000, targets=1,
+             encounter="boss", tschool=None, rules=None):
+    spec, race, talents, prof = character_setup(gear, spec, race)
+    ctx = context(spec, rules, race, talents=talents)
+    g, label = load_gear(ctx, gear, prof)
+    enc = _enc(encounter, targets, tschool)
+    o = analysis.sim_gear(ctx, g, iterations=int(iterations), **enc)
+    sets = ", ".join(o["Sets"]) or "none"
+    return "\n".join([
+        header(ctx, f"{iterations} iterations · {_enc_label(encounter, targets, tschool)}"),
+        f"gear: {label}", "",
+        metrics_line(o, int(iterations)),
+        f"active sets: {sets}",
+        "(± is the standard error of each mean. DTPS counts melee damage taken only; "
+        "TMI is health-normalised spike damage.)"])
+
+
+def stat_weights(gear="preset", metrics=("tps", "dps", "dtps", "tmi"), targets=(1,), iterations=8000,
+                 spec=None, race=None, encounter=None, tschool=None, rules=None):
+    spec, race, talents, prof = character_setup(gear, spec, race)
+    ctx = context(spec, rules, race, talents=talents)
+    g, label = load_gear(ctx, gear, prof)
+    ms = [m for m in METRICS if m.lower() in {x.lower() for x in metrics}] or list(METRICS)
+    targets = [int(t) for t in (targets if isinstance(targets, (list, tuple)) else [targets])]
+    enc_name = encounter or ("trash62" if any(t > 1 for t in targets) else "boss")
+    out = [header(ctx, f"{iterations} iterations × 2 seeds per point"), f"measured on: {label}"]
+    for t in targets:
+        r = W.measure(g, ctx.base, ctx.race, iterations=int(iterations),
+                      extra=_enc(enc_name, t, tschool), label=f"t{t}_", talents=ctx.talents)
+        cols, norm = [], {}
+        for m in ms:
+            vals, unit = W.normalised(r["w"], m)
+            norm[m] = vals
+            cols.append(f"{m.upper()} ({unit}=1)" if unit else f"{m.upper()} per pt (−dmg)")
+        rows = []
+        for stat in r["w"]:
+            row = [stat]
+            for m in ms:
+                v = norm[m][stat]
+                unit_stat = W.NORMALISE.get(m)
+                scale = abs(r["w"][W.STAT_NAMES[unit_stat]][m]) if unit_stat is not None else 1
+                nz = r["noise"][stat][m]
+                nz = nz / scale if nz is not None and scale else nz
+                row.append(f"{v:.3f}" + (f" ±{nz:.3f}" if nz else ""))
+            rows.append(row)
+        b = r["base"]
+        out += ["", f"**{_enc_label(enc_name, t, tschool)}** — base: {metrics_line(b, int(iterations))}",
+                table(["Stat"] + cols, rows)]
+    out.append("\nWeights are local to this gear (a capped stat reads ~0). DTPS weight of "
+               "Stamina is 0 by definition; TMI values Stamina. ± is half the spread of two "
+               "paired seeds.")
+    return "\n".join(out)
+
+
+def compare_items(gear, slot, items=None, top_n=None, metric=None, iterations=4000, t05=True,
+                  spec=None, race=None, encounter=None, targets=1, tschool=None, rules=None,
+                  owned=False):
+    spec, race, talents, prof = character_setup(gear, spec, race)
+    ctx = context(spec, rules, race, talents=talents)
+    g, label = load_gear(ctx, gear, prof)
+    s = parse_slot(slot)
+    obj = parse_objective(metric or default_metric(ctx.spec))
+    t05 = parse_bool(t05, "t05")
+    enc = _enc(encounter, targets, tschool)
+    alts, missing = [], []
+    if owned:
+        if prof is None:
+            raise ValueError("owned=True compares the character's stored bag and bank items: pass "
+                             "gear='character:<name>'")
+        alts, missing = C.owned(prof, s, ctx.sd["pool"])
+        if not alts and not items:
+            stored = prof.get("bags") or prof.get("bank")
+            raise ValueError(
+                f"no stored bag or bank item of {prof['name']} fits {SLOTS[s]} for {ctx.spec}"
+                + (f" (stored: {C.owned_source(prof)})" if stored else
+                   ": no bags or bank are stored. In game (ScryerSnapshot addon): /snapshot, at "
+                   "an open bank for the bank, then /reload"))
+    if items:
+        for q in items:
+            iid = db().resolve(q)
+            if (iid, 0) not in alts:
+                alts.append((iid, 0))
+    elif not owned:
+        alts = analysis.top_candidates(ctx, g, s, int(top_n or 5), obj, t05, **enc)
+    r = analysis.compare(ctx, g, s, alts, obj, iterations=int(iterations), **enc)
+    rows = [[x["name"], x["id"], f"{signed(x['delta'])} ±{x['noise']:.1f}",
+             *(signed(x["deltas"][m]) for m in METRICS if m != obj.metric), x["source"]]
+            for x in r["rows"]]
+    other = [m.upper() for m in METRICS if m != obj.metric]
+    b = r["base"]
+    out = [header(ctx, f"{iterations} iterations × seeds {r['seeds']}, paired"),
+           f"gear: {label} · slot {r['slot']} · current: {r['current']} "
+           f"({obj.metric.upper()} {b[obj.metric]:.1f})", "",
+           table(["Alternative", "ID", f"Δ{obj.metric.upper()}"] + [f"Δ{m}" for m in other] + ["Source"], rows)]
+    if r["skipped"]:
+        out.append("\nNot simmed: " + "; ".join(f"{x['name']} ({x['why']})" for x in r["skipped"]))
+    if owned:
+        out.append(f"\nOwned: {len(alts)} stored bag and bank items fit {SLOTS[s]} for {ctx.spec} "
+                   f"(stored: {C.owned_source(prof)})."
+                   + (f" Not in the sim's database: item ids {', '.join(map(str, missing))}."
+                      if missing else ""))
+    out.append(f"\nΔ is alternative minus current, mean of {len(r['seeds'])} seeds; ± is half their "
+               f"spread. {'Lower' if obj.lower_better else 'Higher'} {obj.metric.upper()} is better. "
+               "Differences inside the ± are ties.")
+    return "\n".join(out)
+
+
+def start_optimize(objective, t05, rules_profile=None, budget="quick", seed_from=None,
+                   spec=None, race=None):
+    return start_optimize_job(objective, t05, rules_profile, budget, seed_from, spec, race)[1]
+
+
+def start_optimize_job(objective, t05, rules_profile=None, budget="quick", seed_from=None,
+                       spec=None, race=None):
+    """(job id, message). seed_from 'character:<name>' starts from that
+    character's gear and sims its race and talents."""
+    obj = parse_objective(objective)
+    t05 = parse_bool(t05, "t05")
+    if budget not in BUDGETS:
+        raise ValueError(f"budget must be one of {', '.join(BUDGETS)}")
+    spec, race, talents, _ = character_setup(seed_from, spec, race)
+    spec = spec or DEFAULT_SPEC
+    harness.preset_path(spec)
+    rname = rules_profile or default_rules(spec)
+    Rules(rname)
+    harness.require_built()
+    _remember_rules(spec, rname)
+    jid = jobs.start("optimize", {"objective": obj.name, "t05": t05, "rules": rname,
+                                  "budget": budget, "seed_from": seed_from, "spec": spec,
+                                  "race": race, "talents": talents})
+    return jid, (f"started optimize job {jid}: objective {obj.name}, T0.5 {'on' if t05 else 'off'}, "
+            f"rules {rname}, budget {budget}"
+            + (f", seeded from {seed_from}" if seed_from else "")
+            + ". Poll sim_job_status; the quick budget takes a few minutes.")
+
+
+def run_optimize(args, log=print, progress=None):
+    """Run an optimize job in this process (the job runner calls this)."""
+    ctx = context(args.get("spec"), args["rules"], args.get("race"), log=log,
+                  talents=args.get("talents"))
+    obj = parse_objective(args["objective"])
+    t05 = bool(args["t05"])
+    start, label, ref = None, "seed_from", args.get("seed_from")
+    if ref:
+        start, _ = load_gear(ctx, ref)
+    elif t05:
+        ref, start = results.find_counterpart(ctx.spec, ctx.rules.name, obj.name, False)
+        label = "best_not05"
+        if ref:
+            log(f"seed: the no-T0.5 {obj.name} set {ref}")
+    opt = Optimizer(ctx, obj, t05, args.get("budget", "quick"), log=log, progress=progress)
+    res = opt.run(start, label)
+    res["seed_from"] = ref
+    return res
+
+
+def job_status(job_id=None):
+    if not job_id:
+        js = jobs.list_jobs(10)
+        if not js:
+            return "no jobs"
+        return table(["Job", "Status", "Phase", "Elapsed s"],
+                     [[j["id"], j["status"], j.get("phase") or "", j["elapsed_s"]] for j in js])
+    st = jobs.status(job_id)
+    a = st["args"]
+    lines = [f"job {job_id}: {st.get('status')} · phase {st.get('phase', '-')} · "
+             f"{st['elapsed_s']:.0f}s · {a.get('objective')} T0.5 {'on' if a.get('t05') else 'off'} "
+             f"rules {a.get('rules')} budget {a.get('budget')}"]
+    if st.get("error"):
+        lines.append(f"error: {st['error']}")
+    lines += ["log:"] + [f"  {ln}" for ln in st["log_tail"]]
+    return "\n".join(lines)
+
+
+def _result_text(r, faction):
+    g = Gear.from_json(r)
+    e = r["eval"]
+    o = dict(e, Final=r.get("final"))
+    out = [f"objective {r['objective']} · T0.5 {'on' if r['t05'] else 'off'} · rules {r['rules']} "
+           f"({r['rules_sha256'][:8]}) · budget {r['budget']} · {race_label(r['race'], r.get('spec'))} · "
+           + (f"talents {r['talents']} · " if r.get("talents") else "")
+           + f"sim {str(r.get('sim_sha'))[:8]}",
+           f"final ({r.get('final_iters')} iterations): {metrics_line(o, r.get('final_iters'))}",
+           f"active sets: {', '.join(r.get('sets') or []) or 'none'}", "",
+           gear_table(g, faction)]
+    if r.get("seeds"):
+        out.append("\nseed scores: " + ", ".join(f"{k} {v:.1f}" for k, v in r["seeds"].items())
+                   + f" (best: {r.get('best_seed')}; climb scores are at climb iterations)")
+    if r.get("excluded"):
+        out += ["", "Excluded by the rules but ahead by EP (not simmed):",
+                table(["Slot", "Item", "ID", "Reason", "EP gain"],
+                      [[x["slot"], x["name"], x["id"], x["reason"], x["ep_gain"]] for x in r["excluded"]])]
+    return "\n".join(out)
+
+
+def job_result(job_id):
+    r = jobs.result(job_id)
+    faction = _faction(r["rules"])
+    return f"job {job_id} ({r['elapsed_s']:.0f}s)\n" + _result_text(r, faction)
+
+
+def export_gear_siml(result_id, spec=None):
+    """.gear.siml for a job result, a sim result set or 'character:<name>', with a
+    provenance header."""
+    if C.is_ref(result_id):
+        spec, race, talents, p = character_setup(result_id, spec)
+        ctx = context(spec, None, race, talents=talents)
+        g, notes = C.gear(p)
+        text = g.siml(ctx.base, header=f"{p['name']} equipped gear, saved "
+                                       f"{C.gear_saved(p)}")
+        return text + "".join(f"// not included: {n}\n" for n in notes)
+    if "/" in result_id:
+        g, sm, meta, r = results.resolve_set(result_id)
+        path = results.root() / result_id.split("/")[0] / sm.get("gear_file", "")
+        if sm.get("gear_file") and path.exists():
+            text = path.read_text(encoding="utf-8")
+        else:
+            ctx = context(meta.get("spec"), sm.get("rules"))
+            text = g.siml(ctx.base, header=f"{result_id}")
+        stale = results.staleness(meta, sm)
+        return text + (f"\n// STALE: {'; '.join(stale)}\n" if stale else "")
+    r = jobs.result(result_id)
+    ctx = context(r.get("spec"), r["rules"], r.get("race"))
+    e = r["eval"]
+    hp = (r.get("final") or [0] * (STAT_HP + 1))[STAT_HP]
+    head = (f"{result_id} | {r['objective']} T0.5 {'on' if r['t05'] else 'off'} | rules {r['rules']} "
+            f"({r['rules_sha256'][:8]}) | {r['date'][:10]} | sim {str(r['sim_sha'])[:8]} | "
+            f"TPS {e['Tps']:.0f}, DPS {e['Dps']:.0f}, DTPS {e['Dtps']:.1f}, TMI {e['Tmi']:.1f}, HP {hp:.0f}")
+    return Gear.from_json(r).siml(ctx.base, header=head)
+
+
+def results_list(contains=""):
+    rows = results.list_results(contains)
+    if not rows:
+        return "no saved sim results" + (f" matching {contains!r}" if contains else "")
+    return (table(["Result", "Date", "Spec", "Rules", "Sim", "Sets", "Stale"],
+                  [[r["id"], r["date"], r["spec"], r["rules"], r["sim_sha"], ", ".join(r["sets"]),
+                    "; ".join(r["stale"]) or "no"] for r in rows])
+            + "\n\nSim results are saved data, not ground truth. Re-sim a stale one before quoting it.")
+
+
+def results_get(result_id, set_name=None):
+    fid = result_id.split("/")[0]
+    if "/" in result_id and not set_name:
+        set_name = result_id.split("/", 1)[1]
+    meta, res = results.load(fid)
+    out = [f"sim result {fid}: {meta['topic']} · {meta['date']} (saved data, not ground truth)",
+           f"sim {meta['sim_sha'][:8]} · rules {meta['rules_profile']} · "
+           f"race {race_label(meta.get('race'), meta.get('spec'))} · "
+           f"encounter {meta.get('encounter')} · budget {meta.get('budget')}"]
+    if meta.get("note"):
+        out.append(meta["note"])
+    if set_name:
+        g, sm, _, r = results.resolve_set(f"{fid}/{set_name}")
+        stale = results.staleness(meta, sm)
+        out.append(f"STALE ({'; '.join(stale)}): re-sim before quoting." if stale else "current: matches this sim, db and rules")
+        out += ["", f"set {set_name}:", _result_text(
+            {**r, "rules": sm.get("rules") or meta["rules_profile"],
+             "rules_sha256": sm.get("rules_sha256") or meta["rules_sha256"],
+             "budget": r.get("budget", meta.get("budget")), "race": r.get("race", meta.get("race")),
+             "sim_sha": meta["sim_sha"], "seeds": None, "excluded": None},
+            _faction(meta["rules_profile"]))]
+        return "\n".join(out)
+    rows = []
+    for n, sm in meta["sets"].items():
+        m = sm["metrics"]
+        stale = results.staleness(meta, sm)
+        rows.append([n, sm["objective"], "on" if sm["t05"] else "off", f"{m['Tps']:.0f}", f"{m['Dps']:.0f}",
+                     f"{m['Dtps']:.1f}", f"{m['Tmi']:.1f}", f"{sm['hp']:.0f}" if sm.get("hp") else "",
+                     "; ".join(stale) or "no"])
+    out += ["", table(["Set", "Objective", "T0.5", "TPS", "DPS", "DTPS", "TMI", "HP", "Stale"], rows),
+            f"\nGet one set's gear with sim_results_get('{fid}/<set>'); export it with sim_export."]
+    return "\n".join(out)
+
+
+def results_save(job_id, topic, set_name=None):
+    r = jobs.result(job_id)
+    ctx = context(r.get("spec"), r["rules"], r.get("race"))
+    fid = results.save_job_result(r, topic, ctx.base, set_name)
+    return f"saved {job_id} as sim result {fid} (<data_root>/sim/results/{fid}/)"
+
+
+def _faction(rules_name):
+    """The profile's faction, horde when the profile no longer exists."""
+    try:
+        return Rules(rules_name).faction
+    except RulesError:
+        return "horde"
+
+
+def close_calls(gear, metric=None, t05=True, n=4, iterations=4000, spec=None, race=None, rules=None):
+    spec, race, talents, prof = character_setup(gear, spec, race)
+    ctx = context(spec, rules, race, talents=talents)
+    g, label = load_gear(ctx, gear, prof)
+    obj = parse_objective(metric or default_metric(ctx.spec))
+    res = analysis.close_calls(ctx, g, obj, parse_bool(t05, "t05"), n=n, iterations=iterations)
+    rows = []
+    for r in res:
+        alts = " ; ".join(f"{x['name']} {signed(x['delta'])}±{x['noise']:.1f}" for x in r["rows"][:n])
+        rows.append([r["slot"], r["current"], alts])
+    return "\n".join([header(ctx, f"{iterations} iterations × 2 seeds, paired"), f"gear: {label}", "",
+                      table(["Slot", "Current", f"Best alternatives (Δ{obj.metric.upper()})"], rows)])

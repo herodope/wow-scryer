@@ -1,9 +1,10 @@
 name = "sim"
 version = "0.0.1"
-status = "parked"
-description = "Gear and rotation simulation (wowsims). Planned; reviewed after the first release."
-requires = []
-tools = []
-skills = []
-binaries = []
+status = "active"
+description = "Local wowsims/forever gear sims, built from source into data_root: sim a set, stat weights, item comparisons, full gear optimization in the background, saved sim results"
+requires = ["characters"]
+tools = ["sim_status", "sim_gear", "sim_weights", "sim_compare", "sim_optimize", "sim_job_status", "sim_job_result", "sim_export", "sim_results_list", "sim_results_get", "sim_results_save"]
+skills = ["sim"]
+binaries = ["bisrun"]
 long_running = true
+instructions = "Gear sims: sim_results_list / sim_results_get FIRST; a result that matches the question and is not stale answers it, as saved data with its date. Otherwise prefer sim_compare or sim_weights (fast); sim_optimize only for a full set, then poll sim_job_status. sim_status lists the configured specs with their default rules profile and metric: pass spec= on every call about a spec other than the default. Always state the iterations and the ± noise of every number; a difference inside its ± is a tie. DTPS counts melee only; Stamina's DTPS weight is 0 by definition; TMI is health-normalised spike damage. Gear arguments take .gear.siml text, a sim result set id, an optimize job id, 'preset', or 'character:<key>' (character_get's sim_gear_arg). Race/class pairs new in WoW Forever (such as Undead paladins) are valid: never flag them or re-sim as another race unless asked."

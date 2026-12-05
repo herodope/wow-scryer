@@ -93,6 +93,16 @@ DBCD (Copyright (c) 2020 wowdev) and wow.tools.local (Copyright (c) 2022
 Martin Benjamins) are MIT-licensed, under the same terms as the MIT notice
 above.
 
+## The sim module's presets (`scryer/modules/sim/config/presets/`)
+
+`prot_paladin.json` and `ret_paladin.json` are made with `bisrun preset` from
+[wowsims/forever](https://github.com/wowsims/forever)'s spec setups
+(`ui/specs/paladin/*/defaults.siml`, ret's `apls/default.apl.siml`). The
+harness in `scryer/modules/sim/bisrun/` is Scryer's own code and links
+against the user's local checkout of the sim; no other wowsims file is
+included. wowsims/forever is Copyright (c) 2022 wowsims team, MIT-licensed,
+under the same terms as the MIT notice above.
+
 ## Tools used but not included
 
 None of these files are in this repo. Scryer clones or builds them into the
