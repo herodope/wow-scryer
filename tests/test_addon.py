@@ -465,6 +465,26 @@ class TestLifecycle(AddonTestCase):
         with self.assertRaises(common.AddonError):
             project.remove(self.env.cfg, "Out", delete=True)
         self.assertTrue(d.is_dir())
+        self.assertIn("Out", common.load_registry(self.env.cfg))   # a refused delete changes nothing
+
+    def test_delete_refuses_unregistered_sibling(self):
+        # a sibling project under projects_root, never registered: a .toc is not enough
+        d = self.make_plain("Sibling")
+        (d / "notes.txt").write_text("keep", encoding="utf-8")
+        with self.assertRaisesRegex(common.AddonError, "not a registered addon"):
+            project.remove(self.env.cfg, "Sibling", delete=True)
+        self.assertTrue((d / "notes.txt").is_file())
+
+    def test_delete_refuses_registered_folder_without_toc(self):
+        project.new(self.env.cfg, "Smoke")
+        d = self.env.projects / "Smoke"
+        link = self.env.addons / "Smoke"
+        (d / "Smoke.toc").unlink()
+        with self.assertRaisesRegex(common.AddonError, "no .toc"):
+            project.remove(self.env.cfg, "Smoke", delete=True)
+        self.assertTrue((d / "Core.lua").is_file())
+        self.assertTrue(common.is_junction(link))
+        self.assertIn("Smoke", common.load_registry(self.env.cfg))
 
     def test_update_sets_interface(self):
         d = self.make_plain()

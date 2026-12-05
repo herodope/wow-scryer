@@ -47,7 +47,10 @@ pre-commit hook runs on that commit) and junctions the project into the
 AddOns folder. It refuses when the project folder or the AddOns name exists.
 `remove` removes only a junction that points at the project; a real folder of
 that name (a third-party addon) is never touched. `--delete` deletes the
-project only when it is a direct child of `projects_root`.
+project only when the name is registered (`scryer addon list`), its folder is
+a direct child of `projects_root`, and that folder still holds a `.toc`. Any
+other folder, including a sibling project under `projects_root`, is refused;
+a refused delete changes nothing, junction and registry entry included.
 
 ## What install writes into an addon
 

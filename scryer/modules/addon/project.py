@@ -6,7 +6,9 @@
             or the AddOns name exists or git has no user identity.
     remove  removes the junction (only a junction to this project) and the
             registry entry; delete=True also deletes the project folder, only
-            when it is a direct child of projects_root.
+            for a registered addon whose folder is a direct child of
+            projects_root and still holds a .toc. A refused delete changes
+            nothing.
     update  sets every registered addon's ## Interface to the configured
             number and re-installs each one.
     relink  after `client` changed in scryer.toml: junctions every registered
@@ -100,11 +102,31 @@ def _force_remove(func, path, _exc):
     func(path)
 
 
+def _delete_target(cfg, name: str, info: dict | None) -> Path:
+    """The folder `remove(delete=True)` may delete, or AddonError. Only a registered
+    addon's folder qualifies: a name alone never authorizes a recursive delete."""
+    if not info:
+        raise common.AddonError(f"refusing to delete: {name} is not a registered addon (scryer addon list). "
+                                "Scryer deletes only a registered addon's folder; delete any other folder "
+                                "yourself.")
+    root = Path(os.path.realpath(common.projects_root(cfg)))
+    target = Path(os.path.realpath(info["path"]))
+    if not common.same_path(target.parent, root) or common.same_path(target, common.REPO):
+        raise common.AddonError(f"refusing to delete {common.norm(target)}: not a direct child of "
+                                f"{common.norm(root)}")
+    if target.is_dir() and common.find_toc(target) is None:
+        raise common.AddonError(f"refusing to delete {common.norm(target)}: it has no .toc, so it is not "
+                                "the addon that was registered")
+    return target
+
+
 def remove(cfg, name: str, delete: bool = False) -> list[str]:
-    """Returns what was done, one line each."""
+    """Returns what was done, one line each. With delete=True every check runs
+    before anything is changed."""
     log = []
     reg = common.load_registry(cfg)
     info = reg.get(name)
+    target = _delete_target(cfg, name, info) if delete else None
     if info:
         project = Path(info["path"])
     else:
@@ -132,12 +154,7 @@ def remove(cfg, name: str, delete: bool = False) -> list[str]:
         log.append(f"removed {name} from {common.norm(common.registry_path(cfg))}")
     else:
         log.append(f"{name} was not registered")
-    if delete:
-        root = Path(os.path.realpath(common.projects_root(cfg)))
-        target = Path(os.path.realpath(project))
-        if not common.same_path(target.parent, root) or common.same_path(target, common.REPO):
-            raise common.AddonError(f"refusing to delete {common.norm(target)}: not a direct child of "
-                                    f"{common.norm(root)}")
+    if target is not None:
         if target.is_dir():
             try:
                 shutil.rmtree(target, onexc=_force_remove)
