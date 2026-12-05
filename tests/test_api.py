@@ -533,6 +533,36 @@ class UiDump(unittest.TestCase):
     def test_wtl_down(self):
         self.assertIsNone(ui_dump.wtl_up("http://127.0.0.1:9", timeout=0.5))
 
+    def test_every_fetch_failing_returns_an_incomplete_result(self):
+        _Handler.missing = {"1", "2", "3"}
+        res = ui_dump.dump(self.csv, self.root / "ui" / "1.0.0.1", "1.0.0.1", self.url)
+        self.assertFalse(res.complete)
+        self.assertEqual((res.written, len(res.failed)), (0, 3))
+        self.assertEqual(ui_dump.read_manifest(res.root)["written"], 0)
+
+    def test_no_ui_files_returns_an_incomplete_result(self):
+        self.csv.write_text("fdid,path,size,encrypted,content_type\n5,Sound/x.ogg,,,ogg\n", encoding="utf-8")
+        res = ui_dump.dump(self.csv, self.root / "ui" / "1.0.0.1", "1.0.0.1", self.url)
+        self.assertFalse(res.complete)
+        self.assertEqual(ui_dump.read_manifest(res.root)["expected"], 0)
+
+    def test_rebuild_falls_back_to_gethe_when_the_dump_fails(self):
+        from types import SimpleNamespace
+
+        from scryer.modules.api import paths, rebuild
+        _Handler.missing = {"1", "2", "3"}
+        data = self.root / "data"
+        files = data / "out" / "1.0.0.1" / "files.csv"
+        files.parent.mkdir(parents=True)
+        files.write_text(self.csv.read_text(encoding="utf-8"), encoding="utf-8")
+        cfg = SimpleNamespace(data_root=data, wtl_url=self.url)
+        log = []
+        with self.assertRaisesRegex(rebuild.RebuildError, "ui_dump incomplete.*not a wow-ui-source clone"):
+            rebuild.ui_tree(cfg, "1.0.0.1", "auto", log.append)     # no Gethe clone either
+        (paths.gethe(data) / "Interface" / "AddOns").mkdir(parents=True)
+        tree, _, source, _ = rebuild.ui_tree(cfg, "1.0.0.1", "auto", log.append)
+        self.assertEqual((tree, source), (paths.gethe(data), "gethe"))
+
 
 class ModuleRegisters(unittest.TestCase):
     def test_api_tools_match_manifest(self):

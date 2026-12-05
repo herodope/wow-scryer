@@ -92,7 +92,10 @@ def ui_tree(cfg, build: str, source: str, log) -> tuple[Path, str, str, str]:
         if source == "wtl":
             raise RebuildError("; ".join(notes))
         log("falling back to Gethe/wow-ui-source: " + "; ".join(notes))
-    tree, gbuild, commit = ui_dump.gethe_tree(paths.gethe(cfg.data_root))
+    try:
+        tree, gbuild, commit = ui_dump.gethe_tree(paths.gethe(cfg.data_root))
+    except FileNotFoundError as exc:
+        raise RebuildError("; ".join(notes + [str(exc)])) from None
     if gbuild != build:
         log(f"WARNING: the Gethe clone is at {gbuild or 'an unknown build'}, not {build}")
     return tree, gbuild or "unknown", "gethe", f"gethe {commit}"

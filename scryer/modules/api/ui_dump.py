@@ -115,6 +115,10 @@ def dump(files_csv: Path, out_root: Path, build: str, wtl_url: str, progress=Non
     part = out_root.with_name(out_root.name + ".partial")
     if part.exists():
         shutil.rmtree(part)
+    # Created up front: dump.json is written here even when no file arrives
+    # (an empty file list, or every fetch failing), so the caller always gets a
+    # result it can fall back from.
+    part.mkdir(parents=True)
     res = DumpResult(build, out_root, len(items), skipped=skipped)
     base = part.resolve()
     seen = {}
