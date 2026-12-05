@@ -312,6 +312,61 @@ class SyncTest(Fixture):
                 sync.step_snapshot(b, dry=False, resume=False)
             self.assertEqual(sync.step_snapshot(b, dry=False, resume=True), stamp)
 
+    def test_snapshot_interrupted_copy_is_redone_on_resume(self):
+        b = diff_mod._find_hot(self.src, "")
+        stamp = time.strftime("%Y%m%d")
+        snap = b.path / f"db2_hotfixed.snapshot-{stamp}"
+        src = b.path / "db2_hotfixed"
+
+        def sizes(d):
+            return {p.name: p.stat().st_size for p in d.glob("*.csv")}
+
+        def interrupted(s, d):                          # Ctrl+C after the first file
+            Path(d).mkdir()
+            first = sorted(Path(s).glob("*.csv"))[0]
+            (Path(d) / first.name).write_bytes(first.read_bytes())
+            raise KeyboardInterrupt
+
+        real = sync.shutil.copytree
+        sync.shutil.copytree = interrupted
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(KeyboardInterrupt):
+                sync.step_snapshot(b, dry=False, resume=False)
+        finally:
+            sync.shutil.copytree = real
+        listed = next(x for x in dm_mod.forever_builds(self.src.dm) if x.path == b.path).snapshots
+        self.assertEqual(listed, ["db2_hotfixed.snapshot-20260101"])    # a partial copy is never a snapshot
+        with contextlib.redirect_stdout(io.StringIO()):                  # scryer sync --build B --hotfixes
+            self.assertEqual(sync.step_snapshot(b, dry=False, resume=True), stamp)
+        self.assertEqual(sizes(snap), sizes(src))
+        self.assertEqual(len(sizes(snap)), 2)
+        self.assertEqual([p.name for p in b.path.iterdir() if p.name.endswith(".partial")], [])
+        self.assertEqual(snap.stat().st_mtime, src.stat().st_mtime)   # the wave cutoff survives the rename
+
+    def test_snapshot_failed_or_short_copy_leaves_no_snapshot(self):
+        b = diff_mod._find_hot(self.src, "")
+        snap = b.path / f"db2_hotfixed.snapshot-{time.strftime('%Y%m%d')}"
+        real = sync.shutil.copytree
+
+        def fails(src, dst):
+            real(src, dst)
+            raise OSError(28, "No space left on device")
+
+        def short(src, dst):
+            real(src, dst)
+            (Path(dst) / "Spell.csv").write_text("ID\n", encoding="utf-8")
+
+        for fake in (fails, short):
+            sync.shutil.copytree = fake
+            try:
+                with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(sync.Stop):
+                    sync.step_snapshot(b, dry=False, resume=True)
+            finally:
+                sync.shutil.copytree = real
+            self.assertFalse(snap.exists(), fake.__name__)
+            self.assertFalse((b.path / f".{snap.name}.partial").exists(), fake.__name__)
+        self.assertEqual(len(list((b.path / "db2_hotfixed").glob("*.csv"))), 2)
+
     def test_dry_run_changes_nothing(self):
         ran = []
 

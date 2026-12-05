@@ -185,10 +185,23 @@ def step_capture(cfg, dm, dry: bool, hotfix: bool, client: str | None):
                "new build, check that Battle.net finished patching and the client was launched once.")
 
 
+def _csv_sizes(d: Path) -> dict[str, int]:
+    return {p.name: p.stat().st_size for p in d.glob("*.csv")}
+
+
 def step_snapshot(b: dm_mod.BuildDir, dry: bool, resume: bool) -> str:
+    """Copy db2_hotfixed/ to db2_hotfixed.snapshot-<date>.
+
+    The copy goes to a staging folder (.<name>.partial, which no snapshot
+    lookup matches) and is renamed only after every CSV arrived at its full
+    size, so a snapshot folder always holds a complete baseline and resuming
+    can trust one. A staging folder left by an interrupted copy is discarded:
+    db2_hotfixed/ is not re-extracted until the snapshot exists.
+    """
     step("Snapshot db2_hotfixed/ BEFORE re-extracting (hotfixes only)")
     stamp = datetime.now().strftime("%Y%m%d")
     src, dst = b.path / "db2_hotfixed", b.path / f"{SNAPSHOT_PREFIX}{stamp}"
+    part = b.path / f".{dst.name}.partial"
     if dst.exists() and resume:
         log(f"  resuming: today's snapshot {dst.name} exists; using it as the baseline")
         return stamp
@@ -201,11 +214,24 @@ def step_snapshot(b: dm_mod.BuildDir, dry: bool, resume: bool) -> str:
         log(f"  [dry-run] would copy {src} -> {dst} (timestamps kept: the folder time is the "
             "wave cutoff)")
         return stamp
-    shutil.copytree(src, dst)          # copy2 + copystat: keeps file and folder times
-    n = sum(1 for _ in dst.glob("*.csv"))
-    if n != sum(1 for _ in src.glob("*.csv")):
-        raise Stop(f"snapshot {dst} has {n} CSVs, the overlay has more: check the disk and retry")
-    log(f"  snapshot: {dst} ({n} CSVs)")
+    if part.exists():
+        log(f"  discarding {part.name}, an incomplete copy from an interrupted run")
+        shutil.rmtree(part)
+    want = _csv_sizes(src)
+    try:
+        shutil.copytree(src, part)     # copy2 + copystat: keeps file and folder times
+        got = _csv_sizes(part)
+    except OSError as exc:
+        shutil.rmtree(part, ignore_errors=True)
+        raise Stop(f"copying {src} failed ({exc}). db2_hotfixed/ is unchanged: free disk space "
+                   "or close what holds the files, then run the sync again.") from None
+    if got != want:
+        shutil.rmtree(part, ignore_errors=True)
+        short = sorted(n for n in want if got.get(n) != want[n])
+        raise Stop(f"the snapshot copy is incomplete ({len(short)} of {len(want)} CSVs missing or short, "
+                   f"first {short[:3]}). db2_hotfixed/ is unchanged: check the disk and run the sync again.")
+    part.rename(dst)
+    log(f"  snapshot: {dst} ({len(got)} CSVs)")
     return stamp
 
 

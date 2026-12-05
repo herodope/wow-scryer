@@ -76,6 +76,8 @@ previous live state, not the shipped build**.
 - **Snapshot before extracting, always.** A re-extract overwrites
   `db2_hotfixed/` in place. Skip the copy and the previous live state is gone
   — the same class of unrecoverable miss as not capturing `buildConfig`.
+  The copy goes to a `.partial` staging folder and is renamed only when it
+  is complete, so an interrupted copy never becomes the baseline.
 - **Exit the client before extracting.** WTL's `HotfixManager` globs the
   exact filename `DBCache.bin` and never the session buffer
   `DBCache.bin<pid>.tmp`, which the client holds under an exclusive lock, so a

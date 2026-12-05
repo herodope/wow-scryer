@@ -231,7 +231,11 @@ Hotfixes only (`--hotfixes`, the newest extracted build or `--build`):
 anything is re-extracted (file and folder times kept: the folder time is the
 wave's cutoff), then `extract_db2 --restart` and `build_db`, then
 `check_findings.py`; ask for `hotfix_diff since=<date>`. An existing snapshot
-of the same day stops the sync; `--build` resumes with it.
+of the same day stops the sync; `--build` resumes with it. The copy is made in
+`.db2_hotfixed.snapshot-<YYYYMMDD>.partial` and renamed only when every CSV
+arrived at its full size, so a snapshot folder is always complete; a failed or
+interrupted copy leaves no snapshot and `db2_hotfixed/` unchanged, and the next
+run discards the staging folder and copies again.
 
 `--build B` resumes a run for B and skips detection.
 
