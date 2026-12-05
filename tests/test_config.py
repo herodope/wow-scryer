@@ -71,6 +71,17 @@ class Load(unittest.TestCase):
         self.assertEqual(cfg.data_root, self.root.resolve())
         self.assertEqual(cfg.profile, "mine")
 
+    def test_data_root_env_wins_over_the_file(self):
+        chosen, other = self.root / "chosen", self.root / "other"
+        chosen.mkdir()
+        p = write(chosen, f"data_root = '{other}'\n")
+        env = {config.DATA_ROOT_ENV: str(chosen), "LOCALAPPDATA": str(self.root / "nope")}
+        self.assertEqual(config.load(env=env).data_root, chosen)             # found through the env var
+        self.assertEqual(config.load(p, env=env).data_root, chosen)          # file given explicitly
+        self.assertEqual(config.load(p, env={}).data_root, other)            # no env var: the file's key
+        self.assertEqual(config.load(p, env={config.DATA_ROOT_ENV: "${user_config.data_root}"}).data_root,
+                         other)                                               # unsubstituted placeholder
+
     def test_full_file(self):
         data = self.root / "data" / "scryer"
         client = self.root / "Games" / "World of Warcraft" / "_forever_"

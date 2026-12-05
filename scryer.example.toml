@@ -2,12 +2,13 @@
 # folder SCRYER_DATA_ROOT names, or point SCRYER_CONFIG at it.
 # Windows paths: use single quotes, so backslashes are taken literally.
 # %VARIABLE% references are expanded. Relative paths resolve against this
-# file's folder. The Claude Desktop extension's settings (SCRYER_CLIENT,
-# SCRYER_MODULE_<NAME>) win over the values here.
+# file's folder. Launcher settings, passed as environment variables
+# (SCRYER_DATA_ROOT, SCRYER_CLIENT, SCRYER_HOTFIX_AUTO_CAPTURE,
+# SCRYER_MODULE_<NAME>), win over the values here.
 
 # Where Scryer keeps its own data: extracted builds (out\), WTL and the
 # reference clones (vendor\), ui-source, kb.sqlite, profiles, caches.
-# Default: the folder holding this file.
+# Default: the folder holding this file. SCRYER_DATA_ROOT, when set, wins.
 # data_root = '%LOCALAPPDATA%\scryer'
 
 # The WoW Forever flavor folder. Default: auto-detected from the Battle.net

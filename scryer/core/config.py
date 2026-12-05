@@ -6,8 +6,9 @@ Lookup order, first hit wins:
 2. `%SCRYER_DATA_ROOT%\\scryer.toml`
 3. `%LOCALAPPDATA%\\scryer\\scryer.toml`
 
-`data_root` defaults to the folder holding the config file. With no file,
-everything takes its default and doctor says so.
+`data_root` is `SCRYER_DATA_ROOT` when set, else the file's `data_root`, else
+the folder holding the config file. With no file, everything takes its
+default and doctor says so.
 
 Launchers (the Claude Code plugin, the Claude Desktop extension) pass their
 options as environment variables, which win over the file: `SCRYER_DATA_ROOT`,
@@ -152,12 +153,14 @@ def from_dict(raw: dict, *, path: Path | None = None, found_by: str = "dict",
             raise ConfigError(f"{key} must be a non-empty string")
         return v
 
-    if path is not None:
-        default_root = Path(path).resolve().parent
-    elif env_value(env, DATA_ROOT_ENV):
-        default_root = Path(env_value(env, DATA_ROOT_ENV))
+    # SCRYER_DATA_ROOT wins over the file's data_root, as every launcher option
+    # does; without either, the config file's folder, else the default location.
+    env_root = env_value(env, DATA_ROOT_ENV)
+    if env_root:
+        data_root = Path(os.path.expandvars(env_root))
     else:
-        default_root = _default_root(env)
+        data_root = get_path("data_root") or (Path(path).resolve().parent if path is not None
+                                              else _default_root(env))
 
     interface = raw.get("interface")
     if interface is not None and (isinstance(interface, bool) or not isinstance(interface, int)):
@@ -204,7 +207,7 @@ def from_dict(raw: dict, *, path: Path | None = None, found_by: str = "dict",
     return Config(
         path=Path(path) if path is not None else None,
         found_by=found_by,
-        data_root=get_path("data_root") or default_root,
+        data_root=data_root,
         client=Path(os.path.expandvars(env_client)) if env_client else get_path("client"),
         wtl_url=get_str("wtl_url", DEFAULT_WTL_URL).rstrip("/"),
         python=get_path("python") or Path(sys.executable),

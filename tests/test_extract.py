@@ -19,6 +19,7 @@ import time
 import types
 import unittest
 from datetime import datetime, timezone
+from unittest import mock
 from pathlib import Path
 
 from scryer.core import config as config_mod
@@ -127,6 +128,20 @@ class LoadTest(Fixture):
                              env=pipeline.child_env(self.cfg), capture_output=True, text=True, timeout=60)
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(res.stdout.split(), [str(self.out), "None"])
+
+    def test_child_ignores_an_inherited_data_root(self):
+        # SCRYER_DATA_ROOT wins over the file, so an inherited one that differs
+        # from this cfg must not reach the script.
+        code = "import sys; sys.path.insert(0, sys.argv[1]); import config; print(config.OUT_DIR)"
+        elsewhere = str(self.root / "elsewhere")
+        with mock.patch.dict(os.environ, {"SCRYER_DATA_ROOT": elsewhere, "SCRYER_CLIENT": elsewhere}):
+            env = pipeline.child_env(self.cfg)
+        self.assertEqual(env["SCRYER_DATA_ROOT"], str(self.cfg.data_root))
+        self.assertEqual(env["SCRYER_CLIENT"], str(self.cfg.client))
+        res = subprocess.run([sys.executable, "-c", code, str(dm_mod.PIPELINE_DIR)],
+                             env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout.split(), [str(self.out)])
 
 
 class PairTest(Fixture):

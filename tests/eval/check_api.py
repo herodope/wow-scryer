@@ -73,4 +73,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    from tests import restore_user_env
+    restore_user_env()
     sys.exit(main())

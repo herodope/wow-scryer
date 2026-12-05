@@ -89,13 +89,20 @@ def check_wtl(cfg, need: str, build: str | None) -> str | None:
 
 
 def child_env(cfg) -> dict:
-    """The environment of a pipeline script: the same scryer.toml as this process."""
+    """The environment of a pipeline script: the same scryer.toml, data_root and
+    client as this process's `cfg`. Both are set explicitly: launcher variables
+    win over the file, so an inherited SCRYER_DATA_ROOT or SCRYER_CLIENT that
+    differs from `cfg` would otherwise point the script elsewhere."""
     env = dict(os.environ)
     if cfg.path is not None:
         env["SCRYER_CONFIG"] = str(cfg.path)
     else:
         env.pop("SCRYER_CONFIG", None)
-        env["SCRYER_DATA_ROOT"] = str(cfg.data_root)
+    env["SCRYER_DATA_ROOT"] = str(cfg.data_root)
+    if cfg.client is not None:
+        env["SCRYER_CLIENT"] = str(cfg.client)
+    else:
+        env.pop("SCRYER_CLIENT", None)
     return env
 
 
