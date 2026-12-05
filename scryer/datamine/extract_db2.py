@@ -16,8 +16,9 @@ A re-extraction writes into the same folders: a 204 (empty) or 404 (not in the
 build) deletes the table's CSV from an earlier run, and any other failure in
 either variant records the table as an error and makes the run exit 1.
 
-Resumable -- completed tables are appended to a JSONL checkpoint and skipped on
-a re-run. Safe to interrupt and restart.
+Resumable -- every table's record is appended to a JSONL checkpoint; a re-run
+skips the tables that resolved and retries the ones recorded as errors. Safe
+to interrupt and restart.
 
 Usage:
     python scryer/datamine/extract_db2.py
@@ -460,7 +461,9 @@ def main(argv=None):
 
     records = load_checkpoint(ckpt_path)
     if records:
-        log(f"resuming: {len(records)} table(s) already done")
+        failed = sum(1 for r in records.values() if r["resolution"] == "error")
+        log(f"resuming: {len(records) - failed} table(s) already done"
+            + (f", {failed} failed table(s) to retry" if failed else ""))
 
     tables = fetch_table_list(build)
     log(f"{len(tables)} table(s) in the build-filtered list")
@@ -497,7 +500,10 @@ def main(argv=None):
     layouthashes, tablehashes = fetch_layouthashes(build)
     log(f"{len(layouthashes)} layouthash(es) from /dbc/info")
 
-    todo = [t for t in tables if t not in records]
+    # A checkpointed error is retried; its new record supersedes the old one
+    # (load_checkpoint keeps the last line per table). Errors outside this
+    # run's table selection stay in `records`, so they still count in the exit.
+    todo = [t for t in tables if t not in records or records[t]["resolution"] == "error"]
     log(f"{len(todo)} to extract, {len(tables) - len(todo)} skipped from checkpoint")
     log("")
 

@@ -97,6 +97,11 @@ previous live state, not the shipped build**.
   not own, and `inventory` recomputes a missing baseline from `files.csv`.
   `inventory` on a hotfixes-only sync prints its "file set did not change"
   banner; that is the correct result, not a failure.
+- **`build_db.py` refuses while the extraction has failed tables.** When
+  `manifest.json` lists a table with resolution `error`, it exits 2 and names
+  them: their CSVs, if any, are from an earlier run. Re-run `extract_db2.py`
+  (without `--restart` it retries only the failed tables), or pass
+  `--allow-errors` to build anyway.
 - **`build_db.py` cannot replace `wow.db` while another program holds it
   open.** Windows holds the file open even for a read-only connection,
   `os.replace` fails with `WinError 5`, and the rebuilt database is left as

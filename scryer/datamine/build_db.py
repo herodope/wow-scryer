@@ -29,6 +29,10 @@ So the pipeline's central comparison is one query:
     FROM ItemSparse h LEFT JOIN plain_ItemSparse p USING (ID)
     WHERE p.ID IS NULL;          -- rows that exist only as live hotfix data
 
+It refuses (exit 2) while the build's manifest.json lists tables that
+extract_db2.py recorded as "error": their CSVs, if any, are from an earlier
+run. --allow-errors builds anyway.
+
 The `gt_` prefix is not decoration. `SpellScaling` exists both as a DB2 (which
 ships 204-empty in this build) and as `SpellScaling.txt` in the GameTables,
 and they are different things; an unprefixed load would collide the moment the
@@ -204,6 +208,16 @@ def index_table(conn, table, prefix_note=""):
     return made
 
 
+def failed_tables(manifest_path):
+    """Tables extract_db2.py recorded with resolution "error", sorted. An
+    absent or unreadable manifest yields none."""
+    try:
+        tables = json.loads(manifest_path.read_text(encoding="utf-8")).get("tables") or {}
+    except (OSError, ValueError, AttributeError):
+        return []
+    return sorted(t for t, r in tables.items() if isinstance(r, dict) and r.get("resolution") == "error")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -211,6 +225,9 @@ def main(argv=None):
     ap.add_argument("--vacuum", action="store_true",
                     help="VACUUM at the end -- slower, smaller file")
     ap.add_argument("--no-gametables", action="store_true")
+    ap.add_argument("--allow-errors", action="store_true",
+                    help="build even though extract_db2.py recorded failed tables; their CSVs, if any, "
+                         "are from an earlier run")
     args = ap.parse_args(argv)
 
     started = time.monotonic()
@@ -233,6 +250,16 @@ def main(argv=None):
     if not (out_dir / "db2_hotfixed").is_dir():
         log(f"no {out_dir / 'db2_hotfixed'} -- run extract_db2.py first")
         return 2
+    failed = failed_tables(out_dir / "manifest.json")
+    if failed and not args.allow_errors:
+        log(f"{len(failed)} table(s) failed in the last extract_db2.py run for {build}: "
+            + ", ".join(failed[:8]) + (" …" if len(failed) > 8 else ""))
+        log("  Their CSVs, if any, are from an earlier run and would load as current data.")
+        log(f"  Re-run extract_db2.py --build {build} (it retries failed tables), or pass")
+        log("  --allow-errors to build anyway.")
+        return 2
+    if failed:
+        log(f"--allow-errors: {len(failed)} failed table(s) load from earlier CSVs where present")
 
     target = out_dir / "wow.db"
     tmp = out_dir / "wow.db.tmp"
