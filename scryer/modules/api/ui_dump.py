@@ -128,13 +128,17 @@ def dump(files_csv: Path, out_root: Path, build: str, wtl_url: str, progress=Non
             res.collisions.append((p, seen[k]))
         seen[k] = p
     done = 0
+    # Second line of defence after unsafe_path. It runs here, on one thread
+    # before any file is written: Path.resolve() called while the fetch threads
+    # write into the same folders can return the \\?\-prefixed form, which
+    # is_relative_to(base) rejects (measured on Python 3.14.6, 324 of 4,494).
+    outside = {item for item in items if not (part / item[1]).resolve().is_relative_to(base)}
 
     def work(item):
         fdid, p = item
-        dest = part / p
-        if not dest.resolve().is_relative_to(base):     # second line of defence after unsafe_path
+        if item in outside:
             return item, "path outside the dump folder"
-        return item, _fetch(wtl_url, build, fdid, dest)
+        return item, _fetch(wtl_url, build, fdid, part / p)
 
     with ThreadPoolExecutor(CONCURRENCY) as ex:
         for (fdid, p), err in ex.map(work, items):
