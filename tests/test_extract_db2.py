@@ -152,6 +152,50 @@ class Main(Base):
         self.assertEqual(self.exports, [])
 
 
+class HotfixRecords(Base):
+    """save_hotfix_records replaces hotfixes.csv only with a complete list."""
+    ROWS = [[112001, "Spell", 1, BUILD, "Valid", "2026-12-01 10:00:00"],
+            [112002, "Spell", 2, BUILD, "Valid", "2026-12-01 10:00:00"]]
+
+    def setUp(self):
+        super().setUp()
+        self.path = self.root / "hotfixes.csv"
+        self.path.write_text("pushID\ngood\n", encoding="utf-8")
+
+    def save(self, total, second):
+        """WTL reports `total` records, then answers the full request with `second`
+        (an HTTP status, or a list of rows with 200)."""
+        def get(path, params=None, timeout=None):
+            if params["length"] == 1:
+                return 200, json.dumps({"recordsTotal": total}).encode()
+            if isinstance(second, int):
+                return second, b""
+            return 200, json.dumps({"data": second}).encode()
+        self.x.get = get
+        with contextlib.redirect_stderr(io.StringIO()):
+            return self.x.save_hotfix_records(self.root)
+
+    def test_failed_second_request_keeps_the_file(self):
+        for second in (503, [], self.ROWS[:1]):
+            self.assertIsNone(self.save(2, second), second)
+            self.assertEqual(self.path.read_text(encoding="utf-8"), "pushID\ngood\n")
+
+    def test_failed_fetch_fails_hotfix_records_only(self):
+        self.save(2, 503)
+        out = self.x.config.build_out_dir(BUILD)
+        out.mkdir(parents=True)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.x.get = lambda path, params=None, timeout=None: (
+                (200, BUILD.encode()) if path == "/casc/buildname"
+                else (200, json.dumps({"recordsTotal": 2}).encode()) if params.get("length") == 1
+                else (503, b""))
+            self.assertEqual(self.x.main(["--build", BUILD, "--hotfix-records-only"]), 1)
+
+    def test_complete_list_replaces_the_file(self):
+        self.assertEqual(self.save(2, self.ROWS), 2)
+        self.assertIn("112002", self.path.read_text(encoding="utf-8"))
+
+
 class BuildDbGate(Base):
     """build_db.py refuses while the manifest lists failed tables."""
 

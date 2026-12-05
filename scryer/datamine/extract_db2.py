@@ -302,18 +302,30 @@ def save_hotfix_records(out_dir):
     "push IDs WTL knows, as of this extract", never as one build's overlay.
 
     A failure is logged and skipped: the table extraction is the irreplaceable
-    part, and this file can be rewritten later with --hotfix-records-only.
+    part, and this file can be rewritten later with --hotfix-records-only. The
+    existing file is replaced only by a complete list (HTTP 200 and as many
+    rows as WTL's recordsTotal), so a failed fetch never leaves it emptied.
     """
     try:
         st, body = get("/dbc/hotfixes/list", {"draw": 1, "start": 0, "length": 1})
-        total = json.loads(body).get("recordsTotal", 0) if st == 200 else 0
+        if st != 200:
+            log(f"  hotfixes.csv: not written (/dbc/hotfixes/list returned HTTP {st})")
+            return None
+        total = json.loads(body).get("recordsTotal", 0)
         if not total:
             log("  hotfixes.csv: WTL reports no hotfix records; not written")
             return None
         st, body = get("/dbc/hotfixes/list", {"draw": 1, "start": 0, "length": total})
-        rows = json.loads(body).get("data", []) if st == 200 else []
-    except (urllib.error.URLError, OSError, ValueError) as exc:
+        if st != 200:
+            log(f"  hotfixes.csv: not written (/dbc/hotfixes/list returned HTTP {st})")
+            return None
+        rows = json.loads(body).get("data")
+    except (urllib.error.URLError, OSError, ValueError, AttributeError) as exc:
         log(f"  hotfixes.csv: not written ({exc})")
+        return None
+    if not isinstance(rows, list) or len(rows) != total:
+        got = len(rows) if isinstance(rows, list) else "no"
+        log(f"  hotfixes.csv: not written (WTL reported {total:,} records, returned {got})")
         return None
     path = out_dir / "hotfixes.csv"
     tmp = path.with_suffix(".csv.tmp")
