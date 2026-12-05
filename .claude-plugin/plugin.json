@@ -1,7 +1,7 @@
 {
   "name": "scryer",
   "version": "0.0.1",
-  "description": "Grounded WoW Forever tools: exact UI API answers, game data from your own client extraction, addon projects with rules, lint and review, and patch diffs.",
+  "description": "Grounded WoW Forever tools: exact UI API answers, game data from your own client extraction, addon projects with rules, lint and review, patch diffs, and auction prices from your auction addons.",
   "author": {
     "name": "herodope"
   },

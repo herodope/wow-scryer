@@ -1,0 +1,9 @@
+name = "market"
+version = "0.0.1"
+status = "active"
+description = "Auction house prices from the user's own auction addons' saved data (Naowh Forever's Market, Auctionator, aux, TSM's app data), stored as one history in data_root"
+requires = ["data"]
+tools = ["market_houses", "market_price", "market_history", "market_movers"]
+skills = ["market"]
+binaries = []
+long_running = false

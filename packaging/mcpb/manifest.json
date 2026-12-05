@@ -3,7 +3,7 @@
   "name": "scryer",
   "display_name": "Scryer (WoW Forever)",
   "version": "0.0.1",
-  "description": "Grounded WoW Forever tools: exact UI API answers, game data from your own client extraction, patch diffs and verified facts.",
+  "description": "Grounded WoW Forever tools: exact UI API answers, game data from your own client extraction, patch diffs, verified facts and auction prices from your auction addons.",
   "long_description": "Scryer answers World of Warcraft: Forever questions from Blizzard's API documentation, FrameXML and the secret-value rules, and from game data you extracted from your own client with Scryer's pipeline. It ships no game data. Develop addons in Claude Code; this extension gives the Chat tab the tools. Runs on your own Python 3.12+ with the mcp package installed.",
   "author": {
     "name": "herodope"
@@ -24,6 +24,7 @@
         "SCRYER_MODULE_DATA": "${user_config.module_data}",
         "SCRYER_MODULE_EXTRACT": "${user_config.module_extract}",
         "SCRYER_MODULE_KB": "${user_config.module_kb}",
+        "SCRYER_MODULE_MARKET": "${user_config.module_market}",
         "SCRYER_MODULE_ADDON": "${user_config.module_addon}"
       }
     }
@@ -75,6 +76,12 @@
       "type": "boolean",
       "title": "Knowledge base",
       "description": "kb_search, kb_record.",
+      "default": true
+    },
+    "module_market": {
+      "type": "boolean",
+      "title": "Auction prices",
+      "description": "market_houses, market_price, market_history, market_movers: prices from your auction addons' saved data. Needs the WoW Forever client folder.",
       "default": true
     },
     "module_addon": {

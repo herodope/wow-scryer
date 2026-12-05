@@ -55,6 +55,9 @@ MODULE_INSTRUCTIONS = {
            "source and build, and re-check a fact from an older build. kb_record a fact that applies "
            "to every addon only after a tool, file:line or in-game test verified it, with that "
            "source; never from memory."),
+    "market": ("Auction prices: market_price, market_history and market_movers answer from the "
+               "user's own auction addons' saved data, never from memory; say which source, house and "
+               "time a price comes from, and never present a certain=false house as the user's own."),
 }
 
 

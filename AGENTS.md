@@ -9,7 +9,7 @@ before changing its behaviour.
 | Path | Holds |
 |---|---|
 | `scryer/core/` | config, module registry, doctor, result envelope, versions, MCP server, CLI |
-| `scryer/modules/<name>/` | one module each (`api`, `data`, `extract`, `addon`, `kb`, `sim`), with a `module.toml` |
+| `scryer/modules/<name>/` | one module each (`api`, `data`, `extract`, `addon`, `kb`, `market`, `sim`), with a `module.toml` |
 | `scryer/datamine/` | the extraction pipeline (WTL -> `data_root/out/`), scripts that import each other by bare name |
 | `builds.json`, `sod_allowlist.json`, `sod_manual.json` | version-service hashes per build (the shipped copy; users' own captures go to `data_root/builds.json`) and hand-kept SoD tags (pipeline inputs) |
 | `skills/` | short skills: when to call which tool (the plugin shows them as `scryer:<name>`) |

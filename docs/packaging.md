@@ -102,7 +102,7 @@ Check the manifest with `npx @anthropic-ai/mcpb validate <unpacked>/manifest.jso
   packages (pydantic-core), so the extension cannot carry them.
 - Measured: the manifest passes `mcpb validate`; installed in Claude Desktop,
   the extension serves its tools and the doctor report in the Chat tab.
-- Measured: `claude plugin validate .` passes and lists the four skills as
+- Measured: `claude plugin validate .` passes and lists the five skills as
   `scryer:<name>`; a plugin installed from a clone with `--config` starts its
   server and serves the tools as `mcp__plugin_scryer_scryer__<tool>`.
 - Measured: a plugin installed from a clone runs its server and skills from

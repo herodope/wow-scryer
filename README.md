@@ -17,10 +17,14 @@ World of Warcraft: Forever addon development and game data:
 - one command (`scryer sync`) to update your extraction after a patch
 - copies of your client's hotfix cache, compared copy to copy; opt in and
   every Scryer call captures it and tells you when new hotfix data arrived
+- auction house prices from the auction addons you run (Naowh Forever's
+  Market, Auctionator, aux, TSM's desktop app data), kept as one price
+  history: an item's price per house and source, its daily history, and what
+  moved most
 - tools return the relevant slice, not whole reference documents
 
-Windows only. One MCP server (`scryer`) with 19 tools in five modules (api,
-data, extract, addon, kb), four skills, and the `scryer` command line.
+Windows only. One MCP server (`scryer`) with 23 tools in six modules (api,
+data, extract, addon, kb, market), five skills, and the `scryer` command line.
 
 ## How it fits together
 
@@ -34,6 +38,7 @@ flowchart LR
     direction TB
     apisrc["Blizzard API docs<br/>FrameXML · wiki"]
     client["Your WoW Forever<br/>client files"]
+    addons["Your auction addons'<br/>saved data"]
     refs["WoWDBDefs<br/>TACTKeys · listfile"]
   end
 
@@ -51,15 +56,17 @@ flowchart LR
     csv[("CSVs per build<br/>shipped + hotfixed")]
     wowdb[("wow.db per build<br/>one SQL file")]
     kbdb[("kb.sqlite<br/>verified facts")]
+    mktdb[("market.sqlite<br/>auction prices")]
   end
 
-  subgraph MCP["④ scryer MCP server · 19 tools"]
+  subgraph MCP["④ scryer MCP server · 23 tools"]
     direction TB
     api["<b>api</b><br/>lookup, secrets, rules, scan"]
     extract["<b>extract</b><br/>patch and hotfix diffs"]
     data["<b>data</b><br/>resolve, schema, SQL, history"]
     kb["<b>kb</b><br/>search, record"]
     addon["<b>addon</b><br/>new, install, lint"]
+    market["<b>market</b><br/>prices, history, movers"]
   end
 
   agent(["⑤ Claude Code<br/>Claude Desktop<br/>any MCP client"])
@@ -74,6 +81,8 @@ flowchart LR
   csv --> extract
   wowdb --> data
   kbdb <--> kb
+  addons -. "read on each call" .-> mktdb
+  mktdb --> market
 
   MCP --> agent
 ```
@@ -119,8 +128,8 @@ work without it. Details in [INSTALL.md](INSTALL.md#6-extract-your-build-game-da
 | | Claude Code (CLI, IDE, or Desktop's Code tab) | Claude Desktop Chat tab |
 |---|---|---|
 | Install | plugin `scryer@wow-scryer`, from the clone | extension `scryer-<version>.mcpb` |
-| MCP tools | all 19 | all 19; addon project tools off by default |
-| Skills | `scryer:api`, `scryer:data`, `scryer:addon`, `scryer:patches` | uploaded `scryer-*.zip` |
+| MCP tools | all 23 | all 23; addon project tools off by default |
+| Skills | `scryer:api`, `scryer:data`, `scryer:addon`, `scryer:patches`, `scryer:market` | uploaded `scryer-*.zip` |
 | Per-addon rules, agents, hooks | yes | no |
 | `scryer` command, `scryer sync` | yes, from the clone | no; use a clone |
 
@@ -150,7 +159,6 @@ pre-commit hook (luacheck and scan before each commit).
 - patch-note output redesign
 - WoWSim module support
 - Level route simulations and map pathfinding support
-- WoW Auction House market data support
 - Mac and Linux
 
 ## License
