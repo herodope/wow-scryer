@@ -65,8 +65,12 @@ tree, so the two always describe the same build:
    never refetched; to pick up wiki edits, move the cache folder aside and
    rebuild without `--offline`.
 4. Work happens in `data_root/api-build/<build>/`. The result goes to
-   `data_root/api.db`, or with `--ship` (maintainer) to the shipped index,
-   and then `references/systems.md` and the generated tables in
+   `data_root/api.db`, or with `--ship` (maintainer) to the shipped index.
+   It is copied to a staging file beside the target and swapped in with one
+   rename, so a lookup during the install reads the old index or the new one.
+   On Windows the swap waits up to 5 seconds for an open lookup to finish; if
+   the target stays open, or the copy fails, the build stops and the old index
+   is kept. Then `references/systems.md` and the generated tables in
    `references/secret-values.md` are rewritten. A `RE-CHECK` warning means
    Blizzard reworded a unit predicate: update `EXEMPT` and `PLAYER_EXEMPT`
    in `secrets.py`.

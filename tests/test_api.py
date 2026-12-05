@@ -564,6 +564,106 @@ class UiDump(unittest.TestCase):
         self.assertEqual((tree, source), (paths.gethe(data), "gethe"))
 
 
+class InstallIndex(unittest.TestCase):
+    """rebuild() replaces the installed api.db in one step: an interrupted copy
+    leaves the old index, and an open reader only delays the install."""
+
+    def setUp(self):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from scryer.modules.api import index_build, paths, rebuild
+        self.rebuild = rebuild
+        self.tmp = tempfile.TemporaryDirectory()
+        self.data = Path(self.tmp.name)
+        (paths.ketho(self.data) / "Annotations").mkdir(parents=True)
+        self.cfg = SimpleNamespace(data_root=self.data, wtl_url="http://127.0.0.1:9")
+        self.target = paths.local_db(self.data)
+        self._write(self.target, "old")
+
+        def build(docs, db):
+            self._write(db, "new")
+            return {"records": 1, "systems": 1, "n_errors": 0, "secret_flags": 0, "errors": []}
+        for p in (mock.patch.object(rebuild, "ui_tree", return_value=(self.data, "1.0.0.1", "gethe", "gethe abc")),
+                  mock.patch.object(rebuild, "_git_commit", return_value="abc"),
+                  mock.patch.object(index_build, "build", side_effect=build),
+                  mock.patch.object(supplemental, "extract", return_value={
+                      "framexml_files": 0, "framexml_parse_errors": 0, "framexml": "none"}),
+                  mock.patch.object(supplemental, "load", return_value=[])):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    @staticmethod
+    def _write(db, value):
+        import sqlite3
+        c = sqlite3.connect(db)
+        c.executescript(f"DROP TABLE IF EXISTS t; CREATE TABLE t(v TEXT); INSERT INTO t VALUES('{value}');")
+        c.commit()
+        c.close()
+
+    def _value(self):
+        import sqlite3
+        c = sqlite3.connect(f"file:{self.target.as_posix()}?mode=ro", uri=True)
+        try:
+            return c.execute("SELECT v FROM t").fetchone()[0]
+        finally:
+            c.close()
+
+    def _run(self):
+        return self.rebuild.rebuild(self.cfg, "1.0.0.1", source="gethe", log=lambda *a: None)
+
+    def test_rebuild_installs_the_new_index(self):
+        self.assertEqual(self._run()["target"], str(self.target))
+        self.assertEqual(self._value(), "new")
+        self.assertEqual([p.name for p in self.data.iterdir() if p.name.endswith(".partial")], [])
+
+    def test_interrupted_copy_keeps_the_old_index(self):
+        import shutil
+        from unittest import mock
+        real = shutil.copyfile
+
+        def half_copy(src, dst, *a, **kw):
+            data = Path(src).read_bytes()
+            Path(dst).write_bytes(data[: len(data) // 2])
+            raise OSError(28, "No space left on device")
+        with mock.patch.object(self.rebuild.shutil, "copyfile", side_effect=half_copy):
+            with self.assertRaisesRegex(self.rebuild.RebuildError, "previous index is unchanged"):
+                self._run()
+        self.assertEqual(self._value(), "old")
+        self.assertEqual([p.name for p in self.data.iterdir() if p.name.endswith(".partial")], [])
+        self.assertIs(shutil.copyfile, real)
+
+    def test_open_reader_delays_the_install(self):
+        import sqlite3
+        reader = sqlite3.connect(f"file:{self.target.as_posix()}?mode=ro", uri=True, check_same_thread=False)
+        reader.execute("SELECT v FROM t").fetchone()
+        timer = threading.Timer(0.5, reader.close)
+        timer.start()
+        try:
+            self._run()
+        finally:
+            timer.cancel()
+            reader.close()
+        self.assertEqual(self._value(), "new")
+
+    def test_reader_open_throughout_fails_without_touching_the_index(self):
+        import sqlite3
+        new = self.data / "built.db"
+        self._write(new, "new")
+        reader = sqlite3.connect(f"file:{self.target.as_posix()}?mode=ro", uri=True)
+        reader.execute("SELECT v FROM t").fetchone()
+        try:
+            with self.assertRaisesRegex(self.rebuild.RebuildError, "cannot install"):
+                self.rebuild.install(new, self.target, attempts=3, delay=0.01)
+        finally:
+            reader.close()
+        self.assertEqual(self._value(), "old")
+        self.assertEqual([p.name for p in self.data.iterdir() if p.name.endswith(".partial")], [])
+
+
 class ModuleRegisters(unittest.TestCase):
     def test_api_tools_match_manifest(self):
         from scryer.core import registry

@@ -15,13 +15,16 @@ Steps:
      plus the regenerated references (systems.md, secret-values.md tables).
 
 The work happens in data_root/api-build/<build>/; the installed index is
-replaced only after every step succeeded.
+replaced only after every step succeeded, and in one step (install()), so a
+lookup running during the install reads the old index or the new one.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import sqlite3
 import subprocess
+import time
 from pathlib import Path
 
 import scryer
@@ -109,6 +112,31 @@ def framexml_url(ui_source: str, ref: str) -> str:
     return supplemental.UI_URL.replace("{commit}", commit)
 
 
+def install(src: Path, target: Path, attempts: int = 20, delay: float = 0.25) -> None:
+    """Put src at target in one step: a reader opening target sees the old index
+    or the new one, never a partial copy. The copy goes to a staging file beside
+    target first. On Windows the replace fails while any connection has target
+    open (lookups hold one only during a call), so it is retried for
+    attempts * delay seconds. On failure target is unchanged and the staging
+    file is removed."""
+    staging = target.with_name(f".{target.name}.partial")
+    try:
+        shutil.copyfile(src, staging)
+        for i in range(attempts):
+            try:
+                os.replace(staging, target)
+                return
+            except PermissionError:
+                if i == attempts - 1:
+                    raise
+                time.sleep(delay)
+    except OSError as exc:
+        staging.unlink(missing_ok=True)
+        raise RebuildError(f"cannot install {target}: {exc}. The previous index is unchanged; "
+                           f"close what has it open and rebuild again (the built index stays "
+                           f"at {src})") from None
+
+
 def rebuild(cfg, build: str, source: str = "auto", ship: bool = False, offline: bool = False,
             log=print) -> dict:
     if source not in ("auto", "wtl", "gethe"):
@@ -152,7 +180,7 @@ def rebuild(cfg, build: str, source: str = "auto", ship: bool = False, offline: 
 
     target = paths.API_DB if ship else paths.local_db(cfg.data_root)
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(tmp, target)
+    install(tmp, target)
     log(f"installed {target}")
     warnings = []
     if ship:
