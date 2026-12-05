@@ -277,7 +277,7 @@ not return secrets: they return nothing, or raise an error. Blizzard's
 | `RequiresDeclassifiedUnitIdentity` | ReturnWithError | Guarded APIs and events require that callers have access to the identity of a supplied unit token. | `C_CombatText.SetActiveUnit`, `SetModelByUnit` (FrameAPIModelSceneFrameActorBase), `SetUnit` (FrameAPICharacterModelBase) |
 | `RequiresUnitIdentityAccess` | ReturnWithError | Guarded APIs and events require that callers have access to unit identity values. This does not raise a blocked action error - instead, protected APIs will return no values. | `UnitCreatureID` |
 
-The build defines 37 preconditions in all; the rest guard non-unit systems (clubs, commentator, CVars, action slots, ...). List the APIs behind any of them with secret_check flag=<Precondition>, for example flag=RequiresClubsInitialized.
+The build defines 38 preconditions in all; the rest guard non-unit systems (clubs, commentator, CVars, action slots, ...). List the APIs behind any of them with secret_check flag=<Precondition>, for example flag=RequiresClubsInitialized.
 <!-- END generated: preconditions -->
 
 **Guards that satisfy a precondition.** Blizzard's docs link exactly one:
