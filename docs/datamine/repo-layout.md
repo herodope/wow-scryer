@@ -129,8 +129,12 @@ One per table, describing how it resolved against the **shipped** build:
 | `ok` | 200, has rows |
 | `empty` | 204 — defined but zero rows, in both variants. A success |
 | `hotfix_only` | 204 plain, 200 hotfixed — exists **only** as live hotfix data |
-| `not_in_build` | 404 — not present in this build |
-| `error` | 400, or a transport failure. `error` field carries the reason |
+| `not_in_build` | 404 in both variants — not present in this build |
+| `error` | any other status pair: a 400, a 5xx or a transport failure in either variant, or one variant 404 and the other not. `error` field carries both statuses; `extract_db2.py` exits 1 |
+
+On a re-extraction, a 204 or 404 deletes the table's CSV left by an earlier
+run, so `build_db.py` never loads it. A failed export leaves the earlier file
+in place and marks the table `error`.
 
 `hotfix_delta` is set independently, from a content hash of the two CSVs, and
 is true for `hotfix_only` tables as well as changed `ok` ones.

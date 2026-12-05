@@ -12,6 +12,10 @@ Keeping the two separate is what makes a client patch distinguishable from live
 tuning: a value that moves only in db2_hotfixed/ was hotfixed, one that moves in
 both shipped in the build.
 
+A re-extraction writes into the same folders: a 204 (empty) or 404 (not in the
+build) deletes the table's CSV from an earlier run, and any other failure in
+either variant records the table as an error and makes the run exit 1.
+
 Resumable -- completed tables are appended to a JSONL checkpoint and skipped on
 a re-run. Safe to interrupt and restart.
 
@@ -168,8 +172,25 @@ def count_csv_rows(path):
     return max(n, 0)
 
 
+def remove_stale(dest):
+    """Delete a CSV a previous run left for a table that is now empty or absent.
+
+    build_db.py loads every CSV in db2/ and db2_hotfixed/, so a file left in
+    place after a 204 or 404 would be loaded as this run's data.
+    """
+    try:
+        os.unlink(dest)
+    except FileNotFoundError:
+        pass
+
+
 def export_one(table, build, hotfixed, dest_dir):
-    """One /dbc/export call. Returns (http_status, rows, sha256|None)."""
+    """One /dbc/export call. Returns (http_status, rows, sha256|None).
+
+    200 writes <dest_dir>/<table>.csv; 204 and 404 delete it; any other status
+    leaves it as it is (the caller records an error, so nothing is lost to a
+    transient failure).
+    """
     params = {
         "name": table,
         "build": build,
@@ -177,18 +198,23 @@ def export_one(table, build, hotfixed, dest_dir):
         HOTFIX_PARAM: "true" if hotfixed else "false",
     }
     status, body = get("/dbc/export/", params)
+    dest = dest_dir / (table + ".csv")
 
     if status == 204:
         # Table loaded fine, it just has no rows in this variant. Success.
         # Hash empty content rather than None so the plain/hotfixed comparison
         # stays uniform -- a table that is empty in the build but populated by
         # the hotfix overlay is still a delta, and the most interesting kind.
+        remove_stale(dest)
         return status, 0, hashlib.sha256(b"").hexdigest()
+    if status == 404:
+        # Not in this build.
+        remove_stale(dest)
+        return status, None, None
     if status != 200:
-        # 404 = not in this build; 400 = generation failure.
+        # 400 = generation failure; 5xx = WTL trouble.
         return status, None, None
 
-    dest = dest_dir / (table + ".csv")
     fd, tmp = tempfile.mkstemp(dir=str(dest_dir), prefix="." + table + ".", suffix=".csv")
     try:
         with os.fdopen(fd, "wb") as fh:
@@ -200,6 +226,26 @@ def export_one(table, build, hotfixed, dest_dir):
         raise
 
     return status, count_csv_rows(dest), hashlib.sha256(body).hexdigest()
+
+
+def classify(s_p, s_h, r_h):
+    """(resolution, error) of a table from both variants' HTTP statuses.
+
+    Each variant must give a definite answer: 200 or 204 in both, or 404 in
+    both. Anything else is an error, so the run exits non-zero and a failed
+    hotfixed export cannot pass as "ok" or "empty".
+    """
+    if s_p == 404 and s_h == 404:
+        # Not present in this build at all -- distinct from empty.
+        return "not_in_build", None
+    if s_p in (200, 204) and s_h in (200, 204):
+        if s_p == 200:
+            return "ok", None
+        # Empty as shipped. If the hotfix overlay supplies rows, the table
+        # exists only as live data -- call that out rather than burying it
+        # under "empty".
+        return ("hotfix_only" if (r_h or 0) > 0 else "empty"), None
+    return "error", f"plain HTTP {s_p}, hotfixed HTTP {s_h}"
 
 
 def extract_table(table, build, plain_dir, hotfixed_dir, layouthashes, tablehashes=None):
@@ -228,23 +274,7 @@ def extract_table(table, build, plain_dir, hotfixed_dir, layouthashes, tablehash
         if h_p is not None and h_h is not None:
             rec["hotfix_delta"] = h_p != h_h
 
-        if s_p == 404:
-            # Not present in this build at all -- distinct from empty.
-            rec["resolution"] = "not_in_build"
-        elif s_p == 204:
-            # Empty as shipped. If the hotfix overlay supplies rows, the table
-            # exists only as live data -- call that out rather than burying it
-            # under "empty".
-            rec["resolution"] = "hotfix_only" if (r_h or 0) > 0 else "empty"
-        elif s_p == 200:
-            rec["resolution"] = "ok"
-        else:
-            rec["resolution"] = "error"
-            rec["error"] = f"plain export returned HTTP {s_p}"
-
-        # A hotfixed variant that disagrees about existence is worth surfacing.
-        if s_p == 200 and s_h not in (200, 204):
-            rec["error"] = f"plain 200 but hotfixed HTTP {s_h}"
+        rec["resolution"], rec["error"] = classify(s_p, s_h, r_h)
 
     except (urllib.error.URLError, OSError, ValueError) as exc:
         rec["resolution"] = "error"
