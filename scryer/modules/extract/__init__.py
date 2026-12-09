@@ -2,7 +2,8 @@
 
 MCP tools: extract_status, patch_diff, hotfix_diff.
 CLI: scryer extract status|run|patch-diff|hotfix-diff, scryer sync,
-     scryer hotfix capture|status (scryer extract -h, scryer sync -h, scryer hotfix -h).
+     scryer hotfix capture|status|session-copy (scryer extract -h, scryer sync -h,
+     scryer hotfix -h).
 
 Extraction and sync run from the CLI only. The diff tools read
 <data_root>/out/<build>/ as it is and call the pipeline's diff functions
@@ -454,6 +455,12 @@ def add_cli(sub, ctx):
     c.add_argument("--json", action="store_true")
     c = s.add_parser("status", help="whether the client's current cache is captured (reads, writes nothing)")
     c.add_argument("--json", action="store_true")
+    c = s.add_parser("session-copy", help="the task that lets `scryer sync --hotfixes` read a running "
+                                         "client's locked session cache (install and uninstall need an "
+                                         "elevated terminal)")
+    c.add_argument("action", choices=("install", "uninstall", "status"))
+    c.add_argument("--sid", help="install: the user allowed to start the task (default: the current user)")
+    c.add_argument("--json", action="store_true")
     q.set_defaults(_handler=_hotfix_cli)
 
     q = sub.add_parser("sync", help="bring game data up to date with the client: capture, extract, "
@@ -503,6 +510,8 @@ def _hotfix_cli(args, ctx) -> int:
     if cfg is None:
         print(f"scryer hotfix: {getattr(ctx, 'config_error', None) or 'no scryer.toml loaded'}", file=sys.stderr)
         return 2
+    if args.hotfix_cmd == "session-copy":
+        return _session_copy_cli(args, cfg)
     try:
         if args.hotfix_cmd == "status":
             out = capture_mod.status(cfg)
@@ -523,6 +532,27 @@ def _hotfix_cli(args, ctx) -> int:
         return 0
     except capture_mod.CaptureError as exc:
         print(f"scryer hotfix: {exc}", file=sys.stderr)
+        return 2
+
+
+def _session_copy_cli(args, cfg) -> int:
+    from scryer.modules.extract import session as session_mod
+    try:
+        if args.action == "install":
+            print(session_mod.install(cfg, args.sid))
+        elif args.action == "uninstall":
+            print(session_mod.uninstall())
+        else:
+            st = session_mod.status(cfg)
+            if args.json:
+                _print(st)
+            else:
+                print(f"session copy task: {st['task'] or 'not installed'}; elevated: {st['elevated']}; "
+                      f"running session: {st['running_session'] or 'none'}"
+                      + (f"; a session copy is in WTL's caches folder: {st['wtl_copy']}" if st["wtl_copy"] else ""))
+        return 0
+    except session_mod.SessionError as exc:
+        print(f"scryer hotfix session-copy: {exc}", file=sys.stderr)
         return 2
 
 

@@ -32,5 +32,6 @@ include = ["scryer*"]
 "scryer.modules.addon" = ["hooks/*.py", "templates/*", "templates/agents/*.md", "templates/addon/*"]
 "scryer.modules.data" = ["references/*.md"]
 "scryer.datamine" = ["*.ps1"]
+"scryer.modules.extract" = ["*.ps1"]
 
 # Tests use the standard library: python -m unittest discover -s tests -t .

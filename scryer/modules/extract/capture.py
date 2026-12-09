@@ -484,8 +484,8 @@ def notice_line(n: dict) -> str:
 
 
 NEXT_STEP = ("Tell the user about the new hotfix data in one or two lines (see notes) and ask whether "
-             "they want the full report: they run `scryer sync --hotfixes` themselves (WoW closed, WTL "
-             "running), then ask for hotfix_diff since=<that day's date>. Do not run sync for them.")
+             "they want the full report: they run `scryer sync --hotfixes` themselves (WTL running; WoW "
+             "closed, or open with `scryer hotfix session-copy install` done once), then ask for hotfix_diff since=<that day's date>. Do not run sync for them.")
 
 
 def status(cfg) -> dict:

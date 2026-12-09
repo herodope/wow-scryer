@@ -16,7 +16,9 @@ after Battle.net patches and before the first launch of the new build.
 
 1. Let Battle.net finish patching, then **launch the game client once** so the
    local CASC index is complete. Skipping this yields partial extractions.
-2. Close WoW and idle Battle.net.
+2. Close WoW and idle Battle.net. (A hotfix-only sync may run with WoW open,
+   once WTL is running: see
+   [docs/modules/extract.md](../modules/extract.md#hotfixes-while-wow-is-running).)
 3. `fetch_builds`: capture the new `buildConfig` / `cdnConfig` into the data
    folder's `builds.json` **before anything else**. Unrecoverable if skipped.
 4. `sync_refs`: clones/updates WoWDBDefs and TACTKeys and downloads the

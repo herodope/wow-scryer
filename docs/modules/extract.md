@@ -99,6 +99,7 @@ scryer extract hotfix-diff [--build B] [--since S] [--table T] [--full] [--refre
 scryer sync --dry-run | [--hotfixes] [--build B] [--ship-api]
 scryer hotfix capture [--json]
 scryer hotfix status [--json]
+scryer hotfix session-copy install [--sid S] | uninstall | status [--json]
 ```
 
 `extract run` steps: `fetch_builds`, `sync_refs`, `extract_db2`, `inventory`,
@@ -194,7 +195,8 @@ Cache file behaviour, measured on build 71139 (2026-12-02):
 `scryer sync` brings the extracted game data up to date with the client.
 It runs from an interactive PowerShell window after Battle.net
 has finished patching, the client has been launched once and closed, and
-Battle.net is idle. `--dry-run` runs only `fetch_builds.py --dry-run` (reads
+Battle.net is idle. `--hotfixes` may also run with the client open; see
+[Hotfixes while WoW is running](#hotfixes-while-wow-is-running). `--dry-run` runs only `fetch_builds.py --dry-run` (reads
 the version service, writes nothing) and prints every other step.
 
 Both modes first capture the client's hotfix cache (see above).
@@ -239,6 +241,47 @@ interrupted copy leaves no snapshot and `db2_hotfixed/` unchanged, and the next
 run discards the staging folder and copies again.
 
 `--build B` resumes a run for B and skips detection.
+
+### Hotfixes while WoW is running
+
+`scryer sync --hotfixes` also runs with the client open
+(`scryer/modules/extract/session.py`). The client keeps the hotfixes of the
+running session in `Cache\ADB\<locale>\DBCache.bin<pid>.tmp`, which it holds
+open without read sharing (a plain read fails with WinError 32), and writes
+`DBCache.bin` only on exit (measured 2026-12-09, build 71346). Before the
+snapshot, the sync:
+
+1. Copies the locked file through a Volume Shadow Copy snapshot
+   (`esentutl /y <file> /vss /d <dest>`, 2 to 3 s measured), up to its last
+   whole entry. VSS needs administrator rights: the sync uses esentutl
+   directly when it runs elevated, and otherwise starts the on-demand task
+   `\Scryer hotfix session copy`, set up once from an elevated terminal with
+   `scryer hotfix session-copy install`. The task runs as SYSTEM a script in
+   `%ProgramData%\ScryerHotfixSessionCopy\` that only administrators can
+   change; the client folder is fixed at install, the only file it copies is
+   the session cache of a running process under that folder, and it writes
+   only to that folder's `out\`. The installing user (or `--sid`) may start
+   it without elevation. `uninstall` removes the task and the folder.
+2. Checks the copy against `out/<build>/hotfixes.csv`, the hotfix list the
+   last extraction saved: an entry counts when its push ID, table and record
+   ID are not listed there. Only real pushes count (0 < push ID < 2^24); the
+   client's own lookups (push ID -1, and 2^24 + record ID) are cached in the
+   same file and are not hotfixes. Status is not compared: a record the
+   client requests fills in an old push's entry (measured: BroadcastText
+   324693 under push 112709 went Invalid -> Valid mid-session) while WTL's
+   list keeps the first status it saw, so that entry would count on every
+   run. A status or data change under a listed key is NOT MEASURED.
+3. Nothing new: the sync ends there and changes nothing. Something new: the
+   copy goes into WTL's `caches\` folder as `DBCache-scryer-session.bin`
+   (WTL loads every `caches\*.bin` with the client's `DBCache.bin` on
+   `/dbc/reloadHotfixes`, source-read and measured), the sync goes on with
+   the snapshot, reload, extract and rebuild, and the copy is removed when the
+   sync ends, so a later reload never reads a stale session.
+
+WTL has to be running already (it is started with WoW closed). When the copy
+cannot be taken (no task, not elevated, the task fails) or the client runs
+another build, the sync says so and goes on with `DBCache.bin` as the client
+last wrote it.
 
 No patch-note or hotfix report files are written. What changed is a query:
 `patch_diff` and `hotfix_diff` return the changes as data, and the agent

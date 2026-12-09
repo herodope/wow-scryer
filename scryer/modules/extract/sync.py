@@ -8,7 +8,8 @@ extraction pipeline (scryer/datamine/).
 
 Before running: let Battle.net finish patching, launch the client once (a new
 build's CASC index, or today's hotfixes in DBCache.bin), then close WoW and
-leave Battle.net idle.
+leave Battle.net idle. `--hotfixes` may also run while WoW is running: see
+below.
 
 Both modes first store the client's hotfix cache (capture.py) when it changed.
 
@@ -31,6 +32,13 @@ db2_hotfixed.snapshot-<YYYYMMDD> BEFORE re-extracting (unrecoverable), then
 /dbc/reloadHotfixes (so a WTL left running sees the new DBCache.bin),
 extract_db2 --restart and build_db, then hotfix_diff since=<date>.
 
+Hotfixes only, WoW running (session.py): the client holds the hotfixes of the
+running session in a locked DBCache.bin<pid>.tmp and writes DBCache.bin only
+on exit. Before the snapshot, sync copies that file through a shadow copy and
+checks it against the build's hotfixes.csv. Nothing new: the sync ends there,
+having changed nothing. Something new: the copy goes into WTL's caches folder
+for the reload and the extract, and is removed when the sync ends.
+
 Scryer never starts WTL, never commits, never pushes. No reports are written:
 ask Claude for patch_diff / hotfix_diff instead.
 """
@@ -49,8 +57,10 @@ from scryer.core import datamine as dm_mod
 from scryer.core import winpaths
 from scryer.modules.data import builds as builds_mod
 from scryer.modules.data.wtl import Wtl
+from scryer.modules.extract import capture as cap
 from scryer.modules.extract import diff as diff_mod
 from scryer.modules.extract import pipeline
+from scryer.modules.extract import session as session_mod
 
 BANNER = "=" * 72
 WTL_WAIT = 300          # seconds to wait for WTL to come up
@@ -237,6 +247,60 @@ def step_snapshot(b: dm_mod.BuildDir, dry: bool, resume: bool) -> str:
     return stamp
 
 
+def step_session(cfg, b: dm_mod.BuildDir, version: str, dry: bool) -> str:
+    """Copy and check a running client's session cache (hotfixes only).
+
+    Returns "closed" (no running client: the normal hotfix sync), "new" (the
+    copy is in WTL's caches folder), "nothing_new" (the sync can stop), or
+    "unreadable" (WoW runs but no copy could be taken: the sync goes on with
+    DBCache.bin as the client last wrote it)."""
+    step("Running client: copy and check the session hotfix cache")
+    if session_mod.clear_wtl(cfg):
+        log(f"  removed a session copy an earlier sync left in WTL's caches folder ({session_mod.COPY_NAME})")
+    if not session_mod.running_sessions(cfg):
+        log("  WoW is not running: DBCache.bin holds the hotfixes of the last session")
+        return "closed"
+    if dry:
+        st = session_mod.status(cfg)
+        if not (st["elevated"] or st["task"]):
+            log(f"  [dry-run] WoW is running ({st['running_session']}) and its session cache cannot be "
+                "copied: run `scryer hotfix session-copy install` from an elevated terminal once. A real "
+                "run goes on with DBCache.bin as the client last wrote it.")
+            return "unreadable"
+        how = "directly (elevated)" if st["elevated"] else f"with the task {session_mod.TASK}"
+        log(f"  [dry-run] WoW is running ({st['running_session']}); would copy it {how}, check it "
+            f"against {b.path / 'hotfixes.csv'} and stop when nothing is new")
+        return "new"
+    try:
+        copy = session_mod.copy_session(cfg, log=log)
+    except session_mod.SessionError as exc:
+        log(f"  {exc}")
+        log("  Going on with DBCache.bin as the client last wrote it: this session's hotfixes are not in it.")
+        return "unreadable"
+    if copy is None:
+        log("  WoW exited meanwhile: DBCache.bin holds the session's hotfixes")
+        return "closed"
+    build = cap.header(copy.data)[1]
+    log(f"  copied {copy.source.name} ({len(copy.data):,} bytes, written "
+        f"{datetime.fromtimestamp(copy.written).astimezone().replace(microsecond=0).isoformat()}, {copy.how})"
+        + (f"; left out {copy.trimmed} bytes of an entry still being written" if copy.trimmed else ""))
+    if str(build) != version.rsplit(".", 1)[-1]:
+        log(f"  the running client is build {build}, not {version}: run scryer sync for the new build")
+        return "unreadable"
+    known = session_mod.listed(b.path / "hotfixes.csv")
+    if known is None:
+        log(f"  no {b.path / 'hotfixes.csv'} to check against: extracting")
+        res = None
+    else:
+        res = session_mod.check(copy.data, known, cap.table_names(cfg))
+        log("  check: " + session_mod.check_line(res))
+    if res is not None and not res["new"]:
+        return "nothing_new"
+    p = session_mod.give_wtl(cfg, copy.data)
+    log(f"  for WTL: {p} (removed when this sync ends)")
+    return "new"
+
+
 def wait_for_wtl(cfg, version: str, dry: bool) -> None:
     log("  Scryer never starts WTL. " + pipeline.start_hint(cfg))
     if dry:
@@ -333,9 +397,12 @@ def step_extract(cfg, version: str, previous: str | None, dry: bool) -> None:
         log("  content-key diff skipped: no retained Forever build before this one")
 
 
-def step_hotfix_extract(cfg, version: str, dry: bool) -> None:
+def step_hotfix_extract(cfg, version: str, dry: bool, session: str = "closed") -> None:
     step("Re-extract the overlay: /dbc/reloadHotfixes, extract_db2 --restart, build_db")
-    log("  Launch the client once first so DBCache.bin holds today's hotfixes, then exit WoW.")
+    if session == "new":
+        log("  With the running client's session copy, besides DBCache.bin.")
+    elif session == "closed":
+        log("  Launch the client once first so DBCache.bin holds today's hotfixes, then exit WoW.")
     wait_for_wtl(cfg, version, dry)
     reload_hotfixes(cfg, version, dry)
     run(cfg, "extract_db2", version, ["--restart"], dry=dry, hotfix=True)
@@ -478,8 +545,8 @@ def main(args, ctx) -> int:
     log(f"  {datetime.now().astimezone().replace(microsecond=0).isoformat()}")
     log(f"  data: {dm.DATA_ROOT}   pipeline: {dm_mod.PIPELINE_DIR}   python: {cfg.python}")
     log(BANNER)
-    log("Before this: Battle.net finished patching, the client launched once, WoW closed,")
-    log("Battle.net idle.")
+    log("Before this: Battle.net finished patching, the client launched once, WoW closed")
+    log("(or, for --hotfixes, running), Battle.net idle.")
     flavor = cfg.client if cfg.client else winpaths.detect_client()
     cb = winpaths.client_build(flavor) if flavor else None
     try:
@@ -506,8 +573,16 @@ def main(args, ctx) -> int:
             b = next((x for x in dm_mod.forever_builds(dm) if x.version == version), None)
             if b is None:
                 raise Stop(f"{version} is not extracted: a hotfixes-only sync re-extracts an existing build")
+            session = step_session(cfg, b, version, dry)
+            if session == "nothing_new":
+                log("")
+                log(BANNER)
+                log("SCRYER SYNC: nothing new in the running client's hotfixes; nothing was changed "
+                    f"({time.monotonic() - started:.0f}s)")
+                log(BANNER)
+                return 0
             since = step_snapshot(b, dry, resume=bool(args.build))
-            step_hotfix_extract(cfg, version, dry)
+            step_hotfix_extract(cfg, version, dry, session)
         else:
             step_wtl(cfg, version, dry)
             step_extract(cfg, version, previous, dry)
@@ -526,6 +601,9 @@ def main(args, ctx) -> int:
     except KeyboardInterrupt:
         log("\nInterrupted. Resume with scryer sync --build <version>.")
         return 130
+    finally:
+        if not dry and session_mod.clear_wtl(cfg):
+            log(f"  removed the session copy from WTL's caches folder ({session_mod.COPY_NAME})")
     log("")
     log(BANNER)
     log(f"SCRYER SYNC {'PLAN SHOWN' if dry else 'COMPLETE'} in {time.monotonic() - started:.0f}s"

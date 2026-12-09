@@ -36,7 +36,8 @@ def _auto_capture(args, ctx) -> None:
     notice = capture.auto(ctx.config)
     if notice:
         print(f"scryer: {capture.notice_line(notice)}\n"
-              "scryer: full report: run `scryer sync --hotfixes` (WoW closed, WTL running), "
+              "scryer: full report: run `scryer sync --hotfixes` (WTL running; WoW closed, or open "
+              "with `scryer hotfix session-copy install` done once), "
               "then ask for hotfix_diff since=<today's date>.", file=sys.stderr)
 
 
