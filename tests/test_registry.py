@@ -47,6 +47,18 @@ class Discover(unittest.TestCase):
     def discover(self, cfg=None, extra=None):
         return registry.discover(cfg or {}, (extra or self.root / "ext",), builtin_dir=self.empty)
 
+    def test_elevated_loads_no_extra_modules(self):
+        """scryer.toml and its extra_paths may be writable by other accounts:
+        an administrator Scryer must not run their code."""
+        from unittest import mock
+        module(self.root / "ext", "planted", code="raise SystemExit('ran')")
+        with mock.patch.object(registry, "is_elevated", return_value=True):
+            reg = self.discover()
+        self.assertNotIn("planted", reg.modules)
+        self.assertTrue(any("administrator" in w for w in reg.warnings))
+        with mock.patch.object(registry, "is_elevated", return_value=False):
+            self.assertIn("planted", self.discover().modules)
+
     def test_builtin_sim_is_parked_and_long_running(self):
         reg = registry.discover()
         sim = reg.modules["sim"]
@@ -183,3 +195,23 @@ class CollectTools(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ElevatedCli(unittest.TestCase):
+    """As administrator, only `version` and `hotfix session-copy` run unless
+    --allow-elevated is given: other commands start programs scryer.toml names."""
+
+    def ok(self, argv, elevated=True):
+        from unittest import mock
+        from scryer.core import cli, context
+        args = cli._parser(context.load(None)).parse_args(argv)
+        with mock.patch.object(registry, "is_elevated", return_value=elevated):
+            return cli._elevated_ok(args)
+
+    def test_refused_and_allowed(self):
+        self.assertFalse(self.ok(["doctor"]))
+        self.assertFalse(self.ok(["hotfix", "status"]))
+        self.assertTrue(self.ok(["--allow-elevated", "doctor"]))
+        self.assertTrue(self.ok(["version"]))
+        self.assertTrue(self.ok(["hotfix", "session-copy", "install"]))
+        self.assertTrue(self.ok(["doctor"], elevated=False))

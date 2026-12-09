@@ -15,7 +15,10 @@ A module is a folder with a `module.toml`:
                                # instructions while the module is active
 
 Built-in modules live in scryer/modules/<name>/. `[modules] extra_paths` in
-scryer.toml adds more: each entry is a module folder or a folder of them.
+scryer.toml adds more: each entry is a module folder or a folder of them. An
+elevated (administrator) Scryer loads built-in modules only: scryer.toml and
+the folders it names may be writable by other accounts, and their code would
+run as administrator.
 
 States:
 - parked:   status = "parked". Registers nothing, whatever the config says.
@@ -144,6 +147,16 @@ def _manifests(folder: Path) -> list[Path]:
     return sorted(p / MANIFEST for p in folder.iterdir() if (p / MANIFEST).is_file())
 
 
+def is_elevated() -> bool:
+    """True when this process runs as administrator. Fails closed: if the
+    check itself fails, the process is treated as elevated."""
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except (AttributeError, OSError):
+        return True
+
+
 def discover(modules_config: Mapping[str, bool] | None = None,
              extra_paths: tuple[Path, ...] = (),
              builtin_dir: Path = BUILTIN_DIR,
@@ -153,6 +166,11 @@ def discover(modules_config: Mapping[str, bool] | None = None,
     modules_config = dict(modules_config or {})
     reg = Registry()
     sources = [(p, True) for p in _manifests(builtin_dir)]
+    if extra_paths and is_elevated():
+        reg.warnings.append(
+            "running as administrator: the extra_paths modules of scryer.toml are not loaded "
+            "(their code would run as administrator)")
+        extra_paths = ()
     for extra in extra_paths:
         found = _manifests(Path(extra))
         if not found:

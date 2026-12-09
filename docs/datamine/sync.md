@@ -16,7 +16,9 @@ after Battle.net patches and before the first launch of the new build.
 
 1. Let Battle.net finish patching, then **launch the game client once** so the
    local CASC index is complete. Skipping this yields partial extractions.
-2. Close WoW and idle Battle.net.
+2. Close WoW and idle Battle.net. (A hotfix-only sync may run with WoW open,
+   once WTL is running: see
+   [docs/modules/extract.md](../modules/extract.md#hotfixes-while-wow-is-running).)
 3. `fetch_builds`: capture the new `buildConfig` / `cdnConfig` into the data
    folder's `builds.json` **before anything else**. Unrecoverable if skipped.
 4. `sync_refs`: clones/updates WoWDBDefs and TACTKeys and downloads the
@@ -68,8 +70,8 @@ scryer sync --hotfixes
 ```
 
 It copies `out/<build>/db2_hotfixed/` to `db2_hotfixed.snapshot-<YYYYMMDD>`
-(file and folder times kept), then runs `extract_db2 --restart` and
-`build_db`. The wave is then `hotfix_diff build=<build> since=<YYYYMMDD>`.
+(file and folder times kept), then calls `/dbc/reloadHotfixes` and runs
+`extract_db2 --restart` and `build_db`. The wave is then `hotfix_diff build=<build> since=<YYYYMMDD>`.
 Both sides are live data, so in that answer the "before" rows are **the
 previous live state, not the shipped build**.
 
@@ -83,9 +85,17 @@ previous live state, not the shipped build**.
   `DBCache.bin<pid>.tmp`, which the client holds under an exclusive lock, so a
   wave measured mid-session is a lower bound. A logout to character select
   does not write `DBCache.bin`; a clean exit does (measured 2026-12-02).
-- **A re-extract on an unchanged build is cheap.** 13s for all 1161 tables,
-  because WTL serves the exports from cache. There is no reason to extract
-  selectively.
+- **WTL can stay running across the client session.** WTL reads
+  `DBCache.bin` only at startup and on `/dbc/reloadHotfixes` (source-read;
+  no file watcher), so `scryer sync` calls that route before it extracts.
+  Without the call, a WTL started before the session re-extracts the
+  overlay it loaded at startup and misses the new wave (source-read).
+- **A re-extract on an unchanged build is cheap enough to do whole.** The
+  `/dbc/reloadHotfixes` call before every extract clears WTL's DBC caches, so
+  every table is read fresh. A whole `scryer sync --hotfixes` (reload,
+  extract, rebuild) took 32 s on 1.60.1.71346 (measured 2026-12-09). Before
+  the reload, WTL served the exports from cache, and the extract alone took
+  13 s. There is no reason to extract selectively.
 - **Do not drive the wave diff off `/dbc/hotfixes/list`.** Scan every CSV.
   Measured on 69913: the list reported new records in **19** tables while
   only **8** tables' exported rows actually moved, and it named **5**
