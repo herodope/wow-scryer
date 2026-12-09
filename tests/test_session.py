@@ -117,10 +117,35 @@ class Running(Fixture):
 
     def test_copy_is_trimmed_to_whole_entries(self):
         full = cache_bytes(70700, [(112000, 0x1111, 1, 1, b"abc")])
-        with self.locked(self.session), mock.patch.object(sess, "is_elevated", return_value=True), \
-                mock.patch.object(sess, "_copy_elevated", return_value=full + b"XFTH"):
+        with self.locked(self.session), mock.patch.object(sess, "is_elevated", return_value=False), \
+                mock.patch.object(sess, "task_installed", return_value=True), \
+                mock.patch.object(sess, "_copy_by_task", return_value=full + b"XFTH"):
             c = sess.copy_session(self.cfg)
-        self.assertEqual((c.data, c.trimmed, c.how, c.source), (full, 4, "elevated", self.session))
+        self.assertEqual((c.data, c.trimmed, c.how, c.source), (full, 4, "task", self.session))
+
+    def test_elevated_sync_neither_copies_nor_touches_wtl(self):
+        """An elevated sync would write and delete through data_root, which other
+        accounts may be able to change."""
+        sess.wtl_copy_path(self.cfg).parent.mkdir(parents=True)
+        sess.wtl_copy_path(self.cfg).write_bytes(b"x")
+        with self.locked(self.session), mock.patch.object(sess, "is_elevated", return_value=True), \
+                mock.patch.object(sess, "task_installed", return_value=True):
+            with self.assertRaisesRegex(sess.SessionError, "elevated"):
+                sess.copy_session(self.cfg)
+            with self.assertRaises(sess.SessionError):
+                sess.give_wtl(self.cfg, b"y")
+            self.assertFalse(sess.clear_wtl(self.cfg))
+        self.assertEqual(sess.wtl_copy_path(self.cfg).read_bytes(), b"x")
+
+    def test_install_refuses_group_sids(self):
+        with mock.patch.object(sess, "is_elevated", return_value=True), \
+                mock.patch.object(sess, "_powershell") as ps:
+            for sid in ("S-1-1-0", "S-1-5-32-545", "S-1-5-11", "S-1-5-4", "S-1-5-21-1-2-3-4);(A;;GA;;;WD",
+                        "S-1-5-21-1-2-3", sess.current_sid() + "\n",
+                        sess.current_sid().rsplit("-", 1)[0] + "-513"):      # the domain's (None) group
+                with self.assertRaisesRegex(sess.SessionError, "user account"):
+                    sess.install(self.cfg, sid)
+            ps.assert_not_called()
 
     def test_install_needs_elevation(self):
         with mock.patch.object(sess, "is_elevated", return_value=False):
@@ -128,6 +153,36 @@ class Running(Fixture):
                 sess.install(self.cfg)
             with self.assertRaisesRegex(sess.SessionError, "elevated"):
                 sess.uninstall()
+
+
+class Trust(unittest.TestCase):
+    """Elevated code must not take paths or programs from the environment."""
+    EVIL = {"SystemRoot": r"C:\evil", "windir": r"C:\evil", "ProgramData": r"C:\evil",
+            "ProgramFiles": r"C:\evil", "PATH": r"C:\evil", "PSModulePath": r"C:\evil"}
+
+    def test_paths_ignore_the_environment(self):
+        with mock.patch.dict("os.environ", self.EVIL):
+            for p in (sess.system32(), sess.windows_dir(), sess.task_dir()):
+                self.assertNotIn("evil", str(p).lower())
+            self.assertTrue((sess.system32() / "esentutl.exe").is_file())
+            self.assertEqual(sess.task_dir().parent.name.lower(), "program files")
+            env = sess._system_env()
+        self.assertFalse(any("evil" in v.lower() for v in env.values()))
+        self.assertEqual(env["PSModulePath"].lower(),
+                         str(sess.system32() / "WindowsPowerShell" / "v1.0" / "Modules").lower())
+
+    def test_programs_start_by_absolute_path(self):
+        with mock.patch.object(sess.subprocess, "run") as run:
+            run.return_value = mock.Mock(returncode=1, stdout="", stderr="")
+            sess.task_installed()
+            sess._powershell(Path("x.ps1"))
+        for call in run.call_args_list:
+            self.assertTrue(Path(call.args[0][0]).is_absolute(), call.args[0][0])
+        self.assertIn("env", run.call_args_list[1].kwargs)
+
+    def test_current_sid_from_token(self):
+        self.assertTrue(sess.is_user_sid(sess.current_sid()))
+        self.assertFalse(sess.is_user_sid("S-1-5-32-544"))
 
 
 class SyncStep(Fixture):

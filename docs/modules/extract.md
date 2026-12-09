@@ -253,15 +253,14 @@ snapshot, the sync:
 
 1. Copies the locked file through a Volume Shadow Copy snapshot
    (`esentutl /y <file> /vss /d <dest>`, 2 to 3 s measured), up to its last
-   whole entry. VSS needs administrator rights: the sync uses esentutl
-   directly when it runs elevated, and otherwise starts the on-demand task
-   `\Scryer hotfix session copy`, set up once from an elevated terminal with
-   `scryer hotfix session-copy install`. The task runs as SYSTEM a script in
-   `%ProgramData%\ScryerHotfixSessionCopy\` that only administrators can
-   change; the client folder is fixed at install, the only file it copies is
-   the session cache of a running process under that folder, and it writes
-   only to that folder's `out\`. The installing user (or `--sid`) may start
-   it without elevation. `uninstall` removes the task and the folder.
+   whole entry. VSS needs administrator rights, so the sync starts the
+   on-demand task `\Scryer hotfix session copy`, which runs as SYSTEM. It is
+   set up once from an elevated terminal with
+   `scryer hotfix session-copy install`. After that, the installing user
+   (or `--sid`, a user account, never a group) can start it without
+   elevation. The sync itself runs from a normal terminal: an elevated sync
+   does not copy the session (see "Security of the session copy" below).
+   `uninstall` removes the task and its folder.
 2. Checks the copy against `out/<build>/hotfixes.csv`, the hotfix list the
    last extraction saved: an entry counts when its push ID, table and record
    ID are not listed there. Only real pushes count (0 < push ID < 2^24); the
@@ -279,9 +278,82 @@ snapshot, the sync:
    sync ends, so a later reload never reads a stale session.
 
 WTL has to be running already (it is started with WoW closed). When the copy
-cannot be taken (no task, not elevated, the task fails) or the client runs
+cannot be taken (no task, an elevated sync, the task fails) or the client runs
 another build, the sync says so and goes on with `DBCache.bin` as the client
 last wrote it.
+
+#### Security of the session copy
+
+The task runs as SYSTEM. Every account on the machine can usually write to
+the client folder: Battle.net grants `Users` full control there (measured
+2026-12-09). Other accounts may also be able to write the data root and
+Scryer's own folder; a non-system drive often grants `Authenticated Users`
+Modify (measured). The design treats all of those as possibly hostile. Each
+rule below is source-read unless marked measured.
+
+- **Install.** `install` and `uninstall` run PowerShell with an environment
+  of system folders only, with no user `PATH` or `PSModulePath` (measured).
+  They load `ScheduledTasks` by absolute path. They take the Windows,
+  System32 and Program Files folders from the kernel (`GetSystemDirectory`)
+  and HKLM, never from `%SystemRoot%` or `%ProgramData%`: an elevated process
+  inherits the user's environment, which a process without admin rights can
+  change.
+- **The install refuses** in four cases:
+  - Accounts other than Administrators, SYSTEM, TrustedInstaller and the
+    installing user can change Scryer's package folder or the install
+    scripts. Any account that could edit them could change what runs as
+    administrator. Measured: a checkout under a folder where
+    `Authenticated Users` has Modify is refused.
+  - `PYTHONPATH`, `PYTHONHOME`, `PYTHONSTARTUP` or `PYTHONUSERBASE` is set.
+  - The SID isn't a user account's (`LookupAccountSid` says `SidTypeUser`).
+  - The client path goes through a link or junction, or is a short (8.3)
+    path.
+- **The client folder is data, never code.** The install copies
+  `session_copy.ps1` unchanged and writes the client folder to `client.txt`
+  beside it, which the script reads. Pasting the path into the script would
+  run code: PowerShell treats `’` and the other Unicode single quotes as
+  quotes. Measured: a folder named `x’; ni pwned; ’b` ran `ni pwned` under
+  the old pasting, and runs nothing now.
+- **The task folder.** It is `<Program Files>\ScryerHotfixSessionCopy\`.
+  Only administrators can create folders in Program Files, so no other
+  account can plant it before the install (measured: `Users` have read and
+  execute only). The install removes an earlier copy, but refuses one that
+  holds a link or isn't owned by Administrators, SYSTEM or TrustedInstaller.
+  It then creates the folder anew with a fixed, non-inherited access list,
+  and checks the list after creating it:
+  - the folder, its script, `client.txt` and `work\`: Administrators and
+    SYSTEM only;
+  - `out\`: also read for the installing user.
+- **The task.** It is registered with `-Force`, which replaces any task of
+  that name that another account created in the root folder. Then its whole
+  access list is set: Administrators and SYSTEM full, the user read and run.
+- **The script that runs as SYSTEM.** It takes no arguments.
+  - It refuses a link or junction anywhere from the drive root to the
+    session file, checked before and after the copy (measured with junctions
+    on a test folder).
+  - The file's process ID must be a running `Wow*.exe` in the client folder
+    (measured: PID 4 and unrelated processes are refused). Any account can put
+    an exe there, so this is only a sanity check.
+  - The shadow copy goes to `work\`. It must parse as a DBCache file, entry
+    by entry, and only its whole entries are written to `out\`; anything
+    else is deleted.
+  - That parse is what protects against a swapped path. If the path is
+    switched to another file between the link checks and the copy, the
+    snapshot of that file is taken as SYSTEM, but it reaches no reader
+    unless it is itself a DBCache file. Copies over 256 MB are refused.
+- **No elevated route.** An elevated Scryer doesn't copy the session. It
+  also doesn't write or remove `DBCache-scryer-session.bin` in WTL's caches
+  folder: that folder is under the data root, and an administrator writing
+  or deleting through a junction there is a known route to administrator
+  rights. A stale copy left by an elevated sync is removed by the next
+  normal one.
+- **Not covered.**
+  - The installing user's own unelevated processes can still change Scryer's
+    files before an elevated `install`, as with any program a user runs as
+    administrator.
+  - The rest of an elevated `scryer sync` writes the data root as
+    administrator, as it did before this feature. Run sync from a normal
+    terminal.
 
 No patch-note or hotfix report files are written. What changed is a query:
 `patch_diff` and `hotfix_diff` return the changes as data, and the agent

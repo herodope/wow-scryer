@@ -33,7 +33,8 @@ forms need the client launched once first (a new build's files, or today's
 hotfixes), then WoW closed, Battle.net idle and WTL running
 (`scryer/datamine/run-wtl.ps1`). `scryer sync --hotfixes` may also run with
 WoW open, once WTL is running and `scryer hotfix session-copy install` was run
-elevated once: it copies the running session's hotfixes, stops when nothing is
+elevated once (the sync itself runs from a normal terminal): it copies the
+running session's hotfixes, stops when nothing is
 new, and extracts otherwise. `scryer sync --dry-run` first, then:
 
 - new build: `scryer sync`. It prompts for one manual step in WTL (Extract

@@ -1,4 +1,4 @@
-"""Hotfixes from a running client: copy its locked session cache, check it for
+r"""Hotfixes from a running client: copy its locked session cache, check it for
 new pushes, and hand the copy to WTL for `scryer sync --hotfixes`.
 
 While WoW runs, the hotfixes it receives go to
@@ -11,15 +11,18 @@ one-record push added about 150 bytes.
 
 A Volume Shadow Copy snapshot reads the file anyway:
 `esentutl /y <file> /vss /d <dest>`, in 2 to 3 seconds (measured). VSS needs
-administrator rights, so the copy is taken one of two ways:
-- Scryer itself runs elevated: esentutl directly.
-- Otherwise the on-demand scheduled task `\\Scryer hotfix session copy`, set up
+administrator rights, so the copy is taken by the on-demand scheduled task `\Scryer hotfix session copy`, set up
   once from an elevated terminal with `scryer hotfix session-copy install`.
-  It runs as SYSTEM a script in %ProgramData%\\ScryerHotfixSessionCopy\\ that
-  only administrators can change; the client folder is fixed at install, the
-  only file it copies is the session cache of a running process under that
-  folder, and the only place it writes is that folder's out\\. The installing
-  user may start the task without elevation.
+  It runs as SYSTEM a script in <Program Files>\ScryerHotfixSessionCopy\,
+  a folder only administrators can create or change. The script trusts
+  nothing in the client folder: no links, a running Wow*.exe of that folder,
+  and a copy that parses as a DBCache file before the user can read it.
+  docs/modules/extract.md "Security of the session copy" has the details.
+
+An elevated Scryer does not copy the session, nor write or remove the copy in
+WTL's caches folder: that folder is under data_root, which other accounts may
+be able to change, and an administrator writing or deleting through a junction
+there is a route to administrator rights.
 
 The check compares the copy with out/<build>/hotfixes.csv, the hotfix list the
 build's last extraction saved from WTL: an entry is new when its (push ID,
@@ -46,15 +49,19 @@ import csv
 import ctypes
 import json
 import os
+import re
 import subprocess
+import sys
 import time
+import winreg
+from ctypes import wintypes
 from dataclasses import dataclass
 from pathlib import Path
 
 from scryer.modules.extract import capture as cap
 
 TASK = r"\Scryer hotfix session copy"
-TASK_DIR_NAME = "ScryerHotfixSessionCopy"
+TASK_DIR_NAME = "ScryerHotfixSessionCopy"   # under Program Files: only administrators can create it
 COPY_NAME = "DBCache-scryer-session.bin"
 TASK_RESULT = "result.json"   # what session_copy.ps1 writes into <task dir>/out
 TASK_COPY = "session.bin"
@@ -73,7 +80,7 @@ class SessionCopy:
     data: bytes            # whole entries only
     source: Path
     written: float         # the session file's modification time (epoch)
-    how: str               # "elevated" or "task"
+    how: str               # "task"
     trimmed: int           # bytes of a partly written last entry left out
 
 
@@ -115,12 +122,47 @@ def is_elevated() -> bool:
         return False
 
 
+# Paths of system programs and folders come from the kernel or from HKLM, never
+# from environment variables: an elevated process inherits the user's
+# environment (HKCU\Environment), which a process without admin rights can
+# change (the `windir` UAC bypass). Programs are started by absolute path, so
+# Windows never searches the current folder or PATH for them.
+
+
+def system32() -> Path:
+    buf = ctypes.create_unicode_buffer(260)
+    n = ctypes.windll.kernel32.GetSystemDirectoryW(buf, len(buf))
+    if not 0 < n < len(buf):
+        raise SessionError("could not read the Windows system folder")
+    return Path(buf.value)
+
+
+def windows_dir() -> Path:
+    buf = ctypes.create_unicode_buffer(260)
+    n = ctypes.windll.kernel32.GetSystemWindowsDirectoryW(buf, len(buf))
+    if not 0 < n < len(buf):
+        raise SessionError("could not read the Windows folder")
+    return Path(buf.value)
+
+
+def program_files() -> Path:
+    """The 64-bit Program Files folder, from HKLM (only administrators can
+    change it). session_install.ps1 reads the same value."""
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion", 0,
+                        winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
+        return Path(winreg.QueryValueEx(k, "ProgramFilesDir")[0])
+
+
 def task_dir() -> Path:
-    return Path(os.environ.get("ProgramData", r"C:\ProgramData")) / TASK_DIR_NAME
+    return program_files() / TASK_DIR_NAME
+
+
+def _exe(name: str) -> str:
+    return str(system32() / name)
 
 
 def task_installed() -> bool:
-    r = subprocess.run(["schtasks", "/query", "/tn", TASK], capture_output=True, text=True,
+    r = subprocess.run([_exe("schtasks.exe"), "/query", "/tn", TASK], capture_output=True, text=True,
                        creationflags=NO_WINDOW)
     return r.returncode == 0
 
@@ -146,37 +188,29 @@ def copy_session(cfg, log=print) -> SessionCopy | None:
     src = srcs[0]
     written = _mtime(src.path)
     if is_elevated():
-        data, how = _copy_elevated(src.path), "elevated"
-    elif task_installed():
+        raise SessionError(
+            "WoW is running and this sync is elevated. An elevated sync does not copy the session: run "
+            "`scryer sync --hotfixes` from a normal terminal, with the task from "
+            "`scryer hotfix session-copy install`.")
+    if task_installed():
         data, how = _copy_by_task(src.path), "task"
     else:
         raise SessionError(
             "WoW is running and its session hotfix cache is locked. Set up the copy once from an "
-            "elevated terminal with `scryer hotfix session-copy install`, run this from an elevated "
-            "terminal, or exit WoW so the client writes DBCache.bin.")
+            "elevated terminal with `scryer hotfix session-copy install`, or exit WoW so the client "
+            "writes DBCache.bin.")
     if cap.header(data) is None:
         raise SessionError(f"the copy of {src.path.name} is not a DBCache file")
     data, trimmed = whole_entries(data)
     return SessionCopy(data, src.path, written, how, trimmed)
 
 
-def _copy_elevated(path: Path) -> bytes:
-    import tempfile
-    with tempfile.TemporaryDirectory(prefix="scryer-session-") as d:
-        dest = Path(d) / "session.bin"
-        esentutl = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "esentutl.exe"
-        r = subprocess.run([str(esentutl), "/y", str(path), "/vss", "/d", str(dest), "/o"],
-                           capture_output=True, text=True, creationflags=NO_WINDOW, timeout=TASK_TIMEOUT)
-        if r.returncode != 0 or not dest.is_file():
-            raise SessionError(f"esentutl exit {r.returncode}: {(r.stdout or r.stderr).strip()[:300]}")
-        return dest.read_bytes()
-
-
 def _copy_by_task(path: Path) -> bytes:
     out = task_dir() / "out"
     res, copy = out / TASK_RESULT, out / TASK_COPY
     before = _mtime(res)
-    r = subprocess.run(["schtasks", "/run", "/tn", TASK], capture_output=True, text=True, creationflags=NO_WINDOW)
+    r = subprocess.run([_exe("schtasks.exe"), "/run", "/tn", TASK], capture_output=True, text=True,
+                       creationflags=NO_WINDOW)
     if r.returncode != 0:
         raise SessionError(f"could not start {TASK}: {(r.stderr or r.stdout).strip()}")
     deadline = time.monotonic() + TASK_TIMEOUT
@@ -252,36 +286,116 @@ def wtl_copy_path(cfg) -> Path:
 
 
 def give_wtl(cfg, data: bytes) -> Path:
+    if is_elevated():
+        raise SessionError("an elevated Scryer does not write into WTL's caches folder")
     p = wtl_copy_path(cfg)
     cap._write_atomic(p, data)
     return p
 
 
-def clear_wtl(cfg) -> bool:
-    """Remove the copy from WTL's caches folder; True when one was there."""
+def clear_wtl(cfg, log=None) -> bool:
+    """Remove the copy from WTL's caches folder; True when one was there. An
+    elevated Scryer leaves it (see the module docstring); a non-elevated sync
+    removes it."""
+    if is_elevated():
+        return False
     try:
         wtl_copy_path(cfg).unlink()
         return True
     except FileNotFoundError:
+        return False
+    except OSError as exc:
+        if log:
+            log(f"  could not remove {wtl_copy_path(cfg)}: {exc}")
         return False
 
 
 # --- the scheduled task -----------------------------------------------------------
 
 
+# A user account's SID: local or domain (S-1-5-21-...) or Microsoft Entra
+# (S-1-12-1-...). Groups such as Everyone, Users or Authenticated Users are
+# refused: the task would be startable by every account on the machine.
+USER_SID = re.compile(r"S-1-5-21(-[0-9]{1,10}){4}|S-1-12-1(-[0-9]{1,10}){4}")
+
+
+def is_user_sid(sid: str) -> bool:
+    """A user account's SID: the right shape (fullmatch, so no trailing
+    newline) and LookupAccountSid says SidTypeUser, not a group such as
+    Domain Users, which has the same shape."""
+    if not USER_SID.fullmatch(sid):
+        return False
+    adv = ctypes.WinDLL("advapi32", use_last_error=True)
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    adv.ConvertStringSidToSidW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)]
+    adv.LookupAccountSidW.argtypes = [wintypes.LPCWSTR, ctypes.c_void_p, wintypes.LPWSTR,
+                                      ctypes.POINTER(wintypes.DWORD), wintypes.LPWSTR,
+                                      ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(ctypes.c_int)]
+    k32.LocalFree.argtypes = [ctypes.c_void_p]
+    psid = ctypes.c_void_p()
+    if not adv.ConvertStringSidToSidW(sid, ctypes.byref(psid)):
+        return False
+    try:
+        name, domain = ctypes.create_unicode_buffer(256), ctypes.create_unicode_buffer(256)
+        n, d, use = wintypes.DWORD(256), wintypes.DWORD(256), ctypes.c_int()
+        if not adv.LookupAccountSidW(None, psid, name, ctypes.byref(n), domain, ctypes.byref(d),
+                                     ctypes.byref(use)):
+            return False
+        return use.value == 1                                   # SidTypeUser
+    finally:
+        k32.LocalFree(psid)
+
+
 def current_sid() -> str:
-    r = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], capture_output=True, text=True,
-                       creationflags=NO_WINDOW)
-    row = next(csv.reader([r.stdout.strip()]), [])
-    if r.returncode != 0 or len(row) < 2 or not row[1].startswith("S-1-"):
-        raise SessionError(f"could not read the current user's SID: {(r.stderr or r.stdout).strip()}")
-    return row[1]
+    """The SID of the account this process runs as, from its own token."""
+    adv = ctypes.WinDLL("advapi32", use_last_error=True)
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetCurrentProcess.restype = wintypes.HANDLE
+    adv.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    adv.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                        ctypes.POINTER(wintypes.DWORD)]
+    adv.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR)]
+    k32.LocalFree.argtypes = [ctypes.c_void_p]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    token = wintypes.HANDLE()
+    if not adv.OpenProcessToken(k32.GetCurrentProcess(), 0x0008, ctypes.byref(token)):   # TOKEN_QUERY
+        raise SessionError(f"could not open the process token ({ctypes.get_last_error()})")
+    try:
+        need = wintypes.DWORD()
+        adv.GetTokenInformation(token, 1, None, 0, ctypes.byref(need))                     # TokenUser
+        buf = ctypes.create_string_buffer(need.value)
+        if not adv.GetTokenInformation(token, 1, buf, need, ctypes.byref(need)):
+            raise SessionError(f"could not read the process token ({ctypes.get_last_error()})")
+        psid = ctypes.c_void_p.from_buffer(buf).value                                     # TOKEN_USER.User.Sid
+        text = wintypes.LPWSTR()
+        if not adv.ConvertSidToStringSidW(ctypes.c_void_p(psid), ctypes.byref(text)):
+            raise SessionError(f"could not convert the SID ({ctypes.get_last_error()})")
+        try:
+            return text.value
+        finally:
+            k32.LocalFree(ctypes.cast(text, ctypes.c_void_p))
+    finally:
+        k32.CloseHandle(token)
+
+
+def _system_env() -> dict[str, str]:
+    """The environment for the elevated PowerShell: system folders only. The
+    user's PATH and PSModulePath are left out, so no command or module the
+    install script uses can be picked up from a folder the user can write."""
+    sys32, win = system32(), windows_dir()
+    ps_home = sys32 / "WindowsPowerShell" / "v1.0"
+    return {"SystemRoot": str(win), "windir": str(win), "SystemDrive": win.drive,
+            "ComSpec": str(sys32 / "cmd.exe"), "PATHEXT": ".COM;.EXE;.BAT;.CMD",
+            "PATH": ";".join(map(str, (sys32, win, sys32 / "Wbem", ps_home))),
+            "PSModulePath": str(ps_home / "Modules"),
+            "TEMP": str(win / "Temp"), "TMP": str(win / "Temp")}
 
 
 def _powershell(script: Path, *args: str) -> subprocess.CompletedProcess:
-    ps = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    ps = system32() / "WindowsPowerShell" / "v1.0" / "powershell.exe"
     return subprocess.run([str(ps), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                           "-File", str(script), *args], capture_output=True, text=True)
+                           "-File", str(script), *args], capture_output=True, text=True,
+                          env=_system_env(), cwd=str(system32()))
 
 
 def install(cfg, sid: str | None = None) -> str:
@@ -291,9 +405,18 @@ def install(cfg, sid: str | None = None) -> str:
     flavor = cap.client_folder(cfg)
     if flavor is None or not (flavor / "Cache" / "ADB").is_dir():
         raise SessionError(f"no client hotfix cache folder under {flavor or 'the configured client'}")
+    hijack = [k for k in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONUSERBASE")
+              if os.environ.get(k)]
+    if hijack and not sys.flags.ignore_environment:
+        raise SessionError(f"{', '.join(hijack)} is set: an elevated Python would load code from it. Clear "
+                           r"it (HKCU\Environment too) and run install again")
     sid = sid or current_sid()
-    r = _powershell(HERE / "session_install.ps1", "-Client", str(flavor), "-UserSid", sid,
-                    "-Template", str(HERE / "session_copy.ps1"), "-TaskPath", TASK, "-Dir", str(task_dir()))
+    if not is_user_sid(sid):
+        raise SessionError(f"{sid} is not a user account's SID (S-1-5-21-... or S-1-12-1-...)")
+    client = os.path.realpath(flavor)                     # long, final path, as Wow.exe's own
+    r = _powershell(HERE / "session_install.ps1", "-Client", client, "-UserSid", sid,
+                    "-Template", str(HERE / "session_copy.ps1"), "-TaskPath", TASK,
+                    "-Package", str(HERE.parent.parent))
     if r.returncode != 0:
         raise SessionError(f"install failed: {(r.stderr or r.stdout).strip()[-600:]}")
     return r.stdout.strip()
@@ -302,7 +425,7 @@ def install(cfg, sid: str | None = None) -> str:
 def uninstall() -> str:
     if not is_elevated():
         raise SessionError("run this from an elevated terminal (Run as administrator)")
-    r = _powershell(HERE / "session_uninstall.ps1", "-TaskPath", TASK, "-Dir", str(task_dir()))
+    r = _powershell(HERE / "session_uninstall.ps1", "-TaskPath", TASK)
     if r.returncode != 0:
         raise SessionError(f"uninstall failed: {(r.stderr or r.stdout).strip()[-600:]}")
     return r.stdout.strip()

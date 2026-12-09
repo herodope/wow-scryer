@@ -255,21 +255,22 @@ def step_session(cfg, b: dm_mod.BuildDir, version: str, dry: bool) -> str:
     "unreadable" (WoW runs but no copy could be taken: the sync goes on with
     DBCache.bin as the client last wrote it)."""
     step("Running client: copy and check the session hotfix cache")
-    if session_mod.clear_wtl(cfg):
+    if session_mod.clear_wtl(cfg, log):
         log(f"  removed a session copy an earlier sync left in WTL's caches folder ({session_mod.COPY_NAME})")
     if not session_mod.running_sessions(cfg):
         log("  WoW is not running: DBCache.bin holds the hotfixes of the last session")
         return "closed"
     if dry:
         st = session_mod.status(cfg)
-        if not (st["elevated"] or st["task"]):
+        if st["elevated"] or not st["task"]:
+            why = ("this sync is elevated, and an elevated sync does not copy the session: run it from a "
+                   "normal terminal" if st["elevated"] else
+                   "run `scryer hotfix session-copy install` from an elevated terminal once")
             log(f"  [dry-run] WoW is running ({st['running_session']}) and its session cache cannot be "
-                "copied: run `scryer hotfix session-copy install` from an elevated terminal once. A real "
-                "run goes on with DBCache.bin as the client last wrote it.")
+                f"copied: {why}. A real run goes on with DBCache.bin as the client last wrote it.")
             return "unreadable"
-        how = "directly (elevated)" if st["elevated"] else f"with the task {session_mod.TASK}"
-        log(f"  [dry-run] WoW is running ({st['running_session']}); would copy it {how}, check it "
-            f"against {b.path / 'hotfixes.csv'} and stop when nothing is new")
+        log(f"  [dry-run] WoW is running ({st['running_session']}); would copy it with the task "
+            f"{session_mod.TASK}, check it against {b.path / 'hotfixes.csv'} and stop when nothing is new")
         return "new"
     try:
         copy = session_mod.copy_session(cfg, log=log)
@@ -602,7 +603,7 @@ def main(args, ctx) -> int:
         log("\nInterrupted. Resume with scryer sync --build <version>.")
         return 130
     finally:
-        if not dry and session_mod.clear_wtl(cfg):
+        if not dry and session_mod.clear_wtl(cfg, log):
             log(f"  removed the session copy from WTL's caches folder ({session_mod.COPY_NAME})")
     log("")
     log(BANNER)
