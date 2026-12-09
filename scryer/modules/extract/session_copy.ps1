@@ -106,4 +106,7 @@ try {
     if (Test-Path -LiteralPath $Staged) { Remove-Item -LiteralPath $Staged -Force -ErrorAction SilentlyContinue }
 }
 $Result.finished = (Get-Date).ToString('o')
-$Result | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Out 'result.json') -Encoding UTF8
+# Written beside and then moved over result.json, so a reader never sees half a file.
+$tmp = Join-Path $Out 'result.json.part'
+$Result | ConvertTo-Json | Set-Content -LiteralPath $tmp -Encoding UTF8
+Move-Item -LiteralPath $tmp -Destination (Join-Path $Out 'result.json') -Force

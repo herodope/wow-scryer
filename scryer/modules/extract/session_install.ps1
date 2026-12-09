@@ -16,14 +16,18 @@
 # System programs and folders come from the kernel or HKLM, never from
 # environment variables, and modules are loaded by absolute path.
 # It refuses to run when an account other than Administrators, SYSTEM,
-# TrustedInstaller or the installing user can change Scryer's own files: any
-# account that could edit them could change what runs as administrator here.
+# TrustedInstaller or the installing administrator can change Scryer's own
+# files, the folders Python loads code from, or any folder above them (a
+# folder above can be renamed and replaced). This is a tripwire for a setup
+# that others could exploit, not a protection for this run: code that was
+# already changed has run as administrator before this check.
 param(
     [Parameter(Mandatory)][string]$Client,
     [Parameter(Mandatory)][string]$UserSid,
     [Parameter(Mandatory)][string]$Template,
     [Parameter(Mandatory)][string]$TaskPath,
-    [Parameter(Mandatory)][string]$Package
+    [Parameter(Mandatory)][string]$Package,
+    [Parameter(Mandatory)][string]$CodePaths     # folders Python loads code from, joined with '|'
 )
 $ErrorActionPreference = 'Stop'
 $Sys32 = [Environment]::SystemDirectory
@@ -35,27 +39,56 @@ $ReparsePoint = [IO.FileAttributes]::ReparsePoint
 if ($UserSid -cnotmatch '\A(S-1-5-21(-[0-9]{1,10}){4}|S-1-12-1(-[0-9]{1,10}){4})\z') { throw "not a user account's SID: $UserSid" }
 $null = (New-Object System.Security.Principal.SecurityIdentifier $UserSid).Translate([System.Security.Principal.NTAccount])
 
+# The installing administrator: the elevated token's own account. The --sid
+# user is trusted only when it is that same account; a different user given
+# the task must not be able to change what runs as SYSTEM.
+$Installer = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 # Rights that let an account change a file or folder, or what is in it.
 $WriteRights = 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000
-$Trusted = @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464', 'S-1-3-0')
-function Assert-OnlyTrustedWrite([string]$Path) {
+# Rights on a folder above that let an account rename or replace what is
+# under it: delete a child, rewrite its rules, take it over, or (not on a
+# drive root) delete or rename the folder itself.
+$ReplaceRights = 0x40 -bor 0x40000 -bor 0x80000 -bor 0x10000000
+$Trusted = @('S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464', 'S-1-3-0', $Installer)
+function Assert-OnlyTrusted([string]$Path, [int64]$Mask) {
     $acl = Get-Acl -LiteralPath $Path
     foreach ($ace in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
         if ($ace.AccessControlType -ne 'Allow' -or ($ace.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly)) { continue }
         $sid = $ace.IdentityReference.Value
-        if ($sid -in $Trusted -or $sid -eq $UserSid) { continue }
-        if (([int64]$ace.FileSystemRights) -band $WriteRights) {
-            throw "other accounts can change $Path ($sid has $($ace.FileSystemRights)). Install Scryer where only administrators and you can write, then run install again"
+        if ($sid -in $Trusted) { continue }
+        # App container package and capability SIDs (S-1-15-2/3-...): a sandboxed
+        # process needs its own user's access as well, so they give no other
+        # account a way in.
+        if ($sid -like 'S-1-15-2-*' -or $sid -like 'S-1-15-3-*') { continue }
+        if (([int64]$ace.FileSystemRights) -band $Mask) {
+            throw "other accounts can change $Path ($sid has $($ace.FileSystemRights)). Put Scryer and Python in folders only administrators and you can change, up to the drive root, then run install again"
         }
     }
     $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
-    if ($owner -notin $Trusted -and $owner -ne $UserSid) { throw "$Path is owned by $owner, another account" }
+    if ($owner -notin $Trusted) { throw "$Path is owned by $owner, another account" }
+}
+function Assert-Safe([string]$Path) {
+    # The path itself, and every folder above it up to the drive root.
+    Assert-OnlyTrusted $Path $WriteRights
+    $p = Split-Path -Parent $Path
+    while ($p) {
+        $parent = Split-Path -Parent $p
+        $isRoot = -not $parent -or $parent -eq $p
+        Assert-OnlyTrusted $p ($ReplaceRights -bor $(if ($isRoot) { 0 } else { 0x10000 }))
+        if ($isRoot) { break }
+        $p = $parent
+    }
 }
 $Package = (Resolve-Path -LiteralPath $Package).Path
-Assert-OnlyTrustedWrite $Package
-Get-ChildItem -LiteralPath $Package -Recurse -Force | ForEach-Object { Assert-OnlyTrustedWrite $_.FullName }
-Assert-OnlyTrustedWrite $PSCommandPath
-Assert-OnlyTrustedWrite $Template
+Assert-Safe $Package
+Get-ChildItem -LiteralPath $Package -Recurse -Force | ForEach-Object { Assert-OnlyTrusted $_.FullName $WriteRights }
+Assert-Safe $PSCommandPath
+Assert-Safe $Template
+foreach ($c in ($CodePaths -split '\|' | Where-Object { $_ })) {
+    if (Test-Path -LiteralPath $c) { Assert-Safe (Resolve-Path -LiteralPath $c).Path }
+}
+# The template is read once, here, after the checks; those bytes are what is installed.
+$TemplateBytes = [IO.File]::ReadAllBytes($Template)
 
 function Assert-NoLink([string]$Path) {
     # The path and every folder above it: session_copy.ps1 refuses links too,
@@ -115,10 +148,12 @@ function New-LockedDir([string]$Path, [string]$Sddl) {
 $Admins = '(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)'
 New-LockedDir $Dir "O:BAD:PAI$Admins"
 New-LockedDir $Work "O:BAD:PAI$Admins"
-New-LockedDir $Out "O:BAD:PAI$Admins(A;OICI;0x1200a9;;;$UserSid)"   # 0x1200a9: read and list
+# 0x1200a9: read and list. SD on the files only (OIIO): the user can delete the
+# copy once read, but cannot create anything in out\.
+New-LockedDir $Out "O:BAD:PAI$Admins(A;OICI;0x1200a9;;;$UserSid)(A;OIIO;SD;;;$UserSid)"
 
 $utf8 = New-Object System.Text.UTF8Encoding $false
-[IO.File]::Copy($Template, (Join-Path $Dir 'session_copy.ps1'))
+[IO.File]::WriteAllBytes((Join-Path $Dir 'session_copy.ps1'), $TemplateBytes)
 [IO.File]::WriteAllText((Join-Path $Dir 'client.txt'), $Client, $utf8)
 $script = Join-Path $Dir 'session_copy.ps1'
 

@@ -90,9 +90,12 @@ previous live state, not the shipped build**.
   no file watcher), so `scryer sync` calls that route before it extracts.
   Without the call, a WTL started before the session re-extracts the
   overlay it loaded at startup and misses the new wave (source-read).
-- **A re-extract on an unchanged build is cheap.** 13s for all 1161 tables,
-  because WTL serves the exports from cache. There is no reason to extract
-  selectively.
+- **A re-extract on an unchanged build is cheap enough to do whole.** The
+  `/dbc/reloadHotfixes` call before every extract clears WTL's DBC caches, so
+  every table is read fresh. A whole `scryer sync --hotfixes` (reload,
+  extract, rebuild) took 32 s on 1.60.1.71346 (measured 2026-12-09). Before
+  the reload, WTL served the exports from cache, and the extract alone took
+  13 s. There is no reason to extract selectively.
 - **Do not drive the wave diff off `/dbc/hotfixes/list`.** Scan every CSV.
   Measured on 69913: the list reported new records in **19** tables while
   only **8** tables' exported rows actually moved, and it named **5**

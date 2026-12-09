@@ -51,8 +51,15 @@ class Check(unittest.TestCase):
         c = sess.check(data, self.known, NAMES)
         self.assertEqual(c["new"], 3)
         self.assertEqual(c["pushes"], [112001, 114837, 114838])
-        self.assertEqual(c["tables"], {"SpellEffect": 1, "ItemSparse": 1, "0x00009999": 1})
+        self.assertEqual(c["tables"], {"SpellEffect": 1, "ItemSparse": 1, "Unknown_00009999": 1})
         self.assertIn("3 entries not in the extraction: push 112001, 114837, 114838", sess.check_line(c))
+
+    def test_unnamed_table_uses_wtls_name(self):
+        """WTL lists a table it cannot name as Unknown_<HASH> (HotfixManager.cs);
+        a listed entry of such a table is not new on every run."""
+        known = {(114838, "Unknown_00009999", 2): {1}}
+        data = cache_bytes(70700, [(114838, 0x9999, 2, 1, b"")])
+        self.assertEqual(sess.check(data, known, NAMES)["new"], 0)
 
     def test_client_fills_in_a_listed_record(self):
         """Measured: a requested text turns an old push's Invalid entry Valid;
@@ -123,6 +130,20 @@ class Running(Fixture):
             c = sess.copy_session(self.cfg)
         self.assertEqual((c.data, c.trimmed, c.how, c.source), (full, 4, "task", self.session))
 
+    def test_task_copy_is_removed_once_read(self):
+        out = self.root / "task" / "out"
+        out.mkdir(parents=True)
+
+        def run_task(*_a, **_k):
+            (out / sess.TASK_COPY).write_bytes(b"copy")
+            (out / sess.TASK_RESULT).write_text(
+                '{"ok": true, "source": "%s"}' % str(self.session).replace("\\", "\\\\"), encoding="utf-8")
+            return mock.Mock(returncode=0, stdout="", stderr="")
+        with mock.patch.object(sess, "task_dir", return_value=out.parent), \
+                mock.patch.object(sess.subprocess, "run", side_effect=run_task):
+            self.assertEqual(sess._copy_by_task(self.session), b"copy")
+        self.assertFalse((out / sess.TASK_COPY).exists())
+
     def test_elevated_sync_neither_copies_nor_touches_wtl(self):
         """An elevated sync would write and delete through data_root, which other
         accounts may be able to change."""
@@ -157,8 +178,8 @@ class Running(Fixture):
 
 class Trust(unittest.TestCase):
     """Elevated code must not take paths or programs from the environment."""
-    EVIL = {"SystemRoot": r"C:\evil", "windir": r"C:\evil", "ProgramData": r"C:\evil",
-            "ProgramFiles": r"C:\evil", "PATH": r"C:\evil", "PSModulePath": r"C:\evil"}
+    EVIL = {k: r"\\attacker\evil" for k in
+            ("SystemRoot", "windir", "ProgramData", "ProgramFiles", "PATH", "PSModulePath")}
 
     def test_paths_ignore_the_environment(self):
         with mock.patch.dict("os.environ", self.EVIL):
@@ -216,6 +237,14 @@ class SyncStep(Fixture):
         self.assertEqual(got, "unreadable")
         self.assertFalse(sess.wtl_copy_path(self.cfg).exists())
         self.assertIn("not 1.60.1.70700", log)
+
+    def test_dry_run_removes_nothing(self):
+        sess.give_wtl(self.cfg, b"stale")
+        out = io.StringIO()
+        with mock.patch.object(sess, "running_sessions", return_value=[]), contextlib.redirect_stdout(out):
+            self.assertEqual(sync.step_session(self.cfg, self.b, VERSION, dry=True), "closed")
+        self.assertEqual(sess.wtl_copy_path(self.cfg).read_bytes(), b"stale")
+        self.assertIn("would remove", out.getvalue())
 
     def test_closed_client_and_leftover_copy(self):
         sess.give_wtl(self.cfg, b"stale")

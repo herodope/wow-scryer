@@ -33,8 +33,14 @@ the client requests a record it fills in an entry of an old push (measured
 2026-12-09: BroadcastText 324693 under push 112709 went Invalid -> Valid in
 the session file), while WTL's list keeps the status it first saw, so a
 status test would find that entry new on every run. Once a sync extracted a
-copy, every key in it is listed, so the same copy checks as nothing new. Not
-checked: a status or data change under a listed key.
+copy, every key in it is listed, so the same copy checks as nothing new.
+
+A status or data change under a key DBCache.bin already holds is neither
+detected nor applied. WTL loads caches/*.bin before the client's DBCache.bin
+and applies rows by push ID with a stable sort, so within one push the
+DBCache.bin row, loaded last, wins (source-read: HotfixManager.LoadCaches,
+DBCD HTFXReader.Combine). Such a change reaches the extraction only after WoW
+exits and writes DBCache.bin. New pushes are applied.
 
 WTL loads every `caches/*.bin` under its working folder on startup and on
 /dbc/reloadHotfixes, besides the client's DBCache.bin (HotfixManager.LoadCaches,
@@ -116,10 +122,9 @@ def _mtime(p: Path) -> float:
 
 
 def is_elevated() -> bool:
-    try:
-        return bool(ctypes.windll.shell32.IsUserAnAdmin())
-    except (AttributeError, OSError):
-        return False
+    """Fails closed, as registry.is_elevated: if the check fails, elevated."""
+    from scryer.core.registry import is_elevated as _is_elevated
+    return _is_elevated()
 
 
 # Paths of system programs and folders come from the kernel or from HKLM, never
@@ -179,7 +184,7 @@ def whole_entries(data: bytes) -> tuple[bytes, int]:
     return data[:off], end - off
 
 
-def copy_session(cfg, log=print) -> SessionCopy | None:
+def copy_session(cfg) -> SessionCopy | None:
     """Copy the running client's session cache. None when no client is
     running; SessionError when one is and the copy cannot be taken."""
     srcs = running_sessions(cfg)
@@ -227,7 +232,15 @@ def _copy_by_task(path: Path) -> bytes:
         raise SessionError(f"{TASK}: {info.get('error')}")
     if Path(info.get("source", "")).name != path.name:
         raise SessionError(f"{TASK} copied {info.get('source')}, not {path.name}")
-    return copy.read_bytes()
+    try:
+        return copy.read_bytes()
+    finally:
+        # The install lets the user delete (not create) files in out\, so the
+        # ~9 MB copy does not stay on disk between syncs.
+        try:
+            copy.unlink()
+        except OSError:
+            pass
 
 
 # --- the check ------------------------------------------------------------------
@@ -253,12 +266,13 @@ def listed(hotfixes_csv: Path) -> dict[tuple[int, str, int], set[int]] | None:
 
 def check(data: bytes, known: dict, names: dict[int, str]) -> dict:
     """Real-push entries of a session copy that the extraction does not list.
-    An entry whose table hash has no name is counted as new."""
+    A table hash without a name is called Unknown_<HASH>, as WTL lists it in
+    hotfixes.csv, so a listed entry of an unnamed table is not new again."""
     new, pushes, tables = [], set(), {}
     for push, table, record, status, _size, _digest, _region in cap.parse(data).entries:
         if not 0 < push < REAL_PUSH_MAX:
             continue
-        name = names.get(table, f"0x{table:08x}")
+        name = names.get(table, f"Unknown_{table:08X}")    # WTL's name (HotfixManager.cs)
         if (push, name, record) in known:
             continue
         new.append((push, name, record, status))
@@ -391,6 +405,27 @@ def _system_env() -> dict[str, str]:
             "TEMP": str(win / "Temp"), "TMP": str(win / "Temp")}
 
 
+def _code_paths() -> list[str]:
+    """Folders this Python loads code from: the interpreter's, its prefixes
+    and every existing sys.path entry (the current folder too, for
+    `python -m`). session_install.ps1 refuses when other accounts can change
+    them or any folder above them."""
+    seen, out = set(), []
+    for p in (Path(sys.executable).parent, Path(sys.base_prefix), Path(sys.prefix),
+              *(Path(e) for e in sys.path if e)):
+        # Both as given and resolved: a junction in a folder others can change
+        # would otherwise be checked only at its target.
+        try:
+            forms = (str(p.absolute()), str(p.resolve()))
+        except OSError:
+            continue
+        for r in forms:
+            if r.lower() not in seen and Path(r).exists():
+                seen.add(r.lower())
+                out.append(r)
+    return out
+
+
 def _powershell(script: Path, *args: str) -> subprocess.CompletedProcess:
     ps = system32() / "WindowsPowerShell" / "v1.0" / "powershell.exe"
     return subprocess.run([str(ps), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
@@ -405,7 +440,8 @@ def install(cfg, sid: str | None = None) -> str:
     flavor = cap.client_folder(cfg)
     if flavor is None or not (flavor / "Cache" / "ADB").is_dir():
         raise SessionError(f"no client hotfix cache folder under {flavor or 'the configured client'}")
-    hijack = [k for k in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONUSERBASE")
+    hijack = [k for k in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONUSERBASE",
+                          "PYTHONPYCACHEPREFIX")
               if os.environ.get(k)]
     if hijack and not sys.flags.ignore_environment:
         raise SessionError(f"{', '.join(hijack)} is set: an elevated Python would load code from it. Clear "
@@ -416,7 +452,7 @@ def install(cfg, sid: str | None = None) -> str:
     client = os.path.realpath(flavor)                     # long, final path, as Wow.exe's own
     r = _powershell(HERE / "session_install.ps1", "-Client", client, "-UserSid", sid,
                     "-Template", str(HERE / "session_copy.ps1"), "-TaskPath", TASK,
-                    "-Package", str(HERE.parent.parent))
+                    "-Package", str(HERE.parent.parent), "-CodePaths", "|".join(_code_paths()))
     if r.returncode != 0:
         raise SessionError(f"install failed: {(r.stderr or r.stdout).strip()[-600:]}")
     return r.stdout.strip()

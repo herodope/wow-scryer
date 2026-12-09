@@ -255,7 +255,11 @@ def step_session(cfg, b: dm_mod.BuildDir, version: str, dry: bool) -> str:
     "unreadable" (WoW runs but no copy could be taken: the sync goes on with
     DBCache.bin as the client last wrote it)."""
     step("Running client: copy and check the session hotfix cache")
-    if session_mod.clear_wtl(cfg, log):
+    if dry:
+        if session_mod.wtl_copy_path(cfg).is_file():
+            log(f"  [dry-run] would remove a session copy an earlier sync left in WTL's caches folder "
+                f"({session_mod.COPY_NAME})")
+    elif session_mod.clear_wtl(cfg, log):
         log(f"  removed a session copy an earlier sync left in WTL's caches folder ({session_mod.COPY_NAME})")
     if not session_mod.running_sessions(cfg):
         log("  WoW is not running: DBCache.bin holds the hotfixes of the last session")
@@ -273,7 +277,7 @@ def step_session(cfg, b: dm_mod.BuildDir, version: str, dry: bool) -> str:
             f"{session_mod.TASK}, check it against {b.path / 'hotfixes.csv'} and stop when nothing is new")
         return "new"
     try:
-        copy = session_mod.copy_session(cfg, log=log)
+        copy = session_mod.copy_session(cfg)
     except session_mod.SessionError as exc:
         log(f"  {exc}")
         log("  Going on with DBCache.bin as the client last wrote it: this session's hotfixes are not in it.")
