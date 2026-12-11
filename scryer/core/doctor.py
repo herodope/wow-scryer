@@ -61,6 +61,35 @@ extracted_builds = datamine_mod.extracted_builds
 # --- checks -------------------------------------------------------------------
 
 
+def is_elevated() -> bool | None:
+    """True when this process runs with administrator rights (an elevated
+    terminal or editor, or an administrator account with UAC off); None when
+    Windows cannot say."""
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except (AttributeError, OSError):
+        return None
+
+
+ELEVATED_DETAIL = (
+    "running as administrator: Scryer writes and deletes files with administrator rights, "
+    "also in folders other accounts may change (Battle.net gives every user full control of "
+    "the WoW folder). On a PC shared with other accounts, a link planted there redirects "
+    "those writes. Run Scryer, and the editor or terminal that starts it, without "
+    "administrator rights (INSTALL.md).")
+
+
+def check_elevation(r: Report) -> None:
+    elevated = is_elevated()
+    if elevated is None:
+        r.add("elevation", "skip", "could not check whether Scryer runs as administrator")
+    elif elevated:
+        r.add("elevation", "warn", ELEVATED_DETAIL, elevated=True)
+    else:
+        r.add("elevation", "ok", "not running as administrator", elevated=False)
+
+
 def check_python(r: Report, ctx: Context) -> None:
     v = sys.version_info
     ok = (v.major, v.minor) >= MIN_PYTHON
@@ -459,6 +488,7 @@ def run(ctx: Context) -> Report:
     r = Report()
     r.add("scryer", "ok", versions.scryer_version(), version=versions.scryer_version())
     check_install(r, ctx)
+    check_elevation(r)
     check_python(r, ctx)
     check_config(r, ctx)
     client = check_client(r, ctx)

@@ -144,7 +144,8 @@ def build(config_path: Path | None = None) -> tuple[MCPServer, context_mod.Conte
     add("doctor", doctor, always_load=True, title="Scryer health check", description=(
         "Scryer health and version-mismatch report: client build, extracted builds, "
         "API index build, Scryer commit, WTL state and loaded build, interface "
-        "number, luacheck, Python, module states. Call it when tools disagree on a "
+        "number, luacheck, Python, module states, whether Scryer runs as "
+        "administrator. Call it when tools disagree on a "
         "build, a tool is missing, or results look stale."))
     add("modules", modules, title="Scryer modules", description=(
         "List Scryer's modules with their state (active, parked, disabled, blocked, "
@@ -164,5 +165,7 @@ def serve(config_path: Path | None = None) -> int:
           f"active modules: {', '.join(active) or 'none'}"
           + (f"; CONFIG ERROR: {ctx.config_error}" if ctx.config_error else ""),
           file=sys.stderr)
+    if doctor_mod.is_elevated():
+        print(f"scryer: WARNING: {doctor_mod.ELEVATED_DETAIL}", file=sys.stderr)
     server.run(transport="stdio")
     return 0

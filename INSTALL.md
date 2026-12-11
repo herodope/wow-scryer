@@ -5,6 +5,13 @@ clone: the clone is where the `scryer` command, the extraction pipeline and
 the hooks of your addon projects run from, and Claude Code runs the MCP server
 from the same folder.
 
+Run Scryer, and the editor or terminal that starts it, without administrator
+rights. As administrator, Scryer writes and deletes files with those rights,
+also in folders other accounts may change: Battle.net gives every user full
+control of the WoW folder, where Scryer installs addons. On a PC shared with
+other accounts, a link planted in such a folder redirects those writes into
+folders only administrators may change. `scryer doctor` warns when it runs as administrator.
+
 ## 1. Requirements
 
 | Need | For | Get it |
