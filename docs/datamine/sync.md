@@ -32,8 +32,10 @@ after Battle.net patches and before the first launch of the new build.
    will otherwise keep using the stale set from the previous build even
    though step 4 refreshed them on disk. With a local `definitionDir` this
    only reloads and clears; it downloads nothing.
-7. Extract DBCs for the new build via the builds page (manual;
-   `scryer sync` prompts for it and checks it with `/dbc/info`).
+7. Extract DBCs for the new build: `GET /dbc/export/alltodisk`, the builds
+   page's extract action. It takes no build and always extracts the build WTL
+   has loaded, so `scryer sync` checks that WTL serves the target build, calls
+   it, and verifies the result with `/dbc/info`.
 8. `extract_db2`, then `inventory`, then `extract_gametables`, then
    `build_db` (in that order -- GameTable discovery reads `files.csv`, and
    the database loads all three).

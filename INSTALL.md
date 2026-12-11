@@ -172,8 +172,7 @@ idle while WTL runs.
    It is up when http://localhost:5080 opens.
 
 5. Run `scryer sync` in a second window: a dry run first, then the real one. It
-   prompts for the one manual step (Extract DBCs on WTL's builds page) and
-   checks it.
+   runs Extract DBCs in WTL itself, for the build WTL serves, and checks it.
 
    ```powershell
    scryer sync --dry-run

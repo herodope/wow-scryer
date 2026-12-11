@@ -33,10 +33,8 @@ forms need the client launched once first (a new build's files, or today's
 hotfixes), then WoW closed, Battle.net idle and WTL running
 (`scryer/datamine/run-wtl.ps1`). `scryer sync --dry-run` first, then:
 
-- new build: `scryer sync`. It prompts for one manual step in WTL (Extract
-  DBCs on the builds page).
-- downtime with hotfixes only: `scryer sync --hotfixes`. No manual WTL step:
-  it snapshots the current overlay, re-extracts it and rebuilds `wow.db`.
+- new build: `scryer sync`. It runs Extract DBCs in WTL itself.
+- downtime with hotfixes only: `scryer sync --hotfixes`. It snapshots the current overlay, re-extracts it and rebuilds `wow.db`.
 
 Hotfix cache captures: `scryer hotfix capture` copies the client's
 `DBCache.bin` into the data folder when it changed; `scryer sync` does it

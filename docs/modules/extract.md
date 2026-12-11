@@ -206,8 +206,8 @@ New build:
    new build is the live-product Forever version that appeared; with none, a
    client build that is not extracted yet; otherwise the sync stops.
 2. `sync_refs.py`; wait for WTL to serve the build (stops if it serves
-   another); `/dbc/updateDefs`; the manual Extract DBCs step in WTL's builds
-   page, verified with `/dbc/info`.
+   another); `/dbc/updateDefs`; Extract DBCs (`/dbc/export/alltodisk`, the
+   builds page's action, for the build WTL serves), verified with `/dbc/info`.
 3. `extract_db2`, `inventory`, `extract_gametables`, `build_db`, and the
    content-key diff against the newest retained build before it.
 4. `ui_dump` and the API index rebuild (index and FrameXML supplemental

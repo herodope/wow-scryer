@@ -367,7 +367,8 @@ Writes raw `.db2` files to `<dbcFolder>/<currentBuild>/dbfilesclient/`, always
 for the **currently loaded build** — it takes no `build` parameter. Returns
 bare `true`. This is the "DBCs missing, extract?" action on the builds page
 (`wwwroot/builds/index.html:359`) and the prerequisite for `/dbc/info` and for
-diffing this build later.
+diffing this build later. `scryer sync` calls it once it has checked that WTL
+serves the target build.
 
 ### Raw DB2 file — `GET /dbc/export/db2` ✅ measured
 

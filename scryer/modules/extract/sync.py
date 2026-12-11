@@ -15,8 +15,8 @@ Both modes first store the client's hotfix cache (capture.py) when it changed.
 New build:
  1. fetch_builds.py: capture buildConfig/cdnConfig into builds.json FIRST
     (unrecoverable once Blizzard rotates the build off the version list)
- 2. sync_refs.py; WTL up and serving the build; /dbc/updateDefs; the manual
-    Extract DBCs step in WTL, verified with /dbc/info
+ 2. sync_refs.py; WTL up and serving the build; /dbc/updateDefs; Extract DBCs
+    (/dbc/export/alltodisk, the builds page's action), verified with /dbc/info
  3. extract_db2, inventory, extract_gametables, build_db; the content-key
     diff against the newest retained build before it
  4. ui_dump and the API index rebuild (index + FrameXML together), then the
@@ -262,27 +262,32 @@ def wait_for_wtl(cfg, version: str, dry: bool) -> None:
 
 
 def step_wtl(cfg, version: str, dry: bool) -> None:
-    step("sync_refs.py; WTL serving the build; /dbc/updateDefs; Extract DBCs (manual)")
+    step("sync_refs.py; WTL serving the build; /dbc/updateDefs; Extract DBCs")
     run(cfg, "sync_refs", None, dry=dry)
     wait_for_wtl(cfg, version, dry)
     w = Wtl(cfg.wtl_url)
     if dry:
         log("  [dry-run] would call GET /dbc/updateDefs (reload definitions, clear the cache)")
-    else:
-        st, body = w.get("/dbc/updateDefs", timeout=600)
-        if st != 200:
-            raise Stop(f"/dbc/updateDefs returned {st}: WTL may still be loading; resume shortly "
-                       f"with scryer sync --build {version}")
-        log(f"  updateDefs: {body.decode('utf-8', 'replace').strip()[:200]}")
-    log("")
-    log("  Extract DBCs is yours (Scryer does not click it):")
-    log(f"    1. Open {cfg.wtl_url}/builds/")
-    log(f"    2. Find {version}")
-    log("    3. Use the DBC extract action for that row and wait for the console to finish")
-    confirm("Extract the DBCs in WTL now.", dry)
-    if dry:
-        log("  [dry-run] would verify with /dbc/info")
+        log("  [dry-run] would call GET /dbc/export/alltodisk (Extract DBCs), then verify with /dbc/info")
         return
+    st, body = w.get("/dbc/updateDefs", timeout=600)
+    if st != 200:
+        raise Stop(f"/dbc/updateDefs returned {st}: WTL may still be loading; resume shortly "
+                   f"with scryer sync --build {version}")
+    log(f"  updateDefs: {body.decode('utf-8', 'replace').strip()[:200]}")
+    # /dbc/export/alltodisk takes no build: it always extracts WTL's loaded build.
+    loaded, why = pipeline.wtl_state(cfg)
+    if loaded != version:
+        raise Stop(f"WTL is serving {loaded or 'nothing'} ({why}), not {version}: Extract DBCs "
+                   f"would store another build's DB2s. Resume with scryer sync --build {version} "
+                   "once WTL serves it.")
+    started = time.monotonic()
+    st, body = w.get("/dbc/export/alltodisk", timeout=1800)
+    text = (body or b"").decode("utf-8", "replace").strip()
+    if st != 200 or text.lower() != "true":
+        raise Stop(f"Extract DBCs (/dbc/export/alltodisk) returned HTTP {st}: {text[:200] or 'no answer'}. "
+                   f"Check the WTL window, then resume with scryer sync --build {version}.")
+    log(f"  Extract DBCs: done in {time.monotonic() - started:.0f}s")
     st, body = w.get("/dbc/info", {"build": version}, timeout=600)
     try:
         payload = json.loads(body) if st == 200 else {}
