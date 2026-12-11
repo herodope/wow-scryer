@@ -151,6 +151,14 @@
     "region": "us",
     "firstSeen": "2026-12-05T21:40:00+00:00"
   },
+  "71346": {
+    "version": "1.60.1.71346",
+    "buildId": 71346,
+    "buildConfig": "c92e92629e8cc3b3e5c28db0b6429cc4",
+    "cdnConfig": "32d9571f676c2264ea4925a3d63150a5",
+    "region": "us",
+    "firstSeen": "2026-12-11T14:08:28+00:00"
+  },
   "wow_classic_beta:69876": {
     "version": "1.60.1.69876",
     "buildId": 69876,
