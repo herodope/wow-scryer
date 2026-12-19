@@ -104,7 +104,7 @@ they read each saved-data file that changed since the last sync.
 | `character_import` | `scryer characters import <file\|-> [--character <name>]` | yes |
 | | `scryer characters history <name>` | no |
 | | `scryer characters sync [--force]` | the store |
-| | `scryer characters addon [status\|install\|remove]` | the client's AddOns folder |
+| | `scryer characters addon [status\|install\|remove] [--force]` | the client's AddOns folder |
 
 `character_list` reports whether the addon is installed (`snapshot_addon`) and,
 when it is not, gives the install step as `next_step`. `character_get` names
@@ -113,12 +113,28 @@ only when there is none), shows bags, bank, gold and each section's save time
 and source, lists recent changes, and gives `sim_gear_arg`. `character_import`
 takes a WowSimsExporter character export (any level) or bag export.
 
-`addon install` makes a directory junction `<client>/Interface/AddOns/ScryerSnapshot`
-to the shipped folder, so the installed addon is always the module's version,
-and sets the `.toc`'s `## Interface` to Scryer's configured interface. It
-never replaces a real folder of that name. `addon remove` removes only a
-junction that points at the shipped folder. `addon status` exits 1 when the
-addon is missing, is a copy, or has another `## Interface`.
+### The addon install
+
+`addon install` copies the shipped folder to
+`<client>/Interface/AddOns/ScryerSnapshot` and writes Scryer's configured
+interface (scryer.toml `interface`, else derived from the client version)
+into the copy's `## Interface`; the shipped files are never written. The copy
+holds `.scryer-install.json`: the module, version, interface and the SHA-256
+of every file it installed.
+
+| What is at that path | `status` says | `install` | `remove` |
+|---|---|---|---|
+| nothing | not installed | copies | refuses |
+| Scryer's copy, matching the shipped files and interface | installed | does nothing | deletes the files it lists |
+| Scryer's copy, older version or another interface | out of date, with both versions or interfaces | updates it; deletes files the shipped set dropped | deletes the files it lists |
+| Scryer's copy with a listed file changed or missing | names the files | refuses without `--force`, which puts the shipped files back | refuses without `--force` |
+| a directory junction (how earlier versions installed) | installed as a link | replaces the link with a copy | removes the link |
+| a folder without the marker | a folder Scryer did not install | refuses, even with `--force` | refuses, even with `--force` |
+
+Removing a junction never touches the folder it points at. `remove` keeps
+files the marker does not list, and the folder with them. `addon status`
+exits 1 for anything but an up-to-date copy. Restart the game after an
+install or update: WoW reads an addon's files at startup.
 
 ## In the sim tools
 
@@ -143,7 +159,9 @@ addon is missing, is a copy, or has another `## Interface`.
 
 ## Setup
 
-1. `scryer characters addon install`, then restart the game.
+1. `scryer characters addon install`, then restart the game. After a Scryer
+   update or a client patch, `scryer characters addon status` says whether the
+   copy is out of date; `install` again updates it.
 2. On each character: `/snapshot`, and once at an open bank; then `/reload` or
    log out so WoW writes the file.
 3. `scryer characters list`.

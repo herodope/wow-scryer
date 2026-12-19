@@ -2,6 +2,7 @@
 
 MCP tools: character_list, character_get, character_import.
 CLI: scryer characters list|show|history|sync|import|addon (scryer characters -h).
+The addon install (a copy with a marker file) is in install.py.
 
 Profiles come from addon saved data (store.py reads it): the ScryerSnapshot
 addon that ships in addon/ScryerSnapshot (gear, bags, bank, talents,
@@ -21,6 +22,7 @@ from pathlib import Path
 from scryer.core import winpaths
 from scryer.core.envelope import cap_rows, envelope
 
+from . import install as addon_files
 from . import store as S
 
 SOURCE = "ScryerSnapshot / WowSimsExporter saved data"
@@ -30,7 +32,7 @@ DATA_NOTE = ("Profiles are the addons' last saves, not a live read: WoW writes t
 MAX_ITEM_ROWS = 60
 MAX_CHANGES = 5
 INSTALL_STEP = ("Tell the user: the ScryerSnapshot addon ships with Scryer's characters module. "
-                "Run `scryer characters addon install` (links it into the game's AddOns folder), "
+                "Run `scryer characters addon install` (copies it into the game's AddOns folder), "
                 "restart the game, then on each character type /snapshot (at an open bank to "
                 "include the bank) and /reload or log out.")
 
@@ -69,88 +71,21 @@ def _err(msg: str, nxt: str | None = None) -> dict:
 # --- the ScryerSnapshot addon ---------------------------------------------------
 
 
-def _addon_common():
-    from scryer.modules.addon import common
-    return common
-
-
-def _toc_value(folder: Path, field: str) -> str | None:
-    try:
-        text = (folder / f"{S.SNAPSHOT}.toc").read_text(encoding="utf-8")
-    except OSError:
-        return None
-    for line in text.splitlines():
-        if line.startswith(f"## {field}:"):
-            return line.split(":", 1)[1].strip()
-    return None
-
-
 def addon_status(cfg) -> dict:
-    """Whether the shipped addon is linked into the client, and whether its
-    ## Interface matches the configured one."""
-    common = _addon_common()
-    addons = common.addons_dir(cfg)
-    link = addons / S.SNAPSHOT if addons else None
-    st = {"shipped": str(S.ADDON_DIR), "version": _toc_value(S.ADDON_DIR, "Version"),
-          "link": str(link) if link else None, "installed": False, "problems": []}
-    if link is None:
-        st["problems"].append("no client folder: set client in scryer.toml")
-    elif common.is_junction(link):
-        target = common.junction_target(link)
-        st["installed"] = common.same_path(target, S.ADDON_DIR)
-        if not st["installed"]:
-            st["problems"].append(f"{link} is a junction to {target}, not to the shipped addon")
-    elif link.is_dir():
-        st["installed"] = True
-        shipped, there = st["version"], _toc_value(link, "Version")
-        st["problems"].append(f"{link} is a copy, not a link to the shipped addon (version {there}, "
-                              f"shipped {shipped}); `scryer characters addon install` cannot replace "
-                              f"a real folder: delete it, then install")
-    n, _ = common.interface(cfg)
-    toc = _toc_value(S.ADDON_DIR, "Interface")
-    if n is not None and toc != str(n):
-        st["problems"].append(f"the addon's ## Interface is {toc}, the client's is {n}: run "
-                              f"`scryer characters addon install` to update it")
-    return st
+    """Whether the addon is in the client's AddOns folder, and whether the
+    copy there matches the shipped files and the configured ## Interface."""
+    return addon_files.status(cfg)
 
 
-def addon_install(cfg) -> dict:
-    common = _addon_common()
-    addons = common.addons_dir(cfg)
-    if addons is None or not addons.is_dir():
-        raise S.CharacterError(f"no AddOns folder at {addons}: set client in scryer.toml")
-    link = addons / S.SNAPSHOT
-    out = {"link": str(link), "target": str(S.ADDON_DIR), "notes": []}
-    if common.is_junction(link):
-        if not common.same_path(common.junction_target(link), S.ADDON_DIR):
-            raise S.CharacterError(f"{link} is a junction to {common.junction_target(link)}; "
-                                   f"run `scryer characters addon remove` or delete it first")
-        out["result"] = "already installed"
-    elif link.exists():
-        raise S.CharacterError(f"{link} is a real folder; Scryer never replaces one. Delete or "
-                               f"rename it, then run install again")
-    else:
-        try:
-            common.make_junction(link, S.ADDON_DIR)
-        except common.AddonError as exc:
-            raise S.CharacterError(str(exc)) from exc
-        out["result"] = "installed"
-        out["notes"].append("restart the game so it finds the new addon")
-    n, src = common.interface(cfg)
-    if n is not None:
-        old = common.set_toc_interface(S.ADDON_DIR, n)
-        if old is not None:
-            out["notes"].append(f"## Interface {old} -> {n} ({src})")
-    return out
+def addon_install(cfg, force: bool = False) -> dict:
+    """Copies the shipped addon into the client's AddOns folder, or updates
+    Scryer's earlier copy there."""
+    return addon_files.install(cfg, force)
 
 
-def addon_remove(cfg) -> dict:
-    common = _addon_common()
-    addons = common.addons_dir(cfg)
-    link = addons / S.SNAPSHOT if addons else None
-    if link is None or not common.remove_junction(link, S.ADDON_DIR):
-        raise S.CharacterError(f"no junction to the shipped addon at {link}; nothing removed")
-    return {"result": "removed", "link": str(link)}
+def addon_remove(cfg, force: bool = False) -> dict:
+    """Deletes the files Scryer installed (or an earlier install's link)."""
+    return addon_files.remove(cfg, force)
 
 
 # --- names from wow.db ----------------------------------------------------------
@@ -288,7 +223,8 @@ def list_tool(cfg, full: bool = False) -> dict:
                "include the bank), then /reload or log out so WoW writes the saved data.")
     notes = [DATA_NOTE] + _sync_notes(rep) + [f"ScryerSnapshot addon: {x}" for x in addon["problems"]]
     return envelope({"characters": rows, "store": str(st.root), "source_files": rep["files"],
-                     "snapshot_addon": {k: addon[k] for k in ("installed", "version", "link")}},
+                     "snapshot_addon": {k: addon[k] for k in ("installed", "kind", "version",
+                                                              "installed_version", "path")}},
                     source=SOURCE, verified="measured", truncated=cut, notes=notes, next_step=nxt)
 
 
@@ -434,9 +370,11 @@ def add_cli(sub, ctx):
     q = s.add_parser("import", help="store a /wse export from a file, or - for stdin")
     q.add_argument("file")
     q.add_argument("--character", default="", help="the character a bag export belongs to")
-    q = s.add_parser("addon", help="the ScryerSnapshot addon: status, install (link it into the "
-                                   "client's AddOns folder), remove")
+    q = s.add_parser("addon", help="the ScryerSnapshot addon: status, install (copy it into the "
+                                   "client's AddOns folder, or update the copy), remove")
     q.add_argument("action", choices=("status", "install", "remove"), nargs="?", default="status")
+    q.add_argument("--force", action="store_true",
+                   help="install or remove even when installed files were changed by hand")
     p.set_defaults(_handler=_cli)
 
 
@@ -450,36 +388,41 @@ def _write(obj) -> None:
         out.flush()
 
 
-def _cli_addon(cfg, action: str) -> int:
+def _cli_addon(cfg, action: str, force: bool = False) -> int:
     try:
         if action == "install":
-            out = addon_install(cfg)
-            print(f"{out['result']}: {out['link']} -> {out['target']}")
+            out = addon_install(cfg, force)
+            print(f"{out['result']}: ScryerSnapshot {out['version']} at {out['path']}")
             for n in out["notes"]:
                 print(f"note: {n}")
-            print("In game: /snapshot on each character (at an open bank for the bank), then "
-                  "/reload or log out; then `scryer characters list`.")
+            if out["result"] != "already installed":
+                print("In game: /snapshot on each character (at an open bank for the bank), then "
+                      "/reload or log out; then `scryer characters list`.")
             return 0
         if action == "remove":
-            out = addon_remove(cfg)
-            print(f"{out['result']}: {out['link']}")
+            out = addon_remove(cfg, force)
+            print(f"{out['result']}: {out['path']}")
+            for n in out["notes"]:
+                print(f"note: {n}")
             return 0
-    except S.CharacterError as exc:
+    except (S.CharacterError, OSError) as exc:
         print(f"characters: {exc}", file=sys.stderr)
         return 1
     st = addon_status(cfg)
-    print(f"ScryerSnapshot {st['version']}: {'installed' if st['installed'] else 'not installed'}"
-          f" ({st['link']} -> {st['shipped']})")
+    kinds = {"copy": "installed", "link": "installed as a link", "foreign": "a folder Scryer did "
+             "not install", None: "not installed"}
+    there = f", installed {st['installed_version']}" if st["installed_version"] else ""
+    print(f"ScryerSnapshot (shipped {st['version']}{there}): {kinds[st['kind']]} at {st['path']}")
     for n in st["problems"]:
         print(f"problem: {n}")
-    return 0 if st["installed"] and not st["problems"] else 1
+    return 0 if st["kind"] == "copy" and not st["problems"] else 1
 
 
 def _cli(args, ctx) -> int:
     cfg = _cfg(ctx)
     c = args.char_cmd
     if c == "addon":
-        return _cli_addon(cfg, args.action)
+        return _cli_addon(cfg, args.action, args.force)
     if c == "list":
         out = list_tool(cfg, True)
         if "error" in out["data"]:

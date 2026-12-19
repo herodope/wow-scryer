@@ -6,11 +6,13 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from scryer.core import registry
 
@@ -431,32 +433,156 @@ class Import(Fixture):
 
 
 class Addon(Fixture):
+    """The copy install. The shipped folder is a temporary copy, so a bug can
+    never write into the repo's addon; the test also checks the real one is
+    unchanged."""
+
     def setUp(self):
         super().setUp()
         (self.client / "Interface" / "AddOns").mkdir(parents=True)
-        self.link = self.client / "Interface" / "AddOns" / S.SNAPSHOT
+        self.dest = self.client / "Interface" / "AddOns" / S.SNAPSHOT
+        self.real = {p.name: p.read_bytes() for p in S.ADDON_DIR.iterdir() if p.is_file()}
+        self.shipped = Path(self.tmp.name) / "shipped" / S.SNAPSHOT
+        shutil.copytree(S.ADDON_DIR, self.shipped)
+        patcher = mock.patch.object(S, "ADDON_DIR", self.shipped)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(lambda: self.assertEqual(
+            {p.name: p.read_bytes() for p in mod.store.MODULE_DIR.joinpath(
+                "addon", S.SNAPSHOT).iterdir() if p.is_file()}, self.real))
+        self.cfg.interface = 16099          # differs from the shipped .toc
 
-    def test_install_status_remove(self):
-        self.assertFalse(mod.addon_status(self.cfg)["installed"])
+    def toc(self, folder):
+        return (folder / f"{S.SNAPSHOT}.toc").read_text(encoding="utf-8")
+
+    def test_install_copies_with_the_interface_and_a_marker(self):
+        st = mod.addon_status(self.cfg)
+        self.assertEqual((st["kind"], st["installed"]), (None, False))
         out = mod.addon_install(self.cfg)
         self.assertEqual(out["result"], "installed")
-        self.assertTrue(os.path.isjunction(self.link))
-        self.assertTrue((self.link / f"{S.SNAPSHOT}.toc").is_file())
+        self.assertTrue(self.dest.is_dir())
+        self.assertFalse(os.path.isjunction(self.dest))
+        self.assertIn("## Interface: 16099", self.toc(self.dest))
+        self.assertNotIn("16099", self.toc(self.shipped))            # the source is never written
+        lua = f"{S.SNAPSHOT}.lua"
+        self.assertEqual((self.dest / lua).read_bytes(), (self.shipped / lua).read_bytes())
+        marker = json.loads((self.dest / mod.addon_files.MARKER).read_text(encoding="utf-8"))
+        self.assertEqual(sorted(marker["files"]), sorted([lua, f"{S.SNAPSHOT}.toc"]))
         st = mod.addon_status(self.cfg)
-        self.assertTrue(st["installed"])
-        self.assertEqual(st["problems"], [])
+        self.assertEqual((st["kind"], st["installed"], st["problems"]), ("copy", True, []))
         self.assertEqual(mod.addon_install(self.cfg)["result"], "already installed")
-        self.assertEqual(mod.addon_remove(self.cfg)["result"], "removed")
-        self.assertFalse(self.link.exists())
-        self.assertTrue((S.ADDON_DIR / f"{S.SNAPSHOT}.lua").is_file())   # never the target
 
-    def test_a_real_folder_is_never_replaced(self):
-        self.link.mkdir()
-        with self.assertRaisesRegex(S.CharacterError, "real folder"):
+    def test_status_and_install_follow_the_interface_and_the_shipped_files(self):
+        mod.addon_install(self.cfg)
+        self.cfg.interface = 16100
+        st = mod.addon_status(self.cfg)
+        self.assertTrue(st["outdated"])
+        self.assertTrue(any("## Interface 16099, the client's is 16100" in p for p in st["problems"]))
+        self.assertEqual(mod.addon_install(self.cfg)["result"], "updated")
+        self.assertIn("## Interface: 16100", self.toc(self.dest))
+        # A new shipped version: status names both versions; install updates.
+        toc = self.shipped / f"{S.SNAPSHOT}.toc"
+        toc.write_text(self.toc(self.shipped).replace("## Version: 0.1.0", "## Version: 0.2.0"),
+                       encoding="utf-8")
+        st = mod.addon_status(self.cfg)
+        self.assertTrue(any("installed version 0.1.0, shipped 0.2.0" in p for p in st["problems"]))
+        mod.addon_install(self.cfg)
+        self.assertEqual(mod.addon_status(self.cfg)["installed_version"], "0.2.0")
+
+    def test_a_file_the_shipped_set_drops_is_deleted_on_update(self):
+        (self.shipped / "Old.lua").write_text("-- old\n", encoding="utf-8")
+        mod.addon_install(self.cfg)
+        self.assertTrue((self.dest / "Old.lua").is_file())
+        (self.shipped / "Old.lua").unlink()
+        self.assertEqual(mod.addon_install(self.cfg)["result"], "updated")
+        self.assertFalse((self.dest / "Old.lua").exists())
+
+    def test_hand_edits_need_force(self):
+        mod.addon_install(self.cfg)
+        lua = self.dest / f"{S.SNAPSHOT}.lua"
+        lua.write_text("-- edited\n", encoding="utf-8")
+        st = mod.addon_status(self.cfg)
+        self.assertEqual(st["modified"], [f"{S.SNAPSHOT}.lua"])
+        self.cfg.interface = 16100
+        with self.assertRaisesRegex(S.CharacterError, "--force"):
             mod.addon_install(self.cfg)
-        with self.assertRaises(S.CharacterError):
+        with self.assertRaisesRegex(S.CharacterError, "--force"):
             mod.addon_remove(self.cfg)
-        self.assertTrue(self.link.is_dir())
+        self.assertEqual(lua.read_text(encoding="utf-8"), "-- edited\n")
+        self.assertEqual(mod.addon_install(self.cfg, force=True)["result"], "updated")
+        self.assertEqual(lua.read_bytes(), (self.shipped / lua.name).read_bytes())
+
+    def test_remove_deletes_only_what_it_installed(self):
+        mod.addon_install(self.cfg)
+        (self.dest / "mine.txt").write_text("keep", encoding="utf-8")
+        out = mod.addon_remove(self.cfg)
+        self.assertEqual(out["result"], "removed")
+        self.assertEqual(sorted(p.name for p in self.dest.iterdir()), ["mine.txt"])
+        self.assertTrue(any("mine.txt" in n for n in out["notes"]))
+        (self.dest / "mine.txt").unlink()
+        self.dest.rmdir()
+        mod.addon_install(self.cfg)
+        mod.addon_remove(self.cfg)
+        self.assertFalse(self.dest.exists())
+        with self.assertRaisesRegex(S.CharacterError, "nothing removed"):
+            mod.addon_remove(self.cfg)
+
+    def test_a_marker_path_outside_the_folder_is_never_deleted(self):
+        mod.addon_install(self.cfg)
+        outside = Path(self.tmp.name) / "outside.txt"
+        outside.write_text("x", encoding="utf-8")
+        m = self.dest / mod.addon_files.MARKER
+        marker = json.loads(m.read_text(encoding="utf-8"))
+        marker["files"]["../../../../outside.txt"] = mod.addon_files._sha(b"x")
+        m.write_text(json.dumps(marker), encoding="utf-8")
+        mod.addon_remove(self.cfg, force=True)
+        self.assertTrue(outside.is_file())
+
+    def test_a_folder_scryer_did_not_install_is_never_replaced(self):
+        self.dest.mkdir()
+        (self.dest / f"{S.SNAPSHOT}.toc").write_text("## Version: 9\n", encoding="utf-8")
+        st = mod.addon_status(self.cfg)
+        self.assertEqual((st["kind"], st["installed_version"]), ("foreign", "9"))
+        with self.assertRaisesRegex(S.CharacterError, "did not install"):
+            mod.addon_install(self.cfg, force=True)
+        with self.assertRaisesRegex(S.CharacterError, "did not install"):
+            mod.addon_remove(self.cfg, force=True)
+        self.assertEqual(self.toc(self.dest), "## Version: 9\n")
+
+    def test_an_earlier_link_install_is_replaced_by_a_copy(self):
+        old = Path(self.tmp.name) / "old" / S.SNAPSHOT
+        shutil.copytree(self.shipped, old)
+        mod.addon_files._common().make_junction(self.dest, old)
+        st = mod.addon_status(self.cfg)
+        self.assertEqual((st["kind"], st["installed"]), ("link", True))
+        self.assertTrue(any("replace the link with a copy" in p for p in st["problems"]))
+        out = mod.addon_install(self.cfg)
+        self.assertEqual(out["result"], "installed")
+        self.assertFalse(os.path.isjunction(self.dest))
+        self.assertEqual(mod.addon_status(self.cfg)["kind"], "copy")
+        self.assertEqual(sorted(p.name for p in old.iterdir()), sorted(p.name for p in
+                                                                         self.shipped.iterdir()))
+        self.assertNotIn("16099", self.toc(old))                  # the old folder is untouched
+
+    def test_removing_a_link_keeps_its_folder(self):
+        old = Path(self.tmp.name) / "old" / S.SNAPSHOT
+        shutil.copytree(self.shipped, old)
+        mod.addon_files._common().make_junction(self.dest, old)
+        mod.addon_remove(self.cfg)
+        self.assertFalse(self.dest.exists())
+        self.assertTrue((old / f"{S.SNAPSHOT}.lua").is_file())
+
+
+class FreshDataRoot(Fixture):
+    def test_no_profile_until_a_sync_reads_saved_data(self):
+        self.assertEqual(self.store.all(), [])
+        self.assertTrue(str(self.store.root).startswith(str(self.data_root)))
+        out = mod.list_tool(self.cfg)
+        self.assertEqual(out["data"]["characters"], [])
+        self.assertIn("addon install", out["next_step"])
+        self.write_snap([snapshot()])
+        out = mod.list_tool(self.cfg)
+        self.assertEqual([r["name"] for r in out["data"]["characters"]], ["Ser Vale"])
 
 
 class Tools(Fixture):
