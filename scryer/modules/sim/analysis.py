@@ -1,7 +1,7 @@
 """One-off sim questions: a set's metrics, item comparisons, close calls."""
 
 from . import weights as W
-from .consts import (ENCOUNTERS, PAIRED, SEED_COMPARE, SEED_SCREEN, SEED_STRIDE,
+from .consts import (ENCOUNTERS, SEED_COMPARE, SEED_SCREEN, SEED_STRIDE,
                      SLOTS, SPELL_SCHOOLS)
 from .simdb import db
 
@@ -33,12 +33,11 @@ def screen_slot(ctx, gear, slot, t05, iterations=1000, objective=None, **enc):
     for c in ctx.pool:
         if slot in c["slots"] and ctx.allowed(c, t05):
             pick.setdefault(c["id"], (c["id"], c["suffix"]))
-    other = PAIRED.get(slot)
     named = {}
     for key in pick.values():
         if key == gear.items[slot]:
             continue
-        if other is not None and gear.items[other] and ctx.clash(gear.items[other][0], key[0]):
+        if not ctx.fits(gear.items, slot, key[0]):
             continue
         named[f"{key[0]}|{key[1]}"] = gear.with_slot(slot, key)
     jobs = [g.job(n, iterations=iterations, seed=SEED_SCREEN, **enc) for n, g in named.items()]
@@ -61,9 +60,8 @@ def top_candidates(ctx, gear, slot, n, objective, t05, **enc):
             e = W.ep(c, vec)
             if c["id"] not in best or e > best[c["id"]][0]:
                 best[c["id"]] = (e, (c["id"], c["suffix"]))
-    other = PAIRED.get(slot)
     ranked = [k for _, k in sorted(best.values(), key=lambda t: -t[0])
-              if not (other is not None and gear.items[other] and ctx.clash(gear.items[other][0], k[0]))]
+              if ctx.fits(gear.items, slot, k[0])]
     return ranked[:n]
 
 
@@ -74,16 +72,15 @@ def compare(ctx, gear, slot, alts, objective, iterations=4000, seeds=2, seed=SEE
     row's delta is the mean over seeds and its noise is half the spread of the
     per-seed deltas.
     """
-    other = PAIRED.get(slot)
     rows, skipped, named = [], [], {}
     for key in alts:
         key = tuple(key)
-        if other is not None and gear.items[other] and ctx.clash(gear.items[other][0], key[0]):
-            skipped.append({"id": key[0], "name": db().name(key[0]),
-                            "why": f"cannot be worn with {gear.item_label(other)} "
-                                   f"(unique or same limit category)"})
-            continue
         if key == gear.items[slot]:
+            continue
+        why = ctx.limits.placing(gear.items, slot, key[0])
+        if why:
+            skipped.append({"id": key[0], "name": db().name(key[0]),
+                            "why": f"cannot be worn with the rest of the set: {why}"})
             continue
         named[key] = gear.with_slot(slot, key)
     jobs = []

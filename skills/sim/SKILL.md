@@ -113,8 +113,9 @@ see what the rules cost.
    blocklist.
 5. **The sim does not enforce `limitCategory`**: it equips two Warden's
    Signets, or Adaptive Combat Assistant twice (not unique, but limit category
-   707). The optimizer and `sim_compare` enforce it and unique items across
-   ring and trinket pairs.
+   707). The optimizer and `sim_compare` enforce it and unique items over
+   every slot. Artisan's Tier (708) allows one piece after its quest and two
+   at Honored: a rules profile's `limit_quantity` sets the character's count.
 6. **Some vendors list a Horde and an Alliance NPC** (Soulforge: Mokvar /
    Deliana). Sources show the profile faction's vendor.
 7. **Comparisons use common random numbers** (one seed per comparison). At

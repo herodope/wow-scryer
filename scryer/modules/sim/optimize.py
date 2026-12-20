@@ -14,9 +14,9 @@ Steps, each simmed with one seed for every candidate (common random numbers):
   5. Enchant pass on the best seed, an optional extra climb pass with the
      chosen enchants, then one final sim at the budget's final iterations.
 
-Constraints the sim does not enforce and this module does: limitCategory
-(707 Pix Xizzix trinkets, 710 Watchers signets, ...) and unique items across
-the ring and trinket pairs.
+Constraints the sim does not enforce and this module does, over the whole set:
+unique items, and limit categories (707 Pix Xizzix trinkets, 710 Watchers
+signets, 708 Artisan's Tier armor, ...) up to each category's count (Limits).
 """
 
 import random
@@ -27,12 +27,62 @@ from datetime import datetime, timezone
 
 from . import harness, pool
 from . import weights as W
-from .consts import (BUDGETS, LOWER_BETTER, PAIRED, SEED_CLIMB, SEED_ENCH,
+from .consts import (BUDGETS, LOWER_BETTER, SEED_CLIMB, SEED_ENCH,
                      SEED_FINAL, SEED_SCREEN, SEED_WEIGHTS, SLOTS)
 from .gear import Gear
 from .simdb import db
 
 IMPROVE = 0.0005   # a swap must beat the current score by this fraction
+
+
+class Limits:
+    """Unique items and limit categories, counted over every slot of a set.
+
+    A unique item is worn once. A limit category's items are worn up to its
+    count: the rules profile's limit_quantity for the category, else the item
+    database's (1 when the database does not state it).
+    """
+
+    def __init__(self, rules):
+        self.overrides = getattr(rules, "limit_quantity", None) or {}
+
+    def quantity(self, iid):
+        cat = db().limcat(iid)
+        if cat in self.overrides:
+            return self.overrides[cat]
+        return db().limit_quantity(iid)
+
+    def over(self, ids):
+        """Why the worn item ids break a unique or limit-category rule, or None."""
+        seen, per_cat = set(), {}
+        for iid in ids:
+            if iid is None:
+                continue
+            if iid in seen and db().unique(iid):
+                return f"{db().name(iid)} is unique"
+            seen.add(iid)
+            cat = db().limcat(iid)
+            if cat is not None:
+                per_cat[cat] = per_cat.get(cat, 0) + 1
+                if per_cat[cat] > self.quantity(iid):
+                    return f"more than {self.quantity(iid)} item(s) of limit category {cat}"
+        return None
+
+    def placing(self, items, slot, iid):
+        """Why iid cannot replace slot's item in items, or None."""
+        return self.over([it[0] for s, it in enumerate(items) if it and s != slot] + [iid])
+
+    def trim(self, items, first=()):
+        """items without the items that break a rule: the slots in `first`, then
+        the rest in slot order, keep their item while the set stays within the
+        rules."""
+        out, kept = [None] * len(items), []
+        for s in [*first, *(s for s in range(len(items)) if s not in first)]:
+            it = items[s]
+            if it and self.over(kept + [it[0]]) is None:
+                out[s] = it
+                kept.append(it[0])
+        return out
 
 
 class Context:
@@ -49,6 +99,11 @@ class Context:
         self.pool = pool.load(spec, log)
         self.bykey = {(c["id"], c["suffix"]): c for c in self.pool}
         self.t05_set = self.sd.get("t05_set")
+        self.limits = Limits(rules)
+
+    def fits(self, items, slot, iid):
+        """Whether iid can replace slot's item in items (Limits)."""
+        return self.limits.placing(items, slot, iid) is None
 
     def run(self, jobs, **kw):
         for j in jobs:
@@ -72,18 +127,6 @@ class Context:
         return {"id": key[0], "name": it["name"], "suffix": key[1], "slots": [-1],
                 "q": it.get("quality", 0), "ilvl": db().ilvl(key[0]), "src": [],
                 "setId": it.get("setId"), "armorType": it.get("armorType"), "st": []}
-
-    @staticmethod
-    def clash(a, b):
-        """Two item ids that cannot be worn together in a ring or trinket pair."""
-        if a is None or b is None:
-            return False
-        if a == b and db().unique(a):
-            return True
-        # Same item twice is still a clash when it has a limit category
-        # (Adaptive Combat Assistant: not unique, limit category 707).
-        la, lb = db().limcat(a), db().limcat(b)
-        return la is not None and la == lb
 
     def default_ench(self, g):
         opts = self.sd.get("enchant_options", {})
@@ -129,31 +172,28 @@ class Optimizer:
     # --- seeds -----------------------------------------------------------------
 
     def epgreedy(self, vec, forced=None):
+        """EP-best allowed item per slot around the forced {slot: key} items,
+        which go in first so no pick breaks a limit with a forced item."""
         forced = forced or {}
         g = Gear()
+        for s, k in forced.items():
+            g.items[s] = tuple(k)
         for s in range(len(SLOTS)):
             if s in forced:
-                g.items[s] = tuple(forced[s])
                 continue
             ranked = sorted(self.allowed_in(s), key=lambda c: -W.ep(c, vec))
             for c in ranked:
-                other = PAIRED.get(s)
-                if other is not None and g.items[other] and self.ctx.clash(g.items[other][0], c["id"]):
-                    continue
-                g.items[s] = (c["id"], c["suffix"])
-                break
+                if self.ctx.fits(g.items, s, c["id"]):
+                    g.items[s] = (c["id"], c["suffix"])
+                    break
         g.ench = self.ctx.default_ench(g)
         return g
 
     def refill(self, g, vec):
-        """Keep the allowed, non-clashing slots of g; EP-fill the rest."""
-        keep = {}
-        for s, it in enumerate(g.items):
-            if it and self.ctx.allowed(self.ctx.cand(it), self.t05):
-                keep[s] = it
-        for a, b in ((10, 11), (12, 13)):
-            if a in keep and b in keep and self.ctx.clash(keep[a][0], keep[b][0]):
-                del keep[b]
+        """Keep g's allowed items within the limits (earlier slots first); EP-fill the rest."""
+        items = [it if it and self.ctx.allowed(self.ctx.cand(it), self.t05) else None
+                 for it in g.items]
+        keep = {s: it for s, it in enumerate(self.ctx.limits.trim(items)) if it}
         out = self.epgreedy(vec, keep)
         out.ench = {s: e for s, e in g.ench.items() if out.items[s]} or out.ench
         for s, e in self.ctx.default_ench(out).items():
@@ -187,9 +227,7 @@ class Optimizer:
         g = start.copy()
         for s, k in pieces.items():
             g.items[s] = k
-        for a, b in ((10, 11), (12, 13)):
-            if g.items[a] and g.items[b] and self.ctx.clash(g.items[a][0], g.items[b][0]):
-                g.items[b] = None
+        g.items = self.ctx.limits.trim(g.items, first=sorted(pieces))
         return self.refill(g, vec)
 
     def seeds(self, vec, start=None, start_label="seed_from"):
@@ -227,8 +265,7 @@ class Optimizer:
         for s in slots:
             for _, c in self.best_suffix_by_id(s, vec).values():
                 key = (c["id"], c["suffix"])
-                other = PAIRED.get(s)
-                if other is not None and g.items[other] and self.ctx.clash(g.items[other][0], c["id"]):
+                if not self.ctx.fits(g.items, s, c["id"]):
                     continue
                 n = f"s{s}|{key[0]}|{key[1]}"
                 named[n] = g.with_slot(s, key)
@@ -258,13 +295,12 @@ class Optimizer:
         for _, c in best.values():
             if c.get("setId") in climb_sets and c not in out:
                 out.append(c)
-        other = PAIRED.get(s)
         res = []
         for c in out:
             key = (c["id"], c["suffix"])
             if key == g.items[s]:
                 continue
-            if other is not None and g.items[other] and self.ctx.clash(g.items[other][0], c["id"]):
+            if not self.ctx.fits(g.items, s, c["id"]):
                 continue
             res.append(key)
         return res

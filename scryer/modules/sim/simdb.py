@@ -64,6 +64,11 @@ class SimDB:
     def limcat(self, iid):
         return (self.item(iid) or {}).get("limitCategory")
 
+    def limit_quantity(self, iid):
+        """How many items of the item's limit category may be worn at once, by the
+        db's limitQuantity; 1 when the db does not state it."""
+        return (self.item(iid) or {}).get("limitQuantity") or 1
+
     def unique(self, iid):
         return bool((self.item(iid) or {}).get("unique"))
 

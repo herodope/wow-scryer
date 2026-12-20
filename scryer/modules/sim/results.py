@@ -25,6 +25,7 @@ from datetime import date
 from . import harness
 from .consts import SLOT_LABELS, SLOTS, STAT_ARMOR, STAT_DEF, STAT_HP
 from .gear import Gear
+from .optimize import Limits
 from .paths import current
 from .rules import Rules, RulesError
 from .simdb import db
@@ -259,12 +260,21 @@ def rebase_rules(fid, ctx, old_data=None):
     if widened:
         raise ResultError(f"the new {rname} allows items the old one did not "
                            f"(e.g. {', '.join(sorted(set(widened))[:5])}); re-sim instead")
+    old_lim, new_lim = Limits(old), Limits(new)
+    raised = sorted({db().limcat(c["id"]) for c in ctx.pool if db().limcat(c["id"]) is not None
+                     and new_lim.quantity(c["id"]) > old_lim.quantity(c["id"])})
+    if raised:
+        raise ResultError(f"the new {rname} allows more items of limit categories "
+                          f"{', '.join(map(str, raised))}; re-sim instead")
     for name, r in res["sets"].items():
         g = Gear.from_json(r)
         for s, k in enumerate(g.items):
             if k and not new.allowed(ctx.cand(k), r["t05"], t05_set):
                 raise ResultError(f"{name}: {db().name(k[0])} ({SLOTS[s]}) is excluded by the "
                                    f"new {rname}; re-sim instead")
+        why = new_lim.over([k[0] for k in g.items if k])
+        if why:
+            raise ResultError(f"{name} wears {why} under the new {rname}; re-sim instead")
     removed = sorted({c["name"] for c in ctx.pool for t in (True, False)
                       if old.allowed(c, t, t05_set) and not new.allowed(c, t, t05_set)})
     for name in meta["sets"]:

@@ -13,6 +13,11 @@ Keys (all optional except faction):
   exclude_drop_difficulties  drop sources of these difficulties do not count.
   exclude_rep_factions       rep sources of these factions do not count.
   exclude_limit_categories   items in these limit categories are excluded.
+  limit_quantity             {category id: count}: how many items of that limit
+                             category the player may wear at once, where it
+                             depends on the character (708 Artisan's Tier: one
+                             after its quest, two at Honored). Unlisted
+                             categories use the item database's count.
   exclude_name_patterns      items whose name contains any are excluded.
   exclude_alliance_patterns  same, for enemy-faction PvP and rep names
                              (factionRestriction is often unset in db.json).
@@ -81,6 +86,14 @@ class Rules:
         self.faction = faction
         self.enemy = 3 - FACTION_CODE[faction]
         self.race = r.get("race", "RaceUndead")
+        try:
+            self.limit_quantity = {int(k): int(v) for k, v in (r.get("limit_quantity") or {}).items()}
+        except (TypeError, ValueError, AttributeError):
+            raise RulesError(f"{name}: limit_quantity must map limit category ids to counts, "
+                             'e.g. {"708": 1}') from None
+        if any(v < 1 for v in self.limit_quantity.values()):
+            raise RulesError(f"{name}: a limit_quantity count must be 1 or more "
+                             "(exclude_limit_categories excludes a category)")
         pats = r.get("exclude_alliance_patterns") or []
         self._enemy_rx = re.compile("|".join(map(re.escape, pats))) if pats else None
         self._quest_items = None

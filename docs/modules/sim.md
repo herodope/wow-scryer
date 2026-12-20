@@ -231,10 +231,22 @@ timed.
 Objectives: `tps`, `dps`, `dtps` (ties broken by TMI), `tmi` (ties broken by
 DTPS), `dtps_min_hp:<N>` (DTPS plus 0.1 per HP below N).
 
-The optimizer enforces what the sim does not: `limitCategory` (707 Pix
-Xizzix trinkets, 710 Watchers signets) and unique items across the ring and
-trinket pairs. `sim_job_result` lists items the rules excluded that rank above
-the chosen item by EP, with the rule that excluded each.
+The optimizer and the comparisons enforce what the sim does not, over every
+slot of the set: a unique item is worn once, and a limit category's items are
+worn up to the category's count (707 Pix Xizzix trinkets and 710 Watchers
+signets: one; 708 Artisan's Tier, legs, hands, shoulders and feet: see below).
+The count is the rules profile's `limit_quantity` for the category, else the
+item database's `limitQuantity`, else 1. `sim_compare` lists an item that
+would break a rule under skipped, with the reason. `sim_job_result` lists items
+the rules excluded that rank above the chosen item by EP, with the rule that
+excluded each.
+
+Artisan's Tier depends on the character: in game, a special quest unlocks one
+piece and Honored a second. Whether the second also needs a crafting
+profession is not known. The client's `ItemLimitCategory` 708 states 1, plus
+1 under a player condition the client does not ship; upstream's item database
+states 2. Set `"limit_quantity": {"708": 1}` in a rules profile for a
+character that may wear one.
 
 ## Rules profiles
 
@@ -285,7 +297,7 @@ python -m unittest tests.test_sim
 ```
 
 Objectives, seeds, paths, registration, error envelopes and the job runner
-run anywhere. The item database, rules, clash, harness and character tests
+run anywhere. The item database, rules, limits, harness and character tests
 read the built sim of the data_root the user's `SCRYER_DATA_ROOT` names,
 read-only, and skip without one; everything they write goes to a temporary
 data_root, with an invented rules profile and invented characters.

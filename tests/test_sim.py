@@ -1,6 +1,6 @@
 """sim module: objectives, seeds, paths, envelopes and registration, the job
 runner, and (when a built sim is present) the rules, item database quirks,
-clash rules, the harness and character gear.
+unique and limit-category rules, the harness and character gear.
 
 Every test works in a temporary data_root. The tests that need the sim read
 the checkout and bisrun of the data_root named by the user's SCRYER_DATA_ROOT,
@@ -37,6 +37,7 @@ FURY_VISOR = 20521      # warrior Sunken Temple quest reward
 BAND = 284716           # Band of the Better Half
 ELEMENTAL_FOCUS = 20682 # Elemental Focus Band
 GREATHELM = 226976      # Soulforge Greathelm (T0.5)
+ARTISAN = (273914, 273913, 273912)  # Justice Epaulets, Gloves, Legplates: limit category 708
 
 # An invented profile holding the exclusions the tests check.
 TEST_RULES = {"faction": "horde", "race": "RaceUndead", "exclude_limit_categories": [710],
@@ -245,16 +246,44 @@ class RulesTest(TempRoot):
 
 
 @unittest.skipUnless(HAVE_DB, "no built sim in the user's data_root")
-class ClashTest(TempRoot):
+class LimitsTest(TempRoot):
     real_sim = True
 
-    def test_limit_category_and_unique(self):
-        from scryer.modules.sim.optimize import Context
-        self.assertTrue(Context.clash(ACA, ACA))          # not unique, but limit category 707
-        self.assertTrue(Context.clash(ACA, WEAKNESS))     # same limit category
-        self.assertTrue(Context.clash(HOTS, HOTS))        # unique
-        self.assertFalse(Context.clash(HOTS, ACA))
-        self.assertFalse(Context.clash(None, ACA))
+    def limits(self, **extra):
+        from scryer.modules.sim.optimize import Limits
+        from scryer.modules.sim.rules import Rules
+        return Limits(Rules("t", data={**TEST_RULES, **extra}))
+
+    def test_unique_and_one_per_category(self):
+        lim = self.limits()
+        self.assertIsNotNone(lim.over([ACA, ACA]))        # not unique, but limit category 707
+        self.assertIsNotNone(lim.over([ACA, WEAKNESS]))   # same limit category
+        self.assertIsNotNone(lim.over([HOTS, HOTS]))      # unique
+        self.assertIsNone(lim.over([HOTS, ACA]))
+        self.assertIsNone(lim.over([None, ACA]))
+
+    def test_category_counted_over_every_slot(self):
+        # Artisan's Tier (708) pieces sit in shoulder, hands, legs and feet, not a pair.
+        items = [None] * 17
+        items[2], items[6] = (ARTISAN[0], 0), (ARTISAN[1], 0)
+        one, two = self.limits(limit_quantity={"708": 1}), self.limits(limit_quantity={"708": 2})
+        self.assertIsNotNone(one.over([ARTISAN[0], ARTISAN[1]]))
+        self.assertIsNone(two.over([ARTISAN[0], ARTISAN[1]]))
+        self.assertIsNotNone(two.placing(items, 8, ARTISAN[2]))   # a third piece
+        self.assertIsNone(two.placing(items, 6, ARTISAN[2]))      # replaces the hands piece
+        trimmed = two.trim([*items[:8], (ARTISAN[2], 0), *items[9:]], first=[8])
+        self.assertEqual([s for s, it in enumerate(trimmed) if it], [2, 8])
+
+    def test_quantity_defaults_to_the_db(self):
+        from scryer.modules.sim.simdb import db
+        self.assertEqual(self.limits().quantity(ARTISAN[0]), db().limit_quantity(ARTISAN[0]))
+        self.assertEqual(self.limits().quantity(HOTS), 1)
+
+    def test_bad_limit_quantity(self):
+        from scryer.modules.sim.rules import RulesError
+        for bad in ({"708": 0}, {"x": 1}, [708]):
+            with self.assertRaises(RulesError):
+                self.limits(limit_quantity=bad)
 
 
 # A T0.5 prot set as (id, suffix) per slot, and its enchants.
@@ -285,10 +314,10 @@ class HarnessTest(TempRoot):
                         harness.preset_path("prot_paladin"))
         self.assertIn("unknown spell school", o["Err"])
 
-    def _saved_result(self, rules):
+    def _saved_result(self, rules, gear=T05_GEAR):
         from scryer.modules.sim import results
         from scryer.modules.sim.gear import Gear
-        g = Gear([tuple(x) for x in T05_GEAR], T05_ENCH)
+        g = Gear([tuple(x) for x in gear], T05_ENCH)
         r = {**g.to_json(), "objective": "tps", "t05": True, "rules": rules.name,
              "rules_sha256": rules.sha256, "budget": "quick", "race": "RaceUndead",
              "eval": {"Dps": 1.0, "Tps": 2.0, "Dtps": 3.0, "Tmi": 4.0, "Cod": 0.0}, "final": []}
@@ -310,6 +339,29 @@ class HarnessTest(TempRoot):
         with self.assertRaisesRegex(results.ResultError, "allows items the old one did not"):
             results.rebase_rules(fid, ctx, stricter)
         self.assertEqual(results.load(fid)[0]["rules_sha256"], old.sha256)
+
+    def test_rebase_refuses_a_raised_limit_quantity(self):
+        # A higher count lets sets wear more of a category: a wider search space.
+        from scryer.modules.sim import api, results
+        from scryer.modules.sim.rules import Rules
+        fid = self._saved_result(Rules("test_rules"))
+        ctx = api.context("prot_paladin", "test_rules")
+        wider = SimpleNamespace(rules=Rules("test_rules", dict(TEST_RULES, limit_quantity={"707": 2})),
+                                pool=ctx.pool, cand=ctx.cand, t05_set=ctx.t05_set)
+        with self.assertRaisesRegex(results.ResultError, "more items of limit categories 707"):
+            results.rebase_rules(fid, wider, TEST_RULES)
+
+    def test_rebase_refuses_a_set_over_a_lowered_limit_quantity(self):
+        # Saved under a count of 2 with both 707 trinkets; the current profile allows 1.
+        from scryer.modules.sim import api, results
+        from scryer.modules.sim.rules import Rules
+        two = dict(TEST_RULES, limit_quantity={"707": 2})
+        gear = [list(x) for x in T05_GEAR]
+        gear[12], gear[13] = [ACA, 0], [WEAKNESS, 0]
+        fid = self._saved_result(Rules("test_rules", two), gear)
+        ctx = api.context("prot_paladin", "test_rules")
+        with self.assertRaisesRegex(results.ResultError, "limit category 707"):
+            results.rebase_rules(fid, ctx, two)
 
     def test_staleness(self):
         from scryer.modules.sim import results
