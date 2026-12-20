@@ -71,8 +71,9 @@ this trinket"), start from the character, not the preset:
   broken by TMI.
 - **Stamina's DTPS value is 0 by definition**: health does not reduce damage
   taken. Use TMI to value Stamina.
-- **TMI** is health-normalised spike damage. Lower is better; ties are broken
-  by DTPS.
+- **TMI** is health-normalised spike damage net of the tank healing in the
+  preset (its healing model). Lower is better; ties are broken by DTPS. A set
+  with a high CoD (chance of death) dies under that healing: say so.
 - `dtps_min_hp:<N>` minimises DTPS with a penalty of 0.1 DTPS per HP below N:
   the middle ground between a DTPS set and a TMI set.
 - **The preset boss deals no magic damage.** Use `tschool` (e.g. `shadow`) to

@@ -9,52 +9,63 @@
       "equipment":  {
        "items":  [
         {
-         "id":  250599
+         "id":  250599,
+         "enchant":  1503
         },
         {
-         "id":  275736
+         "id":  19426,
+         "enchant":  8218
         },
         {
-         "id":  272745
+         "id":  226969,
+         "enchant":  2488
         },
         {
-         "id":  18413
+         "id":  272411,
+         "enchant":  7667
         },
         {
-         "id":  250595
+         "id":  226992,
+         "enchant":  1892
         },
         {
-         "id":  16722
+         "id":  226985,
+         "enchant":  8214
         },
         {
-         "id":  279264
+         "id":  226990,
+         "enchant":  8206
         },
         {
-         "id":  250572
+         "id":  226986
         },
         {
-         "id":  12619
+         "id":  226988,
+         "enchant":  1503
         },
         {
-         "id":  279263
-        },
-        {
-         "id":  15855
+         "id":  287033,
+         "enchant":  929
         },
         {
          "id":  272409
         },
         {
-         "id":  19024
+         "id":  22339
         },
         {
-         "id":  272440
+         "id":  14557
         },
         {
-         "id":  17016
+         "id":  272437
         },
         {
-         "id":  18168
+         "id":  22383,
+         "enchant":  2564
+        },
+        {
+         "id":  19321,
+         "enchant":  863
         },
         {
          "id":  23203
@@ -66,17 +77,14 @@
        "foodId":  13935,
        "conjuredId":  12662,
        "explosiveId":  18588,
-       "mhImbueId":  20749,
+       "mhImbueId":  20750,
        "extraIds":  [
         10646,
-        12460,
-        10307
+        12460
        ],
        "elixirIds":  [
         21546,
         13454,
-        250337,
-        250338,
         250335,
         250341,
         13445,
@@ -96,7 +104,7 @@
         "classOptions":  {}
        }
       },
-      "talentsString":  "050050002-05302102213301531-502",
+      "talentsString":  "-05302102313501531-50233000201",
       "profession1":  "Engineering",
       "profession2":  "Enchanting",
       "rotation":  {
@@ -320,7 +328,7 @@
           },
           "castSpell":  {
            "spellId":  {
-            "spellId":  25903,
+            "spellId":  25902,
             "rank":  4
            }
           }
@@ -358,16 +366,17 @@
         }
        ]
       },
-      "reactionTimeMs":  100,
+      "reactionTimeMs":  150,
+      "reactionTimeMaxMs":  350,
       "inFrontOfTarget":  true,
       "distanceFromTarget":  5,
       "healingModel":  {
-       "hps":  2200,
-       "cadenceSeconds":  0.4,
-       "cadenceVariation":  1.2,
-       "absorbFrac":  0.02,
+       "hps":  550,
+       "cadenceSeconds":  0.63,
+       "cadenceVariation":  1.45,
+       "absorbFrac":  0.033,
        "burstWindow":  6,
-       "inspirationUptime":  0.25
+       "inspirationUptime":  0.53
       }
      }
     ],
@@ -392,7 +401,7 @@
    "leaderOfThePack":  true
   },
   "debuffs":  {
-   "judgementOfTheCrusader":  true,
+   "judgementOfTheCrusader":  "TristateEffectRegular",
    "judgementOfLight":  true,
    "judgementOfWisdom":  true,
    "curseOfElements":  true,
@@ -420,7 +429,6 @@
     "id":  31146,
     "name":  "Raid Target",
     "level":  63,
-    "mobType":  "MobTypeMechanical",
     "stats":  [
      0,
      0,
@@ -436,7 +444,7 @@
      0,
      0,
      0,
-     320,
+     337.47,
      0,
      0,
      0,
@@ -460,19 +468,26 @@
      0,
      0,
      0,
+     0,
      0
     ],
-    "minBaseDamage":  2601,
-    "damageSpread":  0.5,
-    "swingSpeed":  2,
+    "minBaseDamage":  5085.15,
+    "damageSpread":  0.116,
+    "swingSpeed":  3,
     "parryHaste":  true,
-    "canCrush":  true
+    "canCrush":  true,
+    "creatureMeleeDamageMod":  1.05
    }
-  ]
+  ],
+  "areaTypes":  [
+   "AreaTypeForestGrassland",
+   "AreaTypeMountainous"
+  ],
+  "zoneId":  16597
  },
  "simOptions":  {
   "iterations":  25000,
-  "randomSeed":  "2933327051"
+  "randomSeed":  "1"
  },
  "type":  "SimTypeIndividual"
 }

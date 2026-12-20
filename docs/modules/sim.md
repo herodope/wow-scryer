@@ -119,9 +119,15 @@ argument picks the spec.
 
 `preset` turns a full `.siml` setup into the RaidSimRequest JSON the site's
 individual sim sends, without the potions and conjured items the site adds for
-its APL. For the prot preset its output equals `config/presets/prot_paladin.json`
-except for the random seed. A new spec needs that JSON plus an entry in
-`config/specs.json`.
+its APL. A setup whose encounter names no target gets the fight the site starts
+in: the sim's preset Raid Target (`Default/Raid Target`, tuned for its content,
+block value 54), 180 s with 5 s variation, execute phases at 20% and 35%, in
+Hyjal Summit with its area types; what the setup's own encounter section sets
+wins. A new spec needs that JSON plus an entry in `config/specs.json`.
+
+bisrun reads a base request strictly: a field the sim renamed or retyped since
+the JSON was made stops the run with an error naming the file, instead of being
+dropped. After moving `SIM_PIN`, regenerate both presets.
 
 The sim runs APL rotations only. A `defaults.siml` with a `simple:` rotation
 (ret's) gets `TypeSimple`, which the site expands into an APL in TypeScript
@@ -129,11 +135,16 @@ and `preset` warns about. `config/presets/ret_paladin.siml` uses ret's
 `defaults.siml` and `apls/default.apl.siml` with `type apl`. For the default
 build (Unsealed Wrath, Retribution Aura, Crusader assigned) the site's
 expansion is that APL with its variables unchanged and no cooldown rows.
-Regenerate with:
+`config/presets/prot_paladin.siml` uses prot's `defaults.siml` unchanged.
+Regenerate both, from `config/presets/`, with:
 
 ```
+scryer sim preset prot_paladin.siml > prot_paladin.json
 scryer sim preset ret_paladin.siml > ret_paladin.json
 ```
+
+Go's JSON output varies its whitespace from run to run, so compare a
+regenerated preset by content, not bytes.
 
 `scryer sim preset` runs `bisrun preset` on a copy of the file in
 `data_root/sim/build/presets/`, where its `use "../../vendor/forever/..."`
@@ -256,6 +267,14 @@ documented one by one in `scryer/modules/sim/rules.py`; every key but
 profile is hashed as canonical JSON; every result and saved sim result
 records the hash.
 
+The sim's item database lists no source for some items, including new raid
+loot it has not sourced yet: at a7ab36f9, 46 epics of item level 70-75, such
+as Umbrinoth's Heart. `allow_unknown_source` (on by default) admits every
+unsourced item, so zone and difficulty exclusions do not reach these.
+`exclude_world_boe_epics` with a `max_unsourced_id` above every item id
+excludes all unsourced epics; check `sim_job_result`'s "source unknown" rows
+after a pin change.
+
 ## Saved sim results
 
 Saved results are previous data, never ground truth. A result is **stale**
@@ -289,6 +308,14 @@ stamp.
   with itself (Adaptive Combat Assistant is not unique but is limit category
   707).
 - The preset boss deals no magic damage; `tschool` models magic melee.
+- **TMI counts healing.** A tank's TMI windows take the health healed (the
+  player's healing model and regen) from the damage taken, so TMI and the
+  chance of death depend on the preset's `healingModel`: prot's is 550 HPS
+  against the Raid Target. Overhealing and raises of maximum health stay out.
+- **Health per Stamina is 15** beyond the first 20 points, which give 1 each.
+- The `trash62` encounter overrides the Raid Target's level, minimum damage,
+  health and duration; the target keeps its creature melee damage modifier
+  (1.05), which the sim treats as already part of the minimum damage.
 
 ## Tests
 

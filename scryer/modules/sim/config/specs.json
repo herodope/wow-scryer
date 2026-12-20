@@ -4,7 +4,7 @@
     "class": 2,
     "character": {"class": "paladin", "spec": "protection"},
     "preset": "prot_paladin.json",
-    "preset_source": "ui/specs/paladin/protection/defaults.siml",
+    "preset_source": "config/presets/prot_paladin.siml",
     "default_rules": "prot_v3",
     "default_metric": "tps",
     "pool": {

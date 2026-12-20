@@ -224,7 +224,7 @@ def sim_gear(gear="preset", spec=None, race=None, iterations=10000, targets=1,
         metrics_line(o, int(iterations)),
         f"active sets: {sets}",
         "(± is the standard error of each mean. DTPS counts melee damage taken only; "
-        "TMI is health-normalised spike damage.)"])
+        "TMI is health-normalised spike damage net of the preset's tank healing.)"])
 
 
 def stat_weights(gear="preset", metrics=("tps", "dps", "dtps", "tmi"), targets=(1,), iterations=8000,

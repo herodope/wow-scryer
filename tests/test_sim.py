@@ -291,7 +291,9 @@ T05_GEAR = [[226976, 0], [22403, 0], [226969, 0], [272411, 0], [226973, 0], [129
             [226975, 0], [226971, 0], [226972, 0], [287033, 0], [22339, 0], [272406, 0],
             [272437, 0], [13164, 0], [22332, 0], [13375, 0], [23203, 0]]
 T05_ENCH = {0: 2544, 8: 2544, 3: 7667, 4: 1891, 5: 7665, 6: 2613, 9: 1887, 14: 2504, 15: 7603}
-PROT_TALENTS = "050050002-05302102213301531-502"   # config/presets/prot_paladin.json
+# The shipped prot preset's talents, which the preset's own sims use.
+PROT_TALENTS = json.loads((paths.PRESETS_DIR / "prot_paladin.json").read_text(encoding="utf-8"))[
+    "raid"]["parties"][0]["players"][0]["talentsString"]
 RUNED_RING = 862                                   # random suffix options 13002, 13003, ...
 
 
@@ -308,6 +310,20 @@ class HarnessTest(TempRoot):
         self.assertEqual(lines[0], "siml 1")
         self.assertEqual(lines[1], "// test | header")   # // on line 2 is accepted; # is not
         self.assertEqual(Gear.from_siml(text, base).items, g.items)
+
+    def test_every_preset_loads_strictly(self):
+        for spec in harness.load_specs():
+            o = harness.one({"name": "x", "statsOnly": True}, harness.preset_path(spec))
+            self.assertEqual(o["Err"], "", spec)
+
+    def test_preset_with_an_outdated_field_is_refused(self):
+        # judgementOfTheCrusader was a bool before the sim made it a TristateEffect.
+        data = json.loads(harness.preset_path("prot_paladin").read_text(encoding="utf-8"))
+        data["raid"]["debuffs"]["judgementOfTheCrusader"] = True
+        old = self.root / "old_prot.json"
+        old.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaisesRegex(harness.SimError, "regenerate it with scryer sim preset"):
+            harness.one({"name": "x", "statsOnly": True}, old)
 
     def test_bad_job_reports_error(self):
         o = harness.one({"name": "x", "tschool": "Nope", "statsOnly": True},

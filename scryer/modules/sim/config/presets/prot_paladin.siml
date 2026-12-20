@@ -1,0 +1,9 @@
+siml 1
+spec protection_paladin
+// Source of prot_paladin.json: the spec's defaults, unchanged. They name no
+// encounter, so `preset` gives the fight the site starts a setup in: the sim's
+// Raid Target in Hyjal Summit, 180 s.
+//   scryer sim preset prot_paladin.siml > prot_paladin.json
+// The path below resolves from data_root/sim/build/presets/, where that
+// command runs this file.
+use "../../vendor/forever/ui/specs/paladin/protection/defaults.siml"

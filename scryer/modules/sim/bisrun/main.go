@@ -7,9 +7,9 @@
 //	bisrun -base config/presets/prot_paladin.json [-workers N] < jobs.jsonl
 //	bisrun preset vendor/forever/ui/specs/paladin/protection/defaults.siml > prot_paladin.json
 //
-// The base request is RaidSimRequest protojson, the format upstream's `wowsimcli sim --infile` reads. `preset`
-// builds that JSON from a full .siml setup the way the site's individual sim does, without the potions and conjured
-// items the site adds for its APL.
+// The base request is RaidSimRequest protojson, the format upstream's `wowsimcli sim --infile` reads, read strictly.
+// `preset` builds that JSON from a full .siml setup the way the site's individual sim does, without the potions and
+// conjured items the site adds for its APL; a setup whose encounter names no target gets the site's default fight.
 //
 // Known behaviour of the sim this harness does not correct:
 //   - ComputeStats GearStats includes base stats plus imbues. Callers subtract an empty-gear baseline; a main hand
@@ -178,8 +178,9 @@ func loadBase(path string) (*proto.RaidSimRequest, error) {
 		return nil, err
 	}
 	req := &proto.RaidSimRequest{}
-	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(data, req); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	// Strict: a field the sim renamed or retyped since the base was made fails here instead of being dropped.
+	if err := protojson.Unmarshal(data, req); err != nil {
+		return nil, fmt.Errorf("%s does not match this sim's protos (regenerate it with scryer sim preset): %w", path, err)
 	}
 	if req.SimOptions == nil || req.Raid == nil || req.Encounter == nil || len(req.Encounter.Targets) == 0 {
 		return nil, fmt.Errorf("%s: a base RaidSimRequest needs raid, encounter with a target, and simOptions", path)
@@ -371,6 +372,38 @@ func applyEncounter(enc *proto.Encounter, j Job) error {
 // preset prints the RaidSimRequest the site's individual sim sends for a full .siml setup: the player alone in the
 // first of five parties with its buffs and debuffs, against the setup's encounter. A ring enchant needs Enchanting,
 // so a player without it is simmed without ring enchants, as upstream does.
+// The encounter the site gives a setup whose encounter names no target (ui/sim/raid/encounter.ts
+// defaultEncounterProto): the sim's preset Default/Raid Target tuned for its content, as the site's raidTargetProto
+// is generated, with BlockValue 54; a 180 s fight with 5 s variation and the execute phases at 20 % and 35 %; Hyjal
+// Summit with its area types. What the setup's own encounter section sets wins.
+func siteDefaultEncounter(own *proto.Encounter) *proto.Encounter {
+	pt := core.GetPresetTargetWithPath("Default/Raid Target")
+	if pt == nil {
+		fail("the sim registers no preset target Default/Raid Target, so a setup without an encounter target has no default fight")
+	}
+	target := pt.TunedConfig()
+	for len(target.Stats) <= int(proto.Stat_StatBlockValue) {
+		target.Stats = append(target.Stats, 0)
+	}
+	target.Stats[proto.Stat_StatBlockValue] = 54
+	enc := &proto.Encounter{
+		Duration:             180,
+		DurationVariation:    5,
+		ExecuteProportion_20: 0.2,
+		ExecuteProportion_35: 0.35,
+		ZoneId:               16597, // Hyjal Summit
+		AreaTypes:            []proto.AreaType{proto.AreaType_AreaTypeForestGrassland, proto.AreaType_AreaTypeMountainous},
+	}
+	if own != nil {
+		if len(own.AreaTypes) > 0 {
+			enc.AreaTypes = nil // Merge appends a repeated field; the setup's own list replaces Hyjal's.
+		}
+		googleProto.Merge(enc, own)
+	}
+	enc.Targets = []*proto.Target{target}
+	return enc
+}
+
 func preset(path string) {
 	sim.RegisterAll()
 	f, err := siml.ReadFile(path)
@@ -409,7 +442,7 @@ func preset(path string) {
 	raid.Tanks = s.Tanks
 	raid.TargetDummies = s.TargetDummies
 	if s.Encounter == nil || len(s.Encounter.Targets) == 0 {
-		fail(path + " holds no encounter with a target; a preset must name its fight")
+		s.Encounter = siteDefaultEncounter(s.Encounter)
 	}
 	opts := &proto.SimOptions{Iterations: s.GetSettings().GetIterations(), RandomSeed: s.GetSettings().GetFixedRngSeed()}
 	if opts.Iterations == 0 {
