@@ -421,6 +421,27 @@ def check_kb(r: Report, ctx: Context, client) -> None:
     r.add("kb", "ok", detail, current=stats["current"], older=older)
 
 
+def check_sim(r: Report, ctx: Context) -> None:
+    """The sim module's build in data_root/sim: bisrun, its sha vs the pin, the item db."""
+    st = ctx.registry.modules.get("sim")
+    if st is None or st.state != "active":
+        r.add("sim build", "skip", "NOT MEASURED: the sim module is not active")
+        return
+    if ctx.config is None:
+        r.add("sim build", "skip", "NOT MEASURED: no config")
+        return
+    from scryer.modules.sim import build, paths
+    try:
+        status, detail, data = build.health(paths.SimPaths(Path(ctx.config.data_root)))
+    except Exception as exc:  # noqa: BLE001 - doctor reports, never raises
+        r.add("sim build", "warn", f"NOT MEASURED: {exc}")
+        return
+    if data.get("built") and data.get("sim_sha") and data["sim_sha"] != data["pin"]:
+        r.mismatches.append(f"sim built from {data['sim_sha'][:10]}; Scryer pins "
+                            f"{data['pin'][:10]}: scryer sim build")
+    r.add("sim build", status, detail, **data)
+
+
 def check_interface(r: Report, ctx: Context, client) -> None:
     derived = winpaths.interface_from_version(client.version) if client else None
     configured = ctx.config.interface if ctx.config else None
@@ -507,6 +528,7 @@ def run(ctx: Context) -> Report:
     check_luacheck(r, ctx)
     check_addons(r, ctx)
     check_kb(r, ctx, client)
+    check_sim(r, ctx)
     check_modules(r, ctx)
     return r
 

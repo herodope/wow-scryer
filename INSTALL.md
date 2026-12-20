@@ -23,9 +23,10 @@ folders only administrators may change. `scryer doctor` warns when it runs as ad
 | The WoW Forever client | game data, `scryer sync`, addons | Battle.net |
 | .NET 10 SDK | game data, `scryer sync` (it builds WTL) | dotnet.microsoft.com |
 | luacheck | addon lint (optional) | github.com/lunarmodules/luacheck releases, `luacheck.exe` |
+| about 800 MB of disk in the data folder | gear sims (optional) | step 7 downloads and builds the sim there |
 
 API answers work right after step 4. Game data and patch diffs work after
-step 6, once you have extracted a build.
+step 6, once you have extracted a build. Gear sims work after step 7.
 
 ## 2. Get Scryer
 
@@ -196,7 +197,44 @@ Scryer call do that and tell you when new hotfix data arrived, set
 [docs/datamine/sync.md](docs/datamine/sync.md) and
 [docs/datamine/wtl-setup.md](docs/datamine/wtl-setup.md).
 
-## 7. Check the install
+## 7. Gear sims (optional)
+
+The sim tools run [wowsims/forever](https://github.com/wowsims/forever) on
+your machine, built from source into the data folder. Nothing is installed
+system-wide and Scryer ships no sim binary.
+
+1. Build it once. This downloads Go and protoc into `sim\vendor\toolchains\`
+   (each download is checked against the sha256 Scryer pins), clones the sim at
+   the commit Scryer pins and builds the `bisrun` harness. It needs git and
+   about 800 MB: the sim checkout 126 MB, Go, protoc and their caches 646 MB,
+   `bisrun.exe` 31 MB. Measured on one machine: 79 s.
+
+   ```powershell
+   scryer sim build --setup-toolchains
+   ```
+
+2. Write a rules profile: a JSON file in `sim\rules\` that says which items
+   you accept. The smallest one names your faction:
+
+   ```powershell
+   New-Item -ItemType Directory -Force $env:LOCALAPPDATA\scryer\sim\rules
+   Set-Content -Encoding ascii $env:LOCALAPPDATA\scryer\sim\rules\horde.json '{"faction": "horde"}'
+   ```
+
+   Every key a profile can hold is in
+   [docs/modules/sim.md](docs/modules/sim.md#rules-profiles).
+
+3. Sim the spec's preset gear:
+
+   ```powershell
+   scryer sim sim --gear preset --iterations 2000
+   ```
+
+After a `git pull` that moves the sim's pin or changes the harness, `scryer
+doctor` reports `sim build` as stale; run `scryer sim build` (the toolchains
+stay in place). Sim results saved on the old sim then read as stale.
+
+## 8. Check the install
 
 ```powershell
 scryer doctor

@@ -111,8 +111,9 @@ flowchart LR
 - for game data and `scryer sync`: the WoW Forever client and the .NET 10 SDK,
   which builds wow.tools.local (WTL)
 - optional: luacheck, for addon lint
-- for gear sims: about 1 GB in the data folder for the sim, Go and protoc,
+- for gear sims: about 800 MB in the data folder for the sim, Go and protoc,
   which `scryer sim build --setup-toolchains` downloads and builds once
+  (79 s on one machine; INSTALL.md step 7)
 
 ## Install
 

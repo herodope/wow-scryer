@@ -275,6 +275,65 @@ class Builder:
         return info
 
 
+def health(p: SimPaths) -> tuple[str, str, dict]:
+    """doctor's sim check as (status, detail, data); reads files and runs git
+    and go version only, never builds.
+
+    ok: bisrun is built from the pin, from the checkout's HEAD, from the shipped
+    harness source and the checkout's item db. warn: not built, or any of those
+    differ; the detail names the command that fixes it. Missing toolchains are
+    named with the command that installs them; with bisrun current they do not
+    make the check warn (only a rebuild needs them).
+    """
+    b = Builder(p, log=lambda m: None)
+    info = read_build_info(p)
+    sha = info.get("sim_sha")
+    have_co = (p.checkout / "go.mod").exists()
+    need = b.required_go() if have_co else pins.GO_VERSION
+    gv = b.any_go_version()
+    tools = []
+    if not gv or vtuple(gv) < vtuple(need):
+        tools.append(f"Go >= {need}" + (f" (found {gv})" if gv else ""))
+    if not (b.protoc.exists() or shutil.which("protoc")):
+        tools.append("protoc")
+    if not (b.protoc_gen_go.exists() or shutil.which("protoc-gen-go")):
+        tools.append("protoc-gen-go")
+    cmd = "scryer sim build" + (" --setup-toolchains" if tools else "")
+    git_missing = shutil.which("git") is None
+    data = {"bisrun": str(p.bisrun), "built": p.bisrun.exists(), "sim_sha": sha,
+            "pin": pins.SIM_PIN, "db_json_sha256": info.get("db_json_sha256"),
+            "go": gv, "missing_toolchains": tools, "git": not git_missing}
+    git_note = "; git is not on PATH (the build clones the sim with it)" if git_missing else ""
+    if not p.bisrun.exists():
+        what = "not built" if not info else f"{p.bisrun.name} missing"
+        return "warn", f"{what}: run {cmd}{git_note}", data
+    head = None
+    if (p.checkout / ".git").exists() and not git_missing:
+        try:
+            head = b.sim_head()
+        except BuildError:
+            head = None
+    data["head"] = head
+    stale = []
+    if sha != pins.SIM_PIN:
+        stale.append(f"built from {(sha or '?')[:10]}, the pin is {pins.SIM_PIN[:10]}")
+    if head and sha and head != sha:
+        stale.append(f"the checkout is at {head[:10]}")
+    if info.get("bisrun_src_sha256") not in (None, source_sha256()):
+        stale.append("the shipped harness source changed")
+    db_now = sha256(p.db_json) if p.db_json.exists() else None
+    if db_now and info.get("db_json_sha256") and db_now != info["db_json_sha256"]:
+        stale.append("the sim item db changed")
+    db = (info.get("db_json_sha256") or "?")[:10]
+    if stale:
+        return "warn", f"bisrun is stale: {'; '.join(stale)}. Run {cmd}{git_note}", data
+    detail = f"bisrun built from {sha[:10]} (the pin), sim item db {db}"
+    if tools:
+        detail += (f"; toolchains not installed ({', '.join(tools)}): a rebuild needs "
+                   "scryer sim build --setup-toolchains")
+    return "ok", detail + git_note, data
+
+
 def read_build_info(p: SimPaths) -> dict:
     try:
         return json.loads(p.build_info.read_text(encoding="utf-8"))

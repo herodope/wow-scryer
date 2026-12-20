@@ -79,6 +79,7 @@ def _remember_rules(spec, name):
 def context(spec=None, rules=None, race=None, log=None, talents=None):
     spec = spec or DEFAULT_SPEC
     _spec_def(spec)
+    harness.require_built()     # a new install learns the build step before the rules step
     rname = rules or default_rules(spec)
     key = (spec, rname, race, talents or None, harness.build_info().get("sim_sha"))
     if key not in _ctx_cache or log is not None:

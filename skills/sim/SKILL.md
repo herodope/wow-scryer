@@ -33,7 +33,8 @@ optimize job id, `preset`, or `character:<key>`.
 
 When a tool says the sim is not built, tell the user to run
 `scryer sim build --setup-toolchains` once (it downloads Go and protoc into
-the data folder and builds; several minutes). When it says no rules profile
+the data folder and builds; about 800 MB and a minute or two, INSTALL.md
+step 7). When it says no rules profile
 exists, ask which items the user accepts (see Rules profiles).
 
 ## The user's own characters

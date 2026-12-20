@@ -37,8 +37,10 @@ requires.
 | `<data_root>/sim/pool/` | the per-spec item pool cache |
 | `<data_root>/sim/state.json` | the rules profile last used per spec |
 
-Disk use, measured on one machine: checkout 114 MB, toolchains with their Go
-module and build caches 686 MB, `bisrun.exe` about 30 MB.
+Disk use after a first build into an empty data_root, measured on one
+machine: 803 MB. The checkout is 126 MB, `vendor/toolchains/` 646 MB (Go 236 MB,
+GOCACHE 296 MB, the downloaded zips 79 MB, GOPATH 16 MB, protoc 13 MB) and
+`bisrun.exe` 31 MB. GOCACHE grows with later rebuilds.
 
 ## Build
 
@@ -73,11 +75,28 @@ The build:
    `db.bin` and the harness source). When the sim sha or the db changes, the
    pool cache is deleted.
 
-Measured: with the toolchains and checkout in place, building bisrun takes
-about 25 s. A first build with downloads has not been timed.
+Measured on one machine (12 threads): a first build into an empty data_root,
+downloads included, takes 79 s; with the toolchains and checkout in place,
+building bisrun takes about 25 s.
+
+A new install has no rules profile, so a sim needs one before it runs (see
+[Rules profiles](#rules-profiles)). When the sim is not built either, the
+tools say to build first.
 
 To follow upstream, change `SIM_PIN` and rebuild. Sim results simmed on the
 old sha then read as stale.
+
+`scryer doctor` reports the build as `sim build`:
+
+| Status | When | Detail names |
+|---|---|---|
+| ok | `bisrun.exe` is built from the pin, from the checkout's HEAD, from the shipped harness source and from the checkout's current `db.json` | the sim sha and the item db hash; missing toolchains, with `scryer sim build --setup-toolchains` (only a rebuild needs them) |
+| warn | not built | `scryer sim build --setup-toolchains`, or `scryer sim build` when the toolchains are in place |
+| warn | built from another sha than the pin, the checkout moved, the shipped harness source changed, or `db.json` changed | each reason and the same command |
+
+A sha other than the pin is also listed under doctor's mismatches. The check
+runs `git rev-parse` and `go version` and hashes `db.json` (3.4 MB); it never
+builds.
 
 ## The harness (`bisrun`)
 

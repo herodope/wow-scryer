@@ -155,13 +155,71 @@ class ModuleTest(TempRoot):
     def test_no_rules_profile_says_what_to_do(self):
         from scryer.modules.sim import api
         (self.p.rules / "test_rules.json").unlink()
+        self.p.bin.mkdir(parents=True)
+        self.p.bisrun.write_bytes(b"")      # built, as far as the rules check goes
         out = sim_mod.call(api.sim_gear, "preset")
         self.assertIn("No rules profiles", out["data"]["error"])
         self.assertIn("rules", out["next_step"])
 
+    def test_unbuilt_comes_before_no_rules(self):
+        # A new install has neither: it is told to build first.
+        from scryer.modules.sim import api
+        (self.p.rules / "test_rules.json").unlink()
+        out = sim_mod.call(api.sim_gear, "preset")
+        self.assertIn("scryer sim build", out["data"]["error"])
+
     def test_results_start_empty(self):
         from scryer.modules.sim import api
         self.assertEqual(api.results_list(), "no saved sim results")
+
+
+class BuildHealthTest(TempRoot):
+    """doctor's sim check on a temporary data_root (no build runs)."""
+
+    def _built(self, **info):
+        from scryer.modules.sim import build, pins
+        self.p.bin.mkdir(parents=True)
+        self.p.bisrun.write_bytes(b"")
+        base = {"sim_sha": pins.SIM_PIN, "db_json_sha256": "ab" * 32,
+                "bisrun_src_sha256": build.source_sha256()}
+        self.p.build_info.write_text(json.dumps({**base, **info}), encoding="utf-8")
+
+    def test_unbuilt_names_the_build_command(self):
+        from scryer.modules.sim import build
+        status, detail, data = build.health(self.p)
+        self.assertEqual(status, "warn")
+        self.assertIn("not built: run scryer sim build", detail)
+        self.assertFalse(data["built"])
+
+    def test_built_from_the_pin_is_ok(self):
+        from scryer.modules.sim import build
+        self._built()
+        status, detail, data = build.health(self.p)
+        self.assertEqual(status, "ok", detail)
+        self.assertIn("(the pin), sim item db abababab", detail)
+
+    def test_other_sha_is_stale(self):
+        from scryer.modules.sim import build
+        self._built(sim_sha="0" * 40)
+        status, detail, _ = build.health(self.p)
+        self.assertEqual(status, "warn")
+        self.assertIn("built from 0000000000, the pin is", detail)
+
+    def test_changed_harness_source_is_stale(self):
+        from scryer.modules.sim import build
+        self._built(bisrun_src_sha256="1" * 64)
+        status, detail, _ = build.health(self.p)
+        self.assertEqual(status, "warn")
+        self.assertIn("the shipped harness source changed", detail)
+
+    def test_changed_item_db_is_stale(self):
+        from scryer.modules.sim import build
+        self._built()
+        self.p.db_json.parent.mkdir(parents=True)
+        self.p.db_json.write_text("{}", encoding="utf-8")
+        status, detail, _ = build.health(self.p)
+        self.assertEqual(status, "warn")
+        self.assertIn("the sim item db changed", detail)
 
 
 class RunnerTest(TempRoot):

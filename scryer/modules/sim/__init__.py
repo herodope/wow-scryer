@@ -58,7 +58,7 @@ def _next_step(msg: str) -> str | None:
     if "scryer sim build" in msg:
         return ("Tell the user the sim is not built here: they run `scryer sim build "
                 "--setup-toolchains` once (downloads Go and protoc into the data folder, then "
-                "builds; several minutes), then retry.")
+                "builds; about 800 MB and a minute or two), then retry.")
     if "No rules profiles" in msg:
         return ("Tell the user no rules profile exists yet and ask which items they accept; a "
                 "profile is a JSON file in <data_root>/sim/rules/.")
