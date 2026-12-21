@@ -124,6 +124,73 @@ class PathsTest(unittest.TestCase):
     def test_specs_name_shipped_presets(self):
         for spec, sd in harness.load_specs().items():
             self.assertTrue((paths.PRESETS_DIR / sd["preset"]).is_file(), spec)
+            self.assertTrue((paths.PRESETS_DIR / sd["preset_source"]).is_file(), spec)
+
+
+class SpecFileTest(unittest.TestCase):
+    """config/specs/<spec>.toml: slots by name, toggles."""
+
+    def test_slots_by_name(self):
+        sd = harness.load_specs()["prot_paladin"]
+        self.assertEqual(sd["screen_slots"], [12, 14, 15, 16])
+        self.assertEqual(sd["close_call_slots"], [1, 3, 10, 11, 12, 13, 14, 15])
+        self.assertEqual(list(sd["enchant_options"])[:2], [0, 8])
+        self.assertEqual(sd["pool"]["main_hand"], ["one_hand"])
+        self.assertEqual(sd["weights"]["unit"], {"Tps": 5, "Dps": 5, "Tmi": 2})
+
+    def test_bad_values_are_refused(self):
+        from scryer.modules.sim import specs
+        raw = {"label": "X", "preset": "x.json", "default_metric": "dps",
+               "pool": {"phase": 1, "max_req_level": 60, "min_quality": 2, "min_ilvl": 1}}
+        self.assertEqual(specs.parse("x", raw)["toggles"], {})
+        for bad in ({"pool": {**raw["pool"], "main_hand": ["three_hand"]}},
+                    {"optimizer": {"screen_slots": ["elbow"]}},
+                    {"default_metric": "hps"},
+                    {"weights": {"stats": ["Luck"]}}):
+            with self.assertRaises(specs.SpecError, msg=bad):
+                specs.parse("x", {**raw, **bad})
+
+    def test_toggles(self):
+        from scryer.modules.sim import specs
+        sd = harness.load_specs()["prot_paladin"]
+        self.assertEqual(specs.toggles(sd), {"t05": True})
+        self.assertEqual(specs.toggles(sd, {"t05": "off"}), {"t05": False})
+        self.assertEqual(specs.toggles(sd, "t05=off"), {"t05": False})
+        self.assertEqual(specs.off_sets(sd, {"t05": False}), {1673: "T0.5"})
+        self.assertEqual(specs.off_sets(sd, {"t05": True}), {})
+        self.assertEqual(specs.toggles_suffix({"t05": False}), "not05")
+        with self.assertRaisesRegex(ValueError, "unknown set toggle 'tier9'"):
+            specs.toggles(sd, {"tier9": "on"})
+        with self.assertRaises(ValueError):
+            specs.toggles(sd, "t05")
+        # Records from before set toggles hold a bare t05 bool.
+        self.assertEqual(specs.toggles_of({"t05": False}), {"t05": False})
+        self.assertEqual(specs.toggles_of({"toggles": {"t05": True}, "t05": False}), {"t05": True})
+
+
+class RulesTemplateTest(unittest.TestCase):
+    def test_templates_need_a_race_and_load(self):
+        from scryer.modules.sim.rules import Rules, RulesError
+        for name in ("horde", "alliance"):
+            data = json.loads((paths.RULES_TEMPLATES_DIR / f"{name}.json").read_text(encoding="utf-8"))
+            self.assertEqual(data["faction"], name)
+            self.assertIn("exclude_enemy_patterns", data)
+            with self.assertRaisesRegex(RulesError, "race is required"):
+                Rules(name, data)
+            self.assertEqual(Rules(name, {**data, "race": "RaceHuman"}).race, "RaceHuman")
+
+    def test_faction_is_required(self):
+        from scryer.modules.sim.rules import Rules, RulesError
+        with self.assertRaisesRegex(RulesError, "faction"):
+            Rules("x", {"race": "RaceOrc"})
+
+    def test_one_enemy_pattern_key(self):
+        from scryer.modules.sim.rules import Rules, RulesError
+        old = Rules("x", {"faction": "horde", "race": "RaceOrc", "exclude_alliance_patterns": ["Marshal"]})
+        self.assertTrue(old._enemy_name("Marshal's Plate Boots"))
+        with self.assertRaisesRegex(RulesError, "exclude_enemy_patterns only"):
+            Rules("x", {"faction": "horde", "race": "RaceOrc", "exclude_alliance_patterns": [],
+                        "exclude_enemy_patterns": []})
 
 
 class ModuleTest(TempRoot):
@@ -159,7 +226,21 @@ class ModuleTest(TempRoot):
         self.p.bisrun.write_bytes(b"")      # built, as far as the rules check goes
         out = sim_mod.call(api.sim_gear, "preset")
         self.assertIn("No rules profiles", out["data"]["error"])
-        self.assertIn("rules", out["next_step"])
+        self.assertIn("scryer sim rules new", out["data"]["error"])
+        self.assertIn("rules new", out["next_step"])
+
+    def test_rules_new_from_a_template(self):
+        from scryer.modules.sim import api, rules
+        text = api.rules_new("mine", "alliance", "RaceDwarf")     # unbuilt: race checked later
+        self.assertIn("mine.json", text)
+        r = rules.Rules("mine")
+        self.assertEqual((r.faction, r.race), ("alliance", "RaceDwarf"))
+        with self.assertRaisesRegex(rules.RulesError, "exists"):
+            api.rules_new("mine", "alliance", "RaceDwarf")
+        with self.assertRaisesRegex(rules.RulesError, "no template"):
+            api.rules_new("other", "neutral", "RaceDwarf")
+        with self.assertRaisesRegex(rules.RulesError, "profile name"):
+            api.rules_new("../x", "horde", "RaceOrc")
 
     def test_unbuilt_comes_before_no_rules(self):
         # A new install has neither: it is told to build first.
@@ -290,13 +371,13 @@ class RulesTest(TempRoot):
         self.assertEqual(self.r.excluded_reason(self.cand(ELEMENTAL_FOCUS)), "item blocklist")
         self.assertEqual(self.r.excluded_reason(self.cand(SIGNET)), "limit category 710")
         self.assertEqual(self.r.excluded_reason(self.cand(FURY_VISOR)), "quest blocklist")
-        self.assertEqual(self.r.excluded_reason(self.cand(GREATHELM), t05=False, t05_set=1673),
+        self.assertEqual(self.r.excluded_reason(self.cand(GREATHELM), off={1673: "T0.5"}),
                          "T0.5 off")
         self.assertEqual(self.r.excluded_reason(self.cand(HOTS, suffix=5)), "random suffix")
 
     def test_allowed(self):
         for iid in (HOTS, ACA, GREATHELM):
-            self.assertIsNone(self.r.excluded_reason(self.cand(iid), t05=True, t05_set=1673), iid)
+            self.assertIsNone(self.r.excluded_reason(self.cand(iid), off={}), iid)
 
     def test_hash_is_stable(self):
         from scryer.modules.sim.rules import Rules
@@ -355,6 +436,62 @@ PROT_TALENTS = json.loads((paths.PRESETS_DIR / "prot_paladin.json").read_text(en
 RUNED_RING = 862                                   # random suffix options 13002, 13003, ...
 
 
+BLIGHT = 7959          # a two-handed polearm
+SHIELD = 13375         # off hand of T05_GEAR
+LIBRAM = 23203         # ranged of T05_GEAR
+
+
+@unittest.skipUnless(HAVE_SIM, "no built sim in the user's data_root")
+class TablesTest(TempRoot):
+    """What a spec can equip and be, from the sim's own tables (bisrun tables)."""
+
+    real_sim = True
+
+    def setUp(self):
+        super().setUp()
+        from scryer.modules.sim import tables
+        from scryer.modules.sim.simdb import db
+        self.t, self.db = tables, db()
+
+    def test_presets_name_their_class_and_spec(self):
+        p = self.t.player("prot_paladin")
+        self.assertEqual((p["className"], p["spec"], p["dualWield"]),
+                         ("ClassPaladin", "SpecProtectionPaladin", False))
+        self.assertEqual(self.t.player("ret_paladin")["spec"], "SpecRetributionPaladin")
+
+    def test_slots_follow_the_class_and_the_spec_hands(self):
+        fits = lambda iid, spec: self.t.slots_for(self.db.item(iid), spec)  # noqa: E731
+        self.assertEqual(fits(BLIGHT, "ret_paladin"), [14])    # paladins wield polearms
+        self.assertEqual(fits(BLIGHT, "prot_paladin"), [])     # prot fills one hand + shield
+        self.assertEqual(fits(SHIELD, "prot_paladin"), [15])
+        self.assertEqual(fits(SHIELD, "ret_paladin"), [])
+        self.assertEqual(fits(LIBRAM, "ret_paladin"), [16])
+        self.assertEqual(fits(HOTS, "prot_paladin"), [12, 13])
+
+    def test_race_must_fit_the_class(self):
+        self.t.check_race("prot_paladin", "RaceUndead")
+        with self.assertRaisesRegex(ValueError, "RaceOrc cannot be a Paladin"):
+            self.t.check_race("prot_paladin", "RaceOrc")
+        with self.assertRaisesRegex(ValueError, "unknown race"):
+            self.t.check_race("prot_paladin", "RaceMurloc")
+
+    def test_new_pairs_carry_a_note(self):
+        from scryer.modules.sim import api
+        self.assertIn("Undead paladins are valid in WoW Forever", api.race_label("RaceUndead", "prot_paladin"))
+        self.assertEqual(api.race_label("RaceHuman", "prot_paladin"), "RaceHuman")
+
+    def test_no_off_hand_beside_a_two_hander(self):
+        from scryer.modules.sim.optimize import Limits
+        from scryer.modules.sim.rules import Rules
+        lim = Limits(Rules("t", data=TEST_RULES))
+        items = [None] * 17
+        items[14] = (BLIGHT, 0)
+        self.assertIn("two-handed", lim.placing(items, 15, SHIELD))
+        items[14], items[15] = None, (SHIELD, 0)
+        self.assertIn("no off hand", lim.placing(items, 14, BLIGHT))
+        self.assertIsNone(lim.placing(items, 14, 22332))       # a one-hander
+
+
 @unittest.skipUnless(HAVE_SIM, "no built sim in the user's data_root")
 class HarnessTest(TempRoot):
     real_sim = True
@@ -392,7 +529,7 @@ class HarnessTest(TempRoot):
         from scryer.modules.sim import results
         from scryer.modules.sim.gear import Gear
         g = Gear([tuple(x) for x in gear], T05_ENCH)
-        r = {**g.to_json(), "objective": "tps", "t05": True, "rules": rules.name,
+        r = {**g.to_json(), "objective": "tps", "toggles": {"t05": True}, "rules": rules.name,
              "rules_sha256": rules.sha256, "budget": "quick", "race": "RaceUndead",
              "eval": {"Dps": 1.0, "Tps": 2.0, "Dtps": 3.0, "Tmi": 4.0, "Cod": 0.0}, "final": []}
         common = {"spec": "prot_paladin", "sim_sha": harness.build_info().get("sim_sha"),
@@ -421,7 +558,7 @@ class HarnessTest(TempRoot):
         fid = self._saved_result(Rules("test_rules"))
         ctx = api.context("prot_paladin", "test_rules")
         wider = SimpleNamespace(rules=Rules("test_rules", dict(TEST_RULES, limit_quantity={"707": 2})),
-                                pool=ctx.pool, cand=ctx.cand, t05_set=ctx.t05_set)
+                                pool=ctx.pool, cand=ctx.cand, sd=ctx.sd, toggles=ctx.toggles)
         with self.assertRaisesRegex(results.ResultError, "more items of limit categories 707"):
             results.rebase_rules(fid, wider, TEST_RULES)
 
@@ -522,10 +659,9 @@ class CharacterTest(TempRoot):
     def test_owned_items_fit_the_slot(self):
         bags = [{"id": 13164}, {"id": 226976}, {"id": 999999901}, {"id": 13164}]
         p = self.put(_export("Ser Vale", _t05_items()), bags=bags)
-        pool = harness.load_specs()["prot_paladin"]["pool"]
-        self.assertEqual(self.C.owned(p, 12, pool), ([(13164, 0)], [999999901]))  # trinket, once
-        self.assertEqual(self.C.owned(p, 0, pool)[0], [(226976, 0)])              # helm
-        self.assertEqual(self.C.owned(p, 1, pool)[0], [])
+        self.assertEqual(self.C.owned(p, 12, "prot_paladin"), ([(13164, 0)], [999999901]))  # trinket, once
+        self.assertEqual(self.C.owned(p, 0, "prot_paladin")[0], [(226976, 0)])              # helm
+        self.assertEqual(self.C.owned(p, 1, "prot_paladin")[0], [])
 
     def test_owned_items_include_the_bank(self):
         p = self.put(_export("Ser Vale", _t05_items()))
@@ -534,8 +670,7 @@ class CharacterTest(TempRoot):
                         "sections": {"bank": {"saved_at": 1764600001, "origin": "test"}}},
                        key=p["key"])
         p = self.store.find("Ser Vale")
-        pool = harness.load_specs()["prot_paladin"]["pool"]
-        self.assertEqual(self.C.owned(p, 12, pool), ([(13164, 0)], []))
+        self.assertEqual(self.C.owned(p, 12, "prot_paladin"), ([(13164, 0)], []))
         self.assertIn("bank", self.C.owned_source(p))
 
     @unittest.skipUnless(HAVE_SIM, "no built sim in the user's data_root")

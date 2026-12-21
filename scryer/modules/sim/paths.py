@@ -1,8 +1,10 @@
 """Where the sim module keeps its files.
 
 Shipped with the module (read-only):
-  config/specs.json          per-spec pool filters, enchant options, seed sets
+  config/specs/<spec>.toml   per-spec choices: preset, hands, weights, enchants, toggles
   config/presets/<spec>.json the base RaidSimRequest per spec
+  config/rules/<faction>.json rules profile templates
+  config/races.toml          the original game's race/class pairs
   bisrun/                    the Go batch harness source
 
 In the user's data_root, under sim/:
@@ -28,7 +30,8 @@ from pathlib import Path
 MODULE_DIR = Path(__file__).resolve().parent
 CONFIG_DIR = MODULE_DIR / "config"
 PRESETS_DIR = CONFIG_DIR / "presets"
-SPECS_FILE = CONFIG_DIR / "specs.json"
+SPECS_DIR = CONFIG_DIR / "specs"
+RULES_TEMPLATES_DIR = CONFIG_DIR / "rules"
 BISRUN_SRC = MODULE_DIR / "bisrun"
 EXE = ".exe" if os.name == "nt" else ""
 

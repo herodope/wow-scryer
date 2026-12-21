@@ -1,7 +1,7 @@
 """One-off sim questions: a set's metrics, item comparisons, close calls."""
 
 from . import weights as W
-from .consts import (ENCOUNTERS, SEED_COMPARE, SEED_SCREEN, SEED_STRIDE,
+from .consts import (ENCOUNTERS, PAIRED, SEED_COMPARE, SEED_SCREEN, SEED_STRIDE,
                      SLOTS, SPELL_SCHOOLS)
 from .simdb import db
 
@@ -27,11 +27,11 @@ def sim_gear(ctx, gear, iterations=10000, seed=SEED_COMPARE, **enc):
     return o
 
 
-def screen_slot(ctx, gear, slot, t05, iterations=1000, objective=None, **enc):
+def screen_slot(ctx, gear, slot, tog, iterations=1000, objective=None, **enc):
     """Sim every allowed candidate for a slot in gear, one seed. [(key, out)] best first."""
     pick = {}
     for c in ctx.pool:
-        if slot in c["slots"] and ctx.allowed(c, t05):
+        if slot in c["slots"] and ctx.allowed(c, tog):
             pick.setdefault(c["id"], (c["id"], c["suffix"]))
     named = {}
     for key in pick.values():
@@ -47,16 +47,18 @@ def screen_slot(ctx, gear, slot, t05, iterations=1000, objective=None, **enc):
     return out
 
 
-def top_candidates(ctx, gear, slot, n, objective, t05, **enc):
-    """The n most promising alternatives: full-sim screen for proc slots, EP otherwise."""
-    if slot in (ctx.sd.get("screen_slots") or []) or slot == 13:
-        return [k for k, _ in screen_slot(ctx, gear, slot, t05, objective=objective, **enc)[:n]]
+def top_candidates(ctx, gear, slot, n, objective, tog, **enc):
+    """The n most promising alternatives: a full-sim screen for the spec's screen
+    slots and their pairs, EP otherwise."""
+    screened = ctx.sd["screen_slots"]
+    if slot in screened or PAIRED.get(slot) in screened:
+        return [k for k, _ in screen_slot(ctx, gear, slot, tog, objective=objective, **enc)[:n]]
     w = W.measure(gear, ctx.base, ctx.race, iterations=2000, seeds=1, extra=enc,
-                  talents=ctx.talents)["w"]
+                  talents=ctx.talents, stats=ctx.sd["weights"]["stats"])["w"]
     vec = W.ep_vector(w, objective.metric)
     best = {}
     for c in ctx.pool:
-        if slot in c["slots"] and ctx.allowed(c, t05) and (c["id"], c["suffix"]) != gear.items[slot]:
+        if slot in c["slots"] and ctx.allowed(c, tog) and (c["id"], c["suffix"]) != gear.items[slot]:
             e = W.ep(c, vec)
             if c["id"] not in best or e > best[c["id"]][0]:
                 best[c["id"]] = (e, (c["id"], c["suffix"]))
@@ -113,13 +115,13 @@ def compare(ctx, gear, slot, alts, objective, iterations=4000, seeds=2, seed=SEE
             "base": base, "rows": rows, "skipped": skipped}
 
 
-def close_calls(ctx, gear, objective, t05, slots=(1, 3, 10, 11, 12, 13, 14, 15), n=4,
-                iterations=4000, **enc):
-    """Per slot, the best alternatives and how far behind the current item they are."""
+def close_calls(ctx, gear, objective, tog, slots=None, n=4, iterations=4000, **enc):
+    """Per slot (default: the spec's close_call_slots), the best alternatives and
+    how far behind the current item they are."""
     out = []
-    for s in slots:
+    for s in ctx.sd["close_call_slots"] if slots is None else slots:
         if not gear.items[s]:
             continue
-        alts = top_candidates(ctx, gear, s, n, objective, t05, **enc)
+        alts = top_candidates(ctx, gear, s, n, objective, tog, **enc)
         out.append(compare(ctx, gear, s, alts, objective, iterations=iterations, **enc))
     return out

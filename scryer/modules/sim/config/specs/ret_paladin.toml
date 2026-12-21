@@ -1,0 +1,52 @@
+# Retribution Paladin (the Unsealed Wrath build). Only choices live here: what
+# the class can equip, its races and whether the spec dual wields come from the
+# sim's own tables (bisrun tables). Slot names as in prot_paladin.toml.
+
+label = "Retribution Paladin"
+preset = "ret_paladin.json"
+preset_source = "ret_paladin.siml"
+character = { class = "paladin", spec = "retribution" }
+default_rules = "ret_v1"
+default_metric = "dps"
+
+[pool]
+phase = 1
+max_req_level = 60
+min_quality = 2
+min_ilvl = 45
+main_hand = ["two_hand"]
+off_hand = []
+
+[weights]
+stats = ["Str", "Agi", "Sta", "Int", "SP", "HolySP", "Spirit", "AP", "Hit", "Crit", "Exp",
+         "Def", "BlockR", "BlockV", "Dodge", "Parry", "Armor", "MP5"]
+unit = { tps = "SP", dps = "SP", tmi = "Sta" }
+
+[enchants]
+head = [2543, 1506, 1508, 2544]
+legs = [2543, 1506, 1508, 2544]
+neck = [904, 856, 8218]
+back = [849, 7667]
+chest = [1891, 7223, 7645]
+wrist = [2566, 1885, 7656, 7665]
+hands = [8206, 2564, 2563, 8207, 7646]
+feet = [1887]
+main_hand = [1900, 7940, 7943, 1896, 2646, 8215, 7662, 8211]
+
+[optimizer]
+screen_slots = ["trinket1", "main_hand", "ranged"]
+close_call_slots = ["neck", "back", "finger1", "finger2", "trinket1", "trinket2", "main_hand", "off_hand"]
+seed_sets = { pvp6_warlord = 2085, pvp6_champion = 2084 }
+climb_set_ids = [1673, 2084, 2085, 188]
+
+[toggles.t05]
+label = "T0.5"
+set_id = 1673
+default = "on"
+off_seed_sets = { lightforge = 188 }
+on_pieces.tank = ["Soulforge Faceguard", "Soulforge Pauldrons", "Soulforge Chestguards",
+                  "Soulforge Wristguards", "Soulforge Handguards", "Soulforge Waistguard",
+                  "Soulforge Legguards", "Soulforge Sabatons"]
+on_pieces.dps = ["Soulforge Greathelm", "Soulforge Spaulders", "Soulforge Breastplate",
+                 "Soulforge Bracers", "Soulforge Gauntlets", "Soulforge Belt",
+                 "Soulforge Legplates", "Soulforge Warboots"]

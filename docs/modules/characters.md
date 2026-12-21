@@ -146,7 +146,7 @@ install or update: WoW reads an addon's files at startup.
   enchant the sim's db does not hold is left out and listed. A random suffix
   is kept when the item's sim suffix options list it or its negation, else
   left out and listed.
-- Spec: the sim's `config/specs.json` entry whose `character` matches the profile's
+- Spec: the sim spec file (`config/specs/<spec>.toml`) whose `character` matches the profile's
   class and spec. With no match, pass `spec=`; a spec of another class is an
   error.
 - Race: the profile's (`Race` + the race name) unless `race=` is given.
@@ -154,7 +154,7 @@ install or update: WoW reads an addon's files at startup.
   for another spec of the class, the preset's.
 - Buffs, consumables, rotation and encounter stay the preset's.
 - `sim_compare(owned=true)` tries the stored bag and bank items that fit
-  the slot for the spec (the pool's slot rules), whatever the rules profile
+  the slot for the spec (the sim's class tables and the spec's hands), whatever the rules profile
   says, and lists stored items the sim's db does not hold.
 
 ## Setup

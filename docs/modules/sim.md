@@ -24,9 +24,11 @@ requires.
 | Where | Holds |
 |---|---|
 | `scryer/modules/sim/bisrun/` | the Go batch harness source (`main.go`, `go.mod`, `go.sum`) |
-| `scryer/modules/sim/config/specs.json` | per-spec pool filters, enchant options, seed sets |
+| `scryer/modules/sim/config/specs/<spec>.toml` | per-spec choices: preset, hands, weights, enchants, screen and seed sets, set toggles |
 | `scryer/modules/sim/config/presets/<spec>.json` | base RaidSimRequest per spec (protojson) |
-| `scryer/modules/sim/config/presets/ret_paladin.siml` | the setup `ret_paladin.json` is generated from |
+| `scryer/modules/sim/config/presets/<spec>.siml` | the setup each preset JSON is generated from |
+| `scryer/modules/sim/config/rules/<faction>.json` | rules profile templates (`horde`, `alliance`) |
+| `scryer/modules/sim/config/races.toml` | the original game's race/class pairs, for the "new in WoW Forever" note |
 | `<data_root>/sim/vendor/forever/` | the wowsims checkout, at the pin (`pins.py`) |
 | `<data_root>/sim/vendor/toolchains/` | Go, protoc, protoc-gen-go, GOPATH, GOCACHE |
 | `<data_root>/sim/build/bisrun/` | the harness copy the build compiles |
@@ -103,6 +105,7 @@ builds.
 ```
 bisrun -base <preset>.json [-workers N] < jobs.jsonl
 bisrun preset <setup>.siml
+bisrun tables [<preset>.json ...]
 ```
 
 Batch mode reads one JSON job per line and writes one result per line, in
@@ -132,9 +135,17 @@ Result: `Name, Dps, Tps, Dtps, Tmi, Cod, Hps, DpsSd, TpsSd, DtpsSd, TmiSd, Err,
 Final[], Gear[], Sets[], Items[], Siml`. `Final` and `Gear` are indexed by
 proto `Stat`.
 
-A spec's `character` entry in `config/specs.json` (`{"class": "paladin",
-"spec": "protection"}`, the exporter's names) is how a `character:` gear
-argument picks the spec.
+A spec file's `character` entry (`{ class = "paladin", spec = "protection" }`,
+the exporter's names) is how a `character:` gear argument picks the spec.
+
+`tables` prints the sim's equip and race tables from
+`sim/core/character_constants.go` as JSON, keyed by class id: armor types,
+weapon types with whether each can be two-handed, ranged weapon types and
+races (`ClassArmorTypeCapabilities`, `ClassWeaponTypeCapabilities`,
+`ClassRangedWeaponTypeCapabilities`, `ClassRaceCapabilities`), the specs
+that dual wield (`SpecCanDualWieldCapabilities`), every race name, and for each
+preset named its player's class, spec, dual-wield capability and race. The
+module runs it on the shipped presets once per process and bisrun build.
 
 `preset` turns a full `.siml` setup into the RaidSimRequest JSON the site's
 individual sim sends, without the potions and conjured items the site adds for
@@ -142,7 +153,7 @@ its APL. A setup whose encounter names no target gets the fight the site starts
 in: the sim's preset Raid Target (`Default/Raid Target`, tuned for its content,
 block value 54), 180 s with 5 s variation, execute phases at 20% and 35%, in
 Hyjal Summit with its area types; what the setup's own encounter section sets
-wins. A new spec needs that JSON plus an entry in `config/specs.json`.
+wins. A new spec needs that JSON plus a spec file (see [Specs](#specs)).
 
 bisrun reads a base request strictly: a field the sim renamed or retyped since
 the JSON was made stops the run with an error naming the file, instead of being
@@ -178,16 +189,21 @@ lines name the checkout. A bare file name is looked up in `config/presets/`.
 | `sim_weights` | `scryer sim weights --gear … [--targets 1,3,5,7]` | yes |
 | `sim_compare` | `scryer sim compare --gear … --slot … (--items … \| --top-n N)` | yes |
 | — | `scryer sim close-calls --gear …` | — |
-| `sim_optimize` | `scryer sim optimize --objective … --t05 on\|off [--wait]` | **no** |
+| `sim_optimize` | `scryer sim optimize --objective … [--sets t05=off] [--wait]` | **no** |
 | `sim_job_status`, `sim_job_result` | `scryer sim job [id]`, `scryer sim result <id>` | yes |
 | `sim_export` | `scryer sim export <job id \| result/set \| character:<key>>` | yes |
 | `sim_results_list`, `sim_results_get` | `scryer sim results [id[/set]]` | yes |
 | `sim_results_save` | `scryer sim save <job id> --topic …` | **no** |
 | — | `scryer sim rebase-rules <result id>` | — |
+| — | `scryer sim rules [show <name> \| new <name> --from <template> --race <race>]` | — |
 
 Gear arguments take `.gear.siml` text, a sim result set id
 (`2026-12-05_prot_tps/tps_t05`), an optimize job id, a `.siml` path (CLI),
-`character:<key>`, or `preset`. `character:<key>` is one of the user's
+`character:<key>`, or `preset`. Slots are `head`, `neck`, `shoulder`, `back`,
+`chest`, `wrist`, `hands`, `waist`, `legs`, `feet`, `finger1`, `finger2`,
+`trinket1`, `trinket2`, `main_hand`, `off_hand`, `ranged`; `libram`, `idol`,
+`totem`, `relic`, `wand`, `bow`, `gun`, `crossbow` and `thrown` also name the
+ranged slot, `shield` and `held` the off hand. `character:<key>` is one of the user's
 characters: its equipped gear, race and talents, with the spec inferred from
 it. `sim_compare` with `owned` (CLI `--owned`) tries that character's stored
 bag and bank items for the slot. Item arguments take names or ids from the
@@ -199,10 +215,14 @@ profile defaults to the last one used for that spec, else the spec's
 `default_rules`; `sim_compare` and `close-calls` default to the spec's
 `default_metric`.
 
-| Spec | Preset | Default rules | Default metric | Screened slots |
-|---|---|---|---|---|
-| `prot_paladin` | prot `defaults.siml` | `prot_v3` | `tps` | trinkets, main hand, shield, libram |
-| `ret_paladin` | `ret_paladin.siml` (Unsealed Wrath build, default APL) | `ret_v1` | `dps` | trinkets, two-hander, libram |
+| Spec | Preset | Hands | Default rules | Default metric | Screened slots | Set toggles |
+|---|---|---|---|---|---|---|
+| `prot_paladin` | prot `defaults.siml` | one-hander and shield | `prot_v3` | `tps` | trinkets, main hand, shield, libram | `t05` (Soulforge), on |
+| `ret_paladin` | `ret_paladin.siml` (Unsealed Wrath build, default APL) | two-hander | `ret_v1` | `dps` | trinkets, two-hander, libram | `t05` (Soulforge), on |
+
+A set toggle leaves a set in or out of the items the optimizer and
+`sim_compare`'s `top_n` consider: `sets={"t05": "off"}` on the MCP tools,
+`--sets t05=off` on the CLI. Unset toggles keep the spec's default.
 
 The default rules names are only defaults: a profile of that name exists only
 if the user made one. With no profile at all, the tools say so and name the
@@ -228,15 +248,18 @@ folder.
 
 1. Stat weights at the starting gear, for EP.
 2. Seeds: EP-greedy, or the given start set with disallowed slots refilled;
-   plus one seed per configured forced set (the PvP 6pc sets the rules allow;
-   Soulforge 8pc with T0.5 on, tank pieces for `dtps`/`tmi` and str/SP pieces
-   for `tps`/`dps`; Lightforge with T0.5 off). Over a start set, forced pieces
-   replace its slots, so the seed can reach a set bonus a one-slot climb
-   cannot.
-3. With T0.5 on and no `seed_from`, the newest non-stale sim result with the
-   same spec, rules and objective and T0.5 off is the start set.
-4. Screen: every allowed trinket, main hand, shield and libram simmed in the
-   first seed. Procs, on-use effects and weapon damage do not show up in EP.
+   plus one seed per forced set of the spec file: each `seed_sets` entry whose
+   pieces the rules all allow (the PvP 6pc sets), and per set toggle its
+   `on_pieces` while on (tank pieces for `dtps`/`tmi`, the others for
+   `tps`/`dps`: Soulforge 8pc) or its `off_seed_sets` while off (Lightforge).
+   Over a start set, forced pieces replace its slots, so the seed can reach a
+   set bonus a one-slot climb cannot.
+3. With a toggle on and no `seed_from`, the newest non-stale sim result with
+   the same spec, rules and objective and every toggle off is the start set.
+4. Screen: every allowed item of the spec's screen slots simmed in the first
+   seed. Procs, on-use effects and weapon damage do not show up in EP. A slot
+   whose pair is screened (`trinket2`, `finger2`, `off_hand`) climbs over the
+   pair's screen, for the items that fit it.
 5. Climb: per seed, in parallel, slot by slot in a shuffled order. Every
    candidate swap is simmed with one seed, and the best one that beats the
    current score by 0.05% is kept. Armor slots try the top EP candidates;
@@ -262,9 +285,10 @@ Objectives: `tps`, `dps`, `dtps` (ties broken by TMI), `tmi` (ties broken by
 DTPS), `dtps_min_hp:<N>` (DTPS plus 0.1 per HP below N).
 
 The optimizer and the comparisons enforce what the sim does not, over every
-slot of the set: a unique item is worn once, and a limit category's items are
-worn up to the category's count (707 Pix Xizzix trinkets and 710 Watchers
-signets: one; 708 Artisan's Tier, legs, hands, shoulders and feet: see below).
+slot of the set: a unique item is worn once, no off-hand item is worn beside
+a two-hander, and a limit category's items are worn up to the category's count
+(707 Pix Xizzix trinkets and 710 Watchers signets: one; 708 Artisan's Tier,
+legs, hands, shoulders and feet: see below).
 The count is the rules profile's `limit_quantity` for the category, else the
 item database's `limitQuantity`, else 1. `sim_compare` lists an item that
 would break a rule under skipped, with the reason. `sim_job_result` lists items
@@ -278,13 +302,62 @@ profession is not known. The client's `ItemLimitCategory` 708 states 1, plus
 states 2. Set `"limit_quantity": {"708": 1}` in a rules profile for a
 character that may wear one.
 
+## Specs
+
+`config/specs/<spec>.toml`, one file per spec, holds only choices; the keys
+are commented in `prot_paladin.toml`. What the class can equip, which races it
+can be and whether the spec dual wields come from the sim's tables (`bisrun
+tables`), read from the class and spec of the spec's preset.
+
+| Key | Holds |
+|---|---|
+| `label`, `preset`, `preset_source`, `character` | name, preset JSON, the `.siml` it is made from, the exporter's class and spec |
+| `default_rules`, `default_metric` | defaults when a call names none |
+| `[pool]` | `phase`, `max_req_level`, `min_quality`, `min_ilvl`; `main_hand` (`one_hand`, `two_hand`) and `off_hand` (`shield`, `held`, `one_hand`) |
+| `[weights]` | `stats` measured by `sim_weights` and the optimizer's EP; `unit`, the stat each metric is normalised to |
+| `[enchants]` | enchant effectIds per slot name, the first the default |
+| `[optimizer]` | `screen_slots`, `close_call_slots`, `seed_sets`, `climb_set_ids` |
+| `[toggles.<name>]` | `label`, `set_id`, `default`, `on_pieces.tank` / `.dps`, `off_seed_sets` |
+
+An item fits a slot as upstream's `canEquipItem` decides
+(`sim/core/bulk/item_rules.go`): rings and trinkets for everyone; a weapon
+when the class uses its weapon type, two-handed only where the class can, an
+off-hand weapon only for a dual-wield spec (shields and held items aside); a
+ranged item by ranged weapon type; armor up to the class's heaviest type, so
+an item the sim's db gives no armor type fits every class. Items with a class
+allowlist fit only those classes. The spec file's hands narrow this: prot
+fills a one-hander and a shield, ret a two-hander, so polearms are in ret's
+pool. "Plate only" stays a rules choice (`armor_slots_plate_only`): upstream
+lets paladins wear every armor type.
+
+The pool cache key holds a hash of the spec's `[pool]` choices and its
+class's tables, so a changed spec file recomputes the pool.
+
 ## Rules profiles
 
-`<data_root>/sim/rules/<name>.json`, the user's own; none ship. Keys are
-documented one by one in `scryer/modules/sim/rules.py`; every key but
-`faction` is optional, and a profile without `race` sims `RaceUndead`. A
+`<data_root>/sim/rules/<name>.json`, the user's own. Keys are documented one
+by one in `scryer/modules/sim/rules.py`; `faction` and `race` are required,
+every other key is optional. The race must be one the spec's class can be in
+the sim's race table; a pair the original game did not have (Undead paladins,
+the Skyborne races) prints with a note that it is valid in WoW Forever. A
 profile is hashed as canonical JSON; every result and saved sim result
 records the hash.
+
+Two templates ship in `config/rules/`, `horde` and `alliance`:
+
+```
+scryer sim rules new my_prot --from horde --race RaceUndead
+scryer sim rules show my_prot
+```
+
+A template excludes the enemy faction's items by name
+(`exclude_enemy_patterns`; `exclude_alliance_patterns` is read the same way)
+and the sim db's unsourced epics, and allows everything else; add the
+exclusions you want (raid zones, reputations, crafts, random suffixes). The
+patterns are substrings: at a7ab36f9 the horde list matches 506 items, 23 of
+them without a PvP source (crafted Sentinel's plate among them), and the
+alliance list 490, 11 without one (such as Boar Champion's Belt). Remove a
+pattern to keep such items.
 
 The sim's item database lists no source for some items, including new raid
 loot it has not sourced yet: at a7ab36f9, 46 epics of item level 70-75, such
@@ -351,7 +424,10 @@ data_root, with an invented rules profile and invented characters.
 ## Limits
 
 - Two specs are configured (`prot_paladin`, `ret_paladin`). Others need a
-  preset JSON (`scryer sim preset`) and a `config/specs.json` entry.
+  preset JSON (`scryer sim preset`) and a spec file in `config/specs/`.
+- A one-slot swap does not move between a two-hander and a one-hander with an
+  off hand: placing a two-hander beside an off-hand item, or an off-hand item
+  beside a two-hander, is refused.
 - `ret_paladin` sims the Unsealed Wrath build only. The Holy Shock build
   (`builds/holy_shock.siml` upstream) uses another APL and an item-swap set,
   and has no preset.

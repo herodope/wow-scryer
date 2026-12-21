@@ -3,10 +3,10 @@
 Steps, each simmed with one seed for every candidate (common random numbers):
   1. Stat weights at the starting gear, for EP.
   2. Seeds: EP-greedy (or a given set with disallowed slots refilled), plus a
-     forced-set seed per configured set (PvP 6pc; Soulforge 8pc when T0.5 is
-     on, tank pieces for dtps/tmi and str/SP pieces for tps/dps; Lightforge
-     when it is off).
-  3. Screen: every allowed trinket, weapon, shield and libram is simmed in the
+     forced-set seed per configured set (the spec's seed_sets, and per set
+     toggle: its on_pieces while on, tank pieces for dtps/tmi and the others
+     for tps/dps; its off_seed_sets while off).
+  3. Screen: every allowed item of the spec's screen slots is simmed in the
      first seed, because procs and on-use effects do not show up in EP.
   4. Climb: per seed, slot by slot in a shuffled order, sim every candidate
      swap and keep the best one that beats the current score by 0.05%. Seeds
@@ -15,8 +15,9 @@ Steps, each simmed with one seed for every candidate (common random numbers):
      chosen enchants, then one final sim at the budget's final iterations.
 
 Constraints the sim does not enforce and this module does, over the whole set:
-unique items, and limit categories (707 Pix Xizzix trinkets, 710 Watchers
-signets, 708 Artisan's Tier armor, ...) up to each category's count (Limits).
+unique items, limit categories (707 Pix Xizzix trinkets, 710 Watchers
+signets, 708 Artisan's Tier armor, ...) up to each category's count, and no
+off-hand item beside a two-hander (Limits).
 """
 
 import random
@@ -25,9 +26,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from . import harness, pool
+from . import harness, pool, specs, tables
 from . import weights as W
-from .consts import (BUDGETS, LOWER_BETTER, SEED_CLIMB, SEED_ENCH,
+from .consts import (BUDGETS, LOWER_BETTER, PAIRED, SEED_CLIMB, SEED_ENCH,
                      SEED_FINAL, SEED_SCREEN, SEED_WEIGHTS, SLOTS)
 from .gear import Gear
 from .simdb import db
@@ -70,6 +71,10 @@ class Limits:
 
     def placing(self, items, slot, iid):
         """Why iid cannot replace slot's item in items, or None."""
+        if slot == 15 and items[14] and _two_hand(items[14][0]):
+            return f"the main hand, {db().name(items[14][0])}, is two-handed"
+        if slot == 14 and items[15] and _two_hand(iid):
+            return f"a two-hander leaves no off hand for {db().name(items[15][0])}"
         return self.over([it[0] for s, it in enumerate(items) if it and s != slot] + [iid])
 
     def trim(self, items, first=()):
@@ -85,6 +90,10 @@ class Limits:
         return out
 
 
+def _two_hand(iid):
+    return (db().item(iid) or {}).get("handType") == tables.HAND_TWO
+
+
 class Context:
     """Spec, rules and pool: everything a sim question needs besides the gear."""
 
@@ -94,12 +103,16 @@ class Context:
         self.base = harness.preset_path(spec)
         self.rules = rules
         self.race = race or rules.race
+        tables.check_race(spec, self.race)
         self.talents = talents or None     # None: the preset's talents
         self.log = log
         self.pool = pool.load(spec, log)
         self.bykey = {(c["id"], c["suffix"]): c for c in self.pool}
-        self.t05_set = self.sd.get("t05_set")
         self.limits = Limits(rules)
+
+    def toggles(self, given=None):
+        """{name: on} for the spec's set toggles: defaults, then given."""
+        return specs.toggles(self.sd, given)
 
     def fits(self, items, slot, iid):
         """Whether iid can replace slot's item in items (Limits)."""
@@ -112,11 +125,11 @@ class Context:
                 j.setdefault("talents", self.talents)
         return harness.run(jobs, self.base, **kw)
 
-    def allowed(self, c, t05):
-        return self.rules.allowed(c, t05, self.t05_set)
+    def allowed(self, c, tog):
+        return self.rules.allowed(c, specs.off_sets(self.sd, tog))
 
-    def reason(self, c, t05):
-        return self.rules.excluded_reason(c, t05, self.t05_set)
+    def reason(self, c, tog):
+        return self.rules.excluded_reason(c, specs.off_sets(self.sd, tog))
 
     def cand(self, key):
         """Pool entry for (id, suffix); items outside the pool get a stub."""
@@ -134,12 +147,12 @@ class Context:
 
 
 class Optimizer:
-    def __init__(self, ctx, objective, t05, budget="quick", log=None, progress=None):
+    def __init__(self, ctx, objective, toggles, budget="quick", log=None, progress=None):
         if budget not in BUDGETS:
             raise ValueError(f"budget must be one of {', '.join(BUDGETS)}")
         self.ctx = ctx
         self.obj = objective
-        self.t05 = t05
+        self.toggles = dict(toggles)
         self.budget_name = budget
         self.b = BUDGETS[budget]
         self._lock = threading.Lock()
@@ -155,7 +168,7 @@ class Optimizer:
     # --- helpers ---------------------------------------------------------------
 
     def allowed_in(self, slot):
-        return [c for c in self.ctx.pool if slot in c["slots"] and self.ctx.allowed(c, self.t05)]
+        return [c for c in self.ctx.pool if slot in c["slots"] and self.ctx.allowed(c, self.toggles)]
 
     def best_suffix_by_id(self, slot, vec):
         best = {}
@@ -191,7 +204,7 @@ class Optimizer:
 
     def refill(self, g, vec):
         """Keep g's allowed items within the limits (earlier slots first); EP-fill the rest."""
-        items = [it if it and self.ctx.allowed(self.ctx.cand(it), self.t05) else None
+        items = [it if it and self.ctx.allowed(self.ctx.cand(it), self.toggles) else None
                  for it in g.items]
         keep = {s: it for s, it in enumerate(self.ctx.limits.trim(items)) if it}
         out = self.epgreedy(vec, keep)
@@ -207,7 +220,7 @@ class Optimizer:
         """
         out = {}
         for c in self.ctx.pool:
-            if c.get("setId") != set_id or not self.ctx.allowed(c, self.t05):
+            if c.get("setId") != set_id or not self.ctx.allowed(c, self.toggles):
                 continue
             if names is not None and c["name"] not in names:
                 continue
@@ -244,13 +257,15 @@ class Optimizer:
                 seeds[name] = self.with_pieces(start, pieces, vec)
             else:
                 self.log(f"seed {name}: skipped, {len(pieces)}/{total} pieces allowed")
-        if self.t05 and self.ctx.t05_set:
-            variant = "tank" if self.obj.metric in LOWER_BETTER else "dps"
-            names = set(sd["t05_variants"][variant])
-            pieces = self.set_pieces(self.ctx.t05_set, names)
-            seeds[f"t05_{variant}8"] = self.with_pieces(start, pieces, vec)
-        elif not self.t05:
-            for name, sid in (sd.get("no_t05_seed_sets") or {}).items():
+        variant = "tank" if self.obj.metric in LOWER_BETTER else "dps"
+        for tname, t in sd["toggles"].items():
+            if self.toggles.get(tname):
+                names = t["on_pieces"].get(variant)
+                if names:
+                    pieces = self.set_pieces(t["set_id"], set(names))
+                    seeds[f"{tname}_{variant}{len(names)}"] = self.with_pieces(start, pieces, vec)
+                continue
+            for name, sid in t["off_seed_sets"].items():
                 pieces = self.set_pieces(sid)
                 if pieces:
                     seeds[name] = self.with_pieces(start, pieces, vec)
@@ -285,7 +300,10 @@ class Optimizer:
     def cands_for(self, s, g, vec, n_armor):
         best = self.best_suffix_by_id(s, vec)
         ranked = [c for _, c in sorted(best.values(), key=lambda t: -t[0])]
-        scr = self.screen.get(12 if s == 13 else s)
+        scr = self.screen.get(s)
+        if scr is None and PAIRED.get(s) in self.screen:
+            # The pair's screen, for the items that fit this slot too.
+            scr = {k: o for k, o in self.screen[PAIRED[s]].items() if s in self.ctx.cand(k)["slots"]}
         if scr:
             keys = sorted(scr, key=lambda k: -self.obj.score(scr[k]))
             out = [self.ctx.cand(k) for k in keys][: self.b["screen_top"]]
@@ -379,7 +397,7 @@ class Optimizer:
             for c in self.ctx.pool:
                 if s not in c["slots"] or c["id"] in seen:
                     continue
-                why = self.ctx.reason(c, self.t05)
+                why = self.ctx.reason(c, self.toggles)
                 if why is None or why == "random suffix":
                     continue
                 gain = W.ep(c, vec) - chosen
@@ -403,7 +421,8 @@ class Optimizer:
         self.log(f"weights: measuring at {'the seed set' if start is not None else 'the preset gear'}, "
                  f"{b['weight_iters']} iterations")
         self.W = W.measure(wgear, self.ctx.base, self.ctx.race, iterations=b["weight_iters"],
-                           seed=SEED_WEIGHTS, seeds=1, talents=self.ctx.talents)["w"]
+                           seed=SEED_WEIGHTS, seeds=1, talents=self.ctx.talents,
+                           stats=self.ctx.sd["weights"]["stats"])["w"]
         vec = W.ep_vector(self.W, self.obj.metric)
 
         self.progress("seeds")
@@ -440,7 +459,7 @@ class Optimizer:
         st = harness.status()
         return {
             "kind": "optimize", "spec": self.ctx.spec, "objective": self.obj.name,
-            "metric": self.obj.metric, "t05": self.t05, "rules": self.ctx.rules.name,
+            "metric": self.obj.metric, "toggles": self.toggles, "rules": self.ctx.rules.name,
             "rules_sha256": self.ctx.rules.sha256, "budget": self.budget_name,
             "race": self.ctx.race, "talents": self.ctx.talents, "encounter": "boss",
             "sim_sha": st["sim_sha"],

@@ -8,7 +8,7 @@ description: WoW Forever gear sims run locally on wowsims/forever with Scryer's 
 Local wowsims/forever sims through Scryer's `sim_*` tools, or the same
 answers from the shell: `scryer sim <command>` (`scryer sim -h`). Reference:
 `docs/modules/sim.md`. `sim_status` lists the configured specs with their
-default rules profile and metric.
+default rules profile, metric and set toggles.
 
 ## Workflow
 
@@ -35,7 +35,8 @@ When a tool says the sim is not built, tell the user to run
 `scryer sim build --setup-toolchains` once (it downloads Go and protoc into
 the data folder and builds; about 800 MB and a minute or two, INSTALL.md
 step 7). When it says no rules profile
-exists, ask which items the user accepts (see Rules profiles).
+exists, tell the user to make one from a template (see Rules profiles) and ask
+which items they accept.
 
 ## The user's own characters
 
@@ -63,7 +64,14 @@ this trinket"), start from the character, not the preset:
 - `preset` gear is the spec's upstream default set. It ignores the rules, so
   do not compare it with an optimized set as if the optimized set were worse.
 - Race/class pairs new in WoW Forever (such as Undead paladins) are valid:
-  never flag them or re-sim as another race unless asked.
+  never flag them or re-sim as another race unless asked. The tools print
+  such a race with a note, and refuse a race the class cannot be.
+- **Set toggles** (`sets`, e.g. `{"t05": "off"}`) leave a set in or out of
+  what `sim_optimize` and `sim_compare`'s `top_n` consider. A toggle you do
+  not pass keeps the spec's default (`sim_status` lists them); say which
+  setting a result used.
+- What a spec can equip comes from the sim's own class tables (paladins
+  wield polearms and may wear any armor type); "plate only" is a rules choice.
 
 ## Metrics
 
@@ -83,7 +91,10 @@ this trinket"), start from the character, not the preset:
 ## Rules profiles
 
 The rules decide which items the optimizer may propose. They are the user's
-own files in `<data_root>/sim/rules/<name>.json`; none ship. Ask which profile
+own files in `<data_root>/sim/rules/<name>.json`, each naming a faction and a
+race. Templates ship for each faction; the user makes a profile with
+`scryer sim rules new <name> --from horde|alliance --race <race>` and adds
+exclusions. Never write a profile for the user unasked. Ask which profile
 applies, or default to the last one used for the spec (tools default to it,
 else the spec's `default_rules`) and name it in the answer. Never sim one
 spec under another spec's profile: a profile can carry spec rules (plate

@@ -213,15 +213,16 @@ system-wide and Scryer ships no sim binary.
    scryer sim build --setup-toolchains
    ```
 
-2. Write a rules profile: a JSON file in `sim\rules\` that says which items
-   you accept. The smallest one names your faction:
+2. Make a rules profile: a JSON file in `sim\rules\` that says which items
+   you accept. Start from your faction's template and your character's race
+   (a proto race name: `RaceUndead`, `RaceHuman`, `RaceDwarf`, ...):
 
    ```powershell
-   New-Item -ItemType Directory -Force $env:LOCALAPPDATA\scryer\sim\rules
-   Set-Content -Encoding ascii $env:LOCALAPPDATA\scryer\sim\rules\horde.json '{"faction": "horde"}'
+   scryer sim rules new my_rules --from horde --race RaceUndead
    ```
 
-   Every key a profile can hold is in
+   The template allows every item of your faction; add the exclusions you
+   want. Every key a profile can hold is in
    [docs/modules/sim.md](docs/modules/sim.md#rules-profiles).
 
 3. Sim the spec's preset gear:

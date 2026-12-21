@@ -6,7 +6,7 @@ import subprocess
 import threading
 
 from . import pins
-from .paths import PRESETS_DIR, SPECS_FILE, current, rel
+from .paths import PRESETS_DIR, current, rel
 
 # Sim concurrency is CPU-bound: one worker per core.
 WORKERS = os.cpu_count() or 2
@@ -62,20 +62,17 @@ def require_built():
 
 
 def preset_path(spec):
-    specs = load_specs()
-    if spec not in specs:
-        raise SimError(f"unknown spec {spec!r}; known: {', '.join(sorted(specs))}")
-    return PRESETS_DIR / specs[spec]["preset"]
-
-
-_specs = None
+    from . import specs
+    known = specs.load()
+    if spec not in known:
+        raise SimError(f"unknown spec {spec!r}; known: {', '.join(sorted(known))}")
+    return PRESETS_DIR / known[spec]["preset"]
 
 
 def load_specs():
-    global _specs
-    if _specs is None:
-        _specs = json.loads(SPECS_FILE.read_text(encoding="utf-8"))
-    return _specs
+    """{spec: spec dict} from config/specs/*.toml (specs.load)."""
+    from . import specs
+    return specs.load()
 
 
 def run(jobs, base, workers=None, on_result=None):

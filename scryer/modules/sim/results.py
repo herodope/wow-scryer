@@ -8,7 +8,8 @@ was simmed on, and reads as STALE when any of it no longer matches:
 
 Layout:
   meta.json     ids, hashes, budget, race, encounter, status "sim result", and
-                one summary entry per set (objective, t05, metrics, rules)
+                one summary entry per set (objective, toggles, metrics, rules);
+                sets saved before set toggles hold a bare t05 bool instead
   result.json   full per-set results: gear, enchants, eval, final stats
   summary.md    slot tables and metrics, for reading
   gear/<set>.gear.siml
@@ -17,12 +18,13 @@ Layout:
 A set is referenced as "<result id>/<set name>", e.g. 2026-12-05_prot_tps/tps_t05.
 """
 
+import itertools
 import json
 import re
 import shutil
 from datetime import date
 
-from . import harness
+from . import harness, specs
 from .consts import SLOT_LABELS, SLOTS, STAT_ARMOR, STAT_DEF, STAT_HP
 from .gear import Gear
 from .optimize import Limits
@@ -112,14 +114,14 @@ def resolve_set(ref):
     return Gear.from_json(r), meta["sets"].get(name, {}), meta, r
 
 
-def find_counterpart(spec, rules_name, objective, t05):
-    """Newest non-stale set with this spec, rules, objective and t05 setting."""
+def find_counterpart(spec, rules_name, objective, toggles):
+    """Newest non-stale set with this spec, rules, objective and set toggles."""
     for fid in ids():
         meta, res = load(fid)
         if meta.get("spec") != spec:
             continue
         for name, sm in meta.get("sets", {}).items():
-            if (sm.get("objective") == objective and sm.get("t05") is t05
+            if (sm.get("objective") == objective and specs.toggles_of(sm) == toggles
                     and (sm.get("rules") or meta.get("rules_profile")) == rules_name
                     and not staleness(meta, sm)):
                 return f"{fid}/{name}", Gear.from_json(res["sets"][name])
@@ -132,7 +134,7 @@ def find_counterpart(spec, rules_name, objective, t05):
 def _set_meta(r):
     e = r.get("eval", {})
     f = r.get("final") or []
-    return {"objective": r.get("objective"), "t05": r.get("t05"), "rules": r.get("rules"),
+    return {"objective": r.get("objective"), "toggles": specs.toggles_of(r), "rules": r.get("rules"),
             "rules_sha256": r.get("rules_sha256"), "budget": r.get("budget"),
             "metrics": {k: round(e[k], 2) for k in ("Dps", "Tps", "Dtps", "Tmi", "Cod") if k in e},
             "hp": f[STAT_HP] if len(f) > STAT_HP else None,
@@ -219,7 +221,8 @@ def write(fid, topic, sets, base, common, note=None, siml_texts=None, extra_file
 
 def save_job_result(result, topic, base, set_name=None):
     """Save one optimize job's result as a new sim result."""
-    name = set_name or f"{result['objective'].replace(':', '_')}_{'t05' if result['t05'] else 'not05'}"
+    suffix = specs.toggles_suffix(specs.toggles_of(result))
+    name = set_name or "_".join(x for x in (result["objective"].replace(":", "_"), suffix) if x)
     common = {k: result.get(k) for k in ("spec", "sim_sha", "db_json_sha256", "budget", "race", "encounter")}
     common.update(rules_profile=result["rules"], rules_sha256=result["rules_sha256"])
     return write(new_id(topic), topic, {name: result}, base, common)
@@ -233,7 +236,8 @@ def rebase_rules(fid, ctx, old_data=None):
 
     Sound means: the current profile only removes items compared with the one
     the result was simmed under (every pool item it allows, the old one
-    allowed too, with T0.5 on and off), and no saved set holds a removed item.
+    allowed too, under every combination of the spec's set toggles), and no
+    saved set holds a removed item.
     A set that was best over the old allowed items and is still allowed is
     then still best over the new ones. Anything else raises: re-sim instead.
 
@@ -254,9 +258,11 @@ def rebase_rules(fid, ctx, old_data=None):
                            f"{', '.join(s[:8] for s in stamped)}")
     if new.sha256 == old.sha256:
         return f"{fid}: rules unchanged, nothing to do"
-    t05_set = ctx.t05_set
-    widened = [c["name"] for c in ctx.pool for t in (True, False)
-               if new.allowed(c, t, t05_set) and not old.allowed(c, t, t05_set)]
+    sd = ctx.sd
+    offs = [specs.off_sets(sd, dict(zip(sd["toggles"], v)))
+            for v in itertools.product((True, False), repeat=len(sd["toggles"]))]
+    widened = [c["name"] for c in ctx.pool for off in offs
+               if new.allowed(c, off) and not old.allowed(c, off)]
     if widened:
         raise ResultError(f"the new {rname} allows items the old one did not "
                            f"(e.g. {', '.join(sorted(set(widened))[:5])}); re-sim instead")
@@ -269,14 +275,14 @@ def rebase_rules(fid, ctx, old_data=None):
     for name, r in res["sets"].items():
         g = Gear.from_json(r)
         for s, k in enumerate(g.items):
-            if k and not new.allowed(ctx.cand(k), r["t05"], t05_set):
+            if k and not new.allowed(ctx.cand(k), specs.off_sets(sd, ctx.toggles(specs.toggles_of(r)))):
                 raise ResultError(f"{name}: {db().name(k[0])} ({SLOTS[s]}) is excluded by the "
                                    f"new {rname}; re-sim instead")
         why = new_lim.over([k[0] for k in g.items if k])
         if why:
             raise ResultError(f"{name} wears {why} under the new {rname}; re-sim instead")
-    removed = sorted({c["name"] for c in ctx.pool for t in (True, False)
-                      if old.allowed(c, t, t05_set) and not new.allowed(c, t, t05_set)})
+    removed = sorted({c["name"] for c in ctx.pool for off in offs
+                      if old.allowed(c, off) and not new.allowed(c, off)})
     for name in meta["sets"]:
         meta["sets"][name]["rules_sha256"] = new.sha256
         res["sets"][name]["rules_sha256"] = new.sha256

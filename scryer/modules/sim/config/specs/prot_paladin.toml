@@ -1,0 +1,60 @@
+# Protection Paladin. Only choices live here: what the class can equip, its
+# races and whether the spec dual wields come from the sim's own tables
+# (bisrun tables). Slots are named as in sim_compare: head, neck, shoulder,
+# back, chest, wrist, hands, waist, legs, feet, finger1, finger2, trinket1,
+# trinket2, main_hand, off_hand, ranged.
+
+label = "Protection Paladin"
+preset = "prot_paladin.json"            # config/presets/: the base RaidSimRequest
+preset_source = "prot_paladin.siml"     # config/presets/: what `scryer sim preset` makes it from
+character = { class = "paladin", spec = "protection" }   # the exporter's names, for character:<key>
+default_rules = "prot_v3"
+default_metric = "tps"
+
+[pool]
+phase = 1
+max_req_level = 60
+min_quality = 2
+min_ilvl = 45
+main_hand = ["one_hand"]                # one_hand | two_hand
+off_hand = ["shield"]                   # shield | held | one_hand (dual-wield specs only)
+
+[weights]
+# Stats sim_weights measures (proto Stat short names) and the unit stat per metric.
+stats = ["Str", "Agi", "Sta", "Int", "SP", "HolySP", "Spirit", "AP", "Hit", "Crit", "Exp",
+         "Def", "BlockR", "BlockV", "Dodge", "Parry", "Armor", "MP5"]
+unit = { tps = "SP", dps = "SP", tmi = "Sta" }
+
+[enchants]
+# Enchant effectIds the optimizer tries per slot, the first one the default.
+head = [1507, 1503, 1508, 2544, 1506]
+legs = [1507, 1503, 1508, 2544, 1506]
+back = [1889, 7667, 2622]
+chest = [1892, 1891, 7645]
+wrist = [1886, 8214, 7665, 1885]
+hands = [2613, 7646, 2563, 2564]
+feet = [929, 1887]
+main_hand = [1900, 2504, 7940, 2563, 2564]
+off_hand = [7663, 7603, 1886, 863, 7664]
+
+[optimizer]
+# Slots simmed item by item (procs, on-use effects and weapon damage do not show in EP);
+# a slot's pair (trinket2, finger2, off_hand) reuses its screen when not listed itself.
+screen_slots = ["trinket1", "main_hand", "off_hand", "ranged"]
+close_call_slots = ["neck", "back", "finger1", "finger2", "trinket1", "trinket2", "main_hand", "off_hand"]
+seed_sets = { pvp6_warlord = 2085, pvp6_champion = 2084 }   # forced-set seeds, when every piece is allowed
+climb_set_ids = [1673, 2084, 2085, 188]                    # set pieces the climb always tries
+
+# A set toggle: sets={"t05": "on"|"off"} on sim_optimize and sim_compare.
+[toggles.t05]
+label = "T0.5"
+set_id = 1673                       # Soulforge Armor
+default = "on"
+off_seed_sets = { lightforge = 188 }   # forced-set seeds while the toggle is off
+# Forced-set seed while on: the tank pieces for dtps/tmi objectives, the others for tps/dps.
+on_pieces.tank = ["Soulforge Faceguard", "Soulforge Pauldrons", "Soulforge Chestguards",
+                  "Soulforge Wristguards", "Soulforge Handguards", "Soulforge Waistguard",
+                  "Soulforge Legguards", "Soulforge Sabatons"]
+on_pieces.dps = ["Soulforge Greathelm", "Soulforge Spaulders", "Soulforge Breastplate",
+                 "Soulforge Bracers", "Soulforge Gauntlets", "Soulforge Belt",
+                 "Soulforge Legplates", "Soulforge Warboots"]

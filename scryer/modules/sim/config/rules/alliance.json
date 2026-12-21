@@ -1,0 +1,7 @@
+{
+  "description": "Alliance template: every item an Alliance character can get, except Horde items and the sim db's unsourced epics. Add exclusions for what you will not farm (raid zones, reputations, crafts).",
+  "faction": "alliance",
+  "exclude_enemy_patterns": ["Scout's", "Senior Sergeant", "First Sergeant", "Stone Guard's", "Blood Guard", "Legionnaire", "Centurion", "Champion's", "General's", "Warlord", "Frostwolf", "Defiler's", "Outrider's", "Warsong", "of the Horde"],
+  "exclude_world_boe_epics": {"max_unsourced_id": 300000},
+  "allow_unknown_source": true
+}

@@ -6,6 +6,10 @@
 //
 //	bisrun -base config/presets/prot_paladin.json [-workers N] < jobs.jsonl
 //	bisrun preset vendor/forever/ui/specs/paladin/protection/defaults.siml > prot_paladin.json
+//	bisrun tables [preset.json ...] > tables.json
+//
+// `tables` prints the sim's equip and race tables (sim/core/character_constants.go) as JSON, and for each preset
+// named, its player's class and spec, so callers decide what a spec can equip from the sim's own rules.
 //
 // The base request is RaidSimRequest protojson, the format upstream's `wowsimcli sim --infile` reads, read strictly.
 // `preset` builds that JSON from a full .siml setup the way the site's individual sim does, without the potions and
@@ -26,6 +30,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"sync"
 
 	"github.com/wowsims/forever/sim"
@@ -97,6 +102,10 @@ func main() {
 			fail("usage: bisrun preset <defaults.siml>")
 		}
 		preset(os.Args[2])
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "tables" {
+		tables(os.Args[2:])
 		return
 	}
 	base := flag.String("base", "", "RaidSimRequest protojson used by jobs that name no base")
@@ -402,6 +411,87 @@ func siteDefaultEncounter(own *proto.Encounter) *proto.Encounter {
 	}
 	enc.Targets = []*proto.Target{target}
 	return enc
+}
+
+type WeaponCap struct {
+	Type    int32 `json:"type"` // proto.WeaponType
+	TwoHand bool  `json:"twoHand"`
+}
+
+type ClassCaps struct {
+	Name    string      `json:"name"`    // proto.Class name
+	Armor   []int32     `json:"armor"`   // proto.ArmorType, heaviest first
+	Weapons []WeaponCap `json:"weapons"` // proto.WeaponType the class can use, and whether two-handed
+	Ranged  []int32     `json:"ranged"`  // proto.RangedWeaponType
+	Races   []string    `json:"races"`   // proto.Race names
+}
+
+type PresetPlayer struct {
+	Class     int32  `json:"class"`
+	ClassName string `json:"className"`
+	Spec      string `json:"spec"` // proto.Spec name
+	DualWield bool   `json:"dualWield"`
+	Race      string `json:"race"`
+}
+
+// tables prints ClassArmorTypeCapabilities, ClassWeaponTypeCapabilities, ClassRangedWeaponTypeCapabilities,
+// ClassRaceCapabilities and SpecCanDualWieldCapabilities keyed by class id, every proto.Race name, and for each
+// preset path its first player's class, spec, dual-wield capability and race.
+func tables(presets []string) {
+	sim.RegisterAll()
+	out := struct {
+		Classes   map[int32]ClassCaps     `json:"classes"`
+		DualWield []string                `json:"dualWield"`
+		Races     []string                `json:"races"`
+		Presets   map[string]PresetPlayer `json:"presets"`
+	}{Classes: map[int32]ClassCaps{}, Presets: map[string]PresetPlayer{}}
+	for class, armor := range core.ClassArmorTypeCapabilities {
+		c := ClassCaps{Name: class.String(), Armor: []int32{}, Weapons: []WeaponCap{}, Ranged: []int32{}, Races: []string{}}
+		for _, a := range armor {
+			c.Armor = append(c.Armor, int32(a))
+		}
+		for wt, e := range core.ClassWeaponTypeCapabilities[class] {
+			c.Weapons = append(c.Weapons, WeaponCap{Type: int32(wt), TwoHand: e.CanUseTwoHand})
+		}
+		slices.SortFunc(c.Weapons, func(a, b WeaponCap) int { return int(a.Type - b.Type) })
+		for _, r := range core.ClassRangedWeaponTypeCapabilities[class] {
+			c.Ranged = append(c.Ranged, int32(r))
+		}
+		for _, r := range core.ClassRaceCapabilities[class] {
+			c.Races = append(c.Races, r.String())
+		}
+		out.Classes[int32(class)] = c
+	}
+	for spec, ok := range core.SpecCanDualWieldCapabilities {
+		if ok {
+			out.DualWield = append(out.DualWield, spec.String())
+		}
+	}
+	slices.Sort(out.DualWield)
+	for v := range proto.Race_name {
+		if v != 0 {
+			out.Races = append(out.Races, proto.Race(v).String())
+		}
+	}
+	slices.Sort(out.Races)
+	for _, path := range presets {
+		req, err := loadBase(path)
+		if err != nil {
+			fail(err.Error())
+		}
+		p := req.Raid.Parties[0].Players[0]
+		spec, err := core.PlayerProtoToSpecSafe(p)
+		if err != nil {
+			fail(path + ": " + err.Error())
+		}
+		out.Presets[path] = PresetPlayer{Class: int32(p.Class), ClassName: p.Class.String(), Spec: spec.String(),
+			DualWield: core.SpecCanDualWieldCapabilities[spec], Race: p.Race.String()}
+	}
+	b, err := json.MarshalIndent(out, "", " ")
+	if err != nil {
+		fail(err.Error())
+	}
+	fmt.Println(string(b))
 }
 
 func preset(path string) {

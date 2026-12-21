@@ -10,10 +10,12 @@ SLOT_LABELS = ["Head", "Neck", "Shoulder", "Back", "Chest", "Wrist", "Hands",
 SLOT_INDEX = {n: i for i, n in enumerate(SLOTS)}
 SLOT_ALIASES = {"ring1": 10, "ring2": 11, "finger 1": 10, "finger 2": 11,
                 "trinket 1": 12, "trinket 2": 13, "mainhand": 14, "mh": 14,
-                "offhand": 15, "oh": 15, "shield": 15, "libram": 16,
-                "relic": 16, "ring 1": 10, "ring 2": 11, "main hand": 14,
-                "off hand": 15}
-PAIRED = {10: 11, 11: 10, 12: 13, 13: 12}
+                "offhand": 15, "oh": 15, "shield": 15, "held": 15,
+                "libram": 16, "idol": 16, "totem": 16, "relic": 16, "wand": 16,
+                "bow": 16, "gun": 16, "crossbow": 16, "thrown": 16,
+                "ring 1": 10, "ring 2": 11, "main hand": 14, "off hand": 15}
+# Slots that take the same items: a slot with no screen of its own reuses its pair's.
+PAIRED = {10: 11, 11: 10, 12: 13, 13: 12, 14: 15, 15: 14}
 # Slots whose item type carries an armorType (cloaks are excluded: all cloth).
 ARMOR_SLOTS = {0, 2, 4, 5, 6, 7, 8, 9}
 

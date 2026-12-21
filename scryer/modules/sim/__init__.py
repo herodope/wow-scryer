@@ -4,7 +4,7 @@ MCP tools: sim_status, sim_gear, sim_weights, sim_compare, sim_optimize,
 sim_job_status, sim_job_result, sim_export, sim_results_list, sim_results_get,
 sim_results_save.
 CLI: scryer sim build|status|sim|weights|compare|close-calls|optimize|job|result|
-export|results|save|rebase-rules|preset (scryer sim -h).
+export|results|save|rebase-rules|rules|preset (scryer sim -h).
 
 The sim runs in the bisrun harness (bisrun/, built by `scryer sim build` into
 data_root/sim/bin) as a subprocess; no sim runs inside the Scryer process.
@@ -60,8 +60,9 @@ def _next_step(msg: str) -> str | None:
                 "--setup-toolchains` once (downloads Go and protoc into the data folder, then "
                 "builds; about 800 MB and a minute or two), then retry.")
     if "No rules profiles" in msg:
-        return ("Tell the user no rules profile exists yet and ask which items they accept; a "
-                "profile is a JSON file in <data_root>/sim/rules/.")
+        return ("Tell the user no rules profile exists yet: they run `scryer sim rules new <name> "
+                "--from horde|alliance --race <race>`, then add the exclusions they want. Ask "
+                "which items they accept rather than guessing.")
     if "character" in msg.lower() and ("snapshot" in msg or "no character" in msg):
         return "Call character_list and pick a character from it."
     return None
@@ -85,9 +86,10 @@ def register(host):
     configure(host.context)
 
     @host.tool("sim_status", title="Sim build and setup", description=(
-        "What is built (sim sha vs pin), the sim item db hash, rules profiles, specs with their "
-        "default rules and metric, budgets and recent jobs. Call when a sim errors, before "
-        "trusting a saved sim result, or to see which specs are configured."))
+        "What is built (sim sha vs pin), the sim item db hash, rules profiles and templates, "
+        "specs with their default rules, metric and set toggles, budgets and recent jobs. Call "
+        "when a sim errors, before trusting a saved sim result, or to see which specs are "
+        "configured."))
     def sim_status() -> dict:
         return call(api.status, verified="measured")
 
@@ -120,32 +122,37 @@ def register(host):
         "Swap alternatives into one slot of a gear set and report paired deltas on a metric "
         "(dps|tps|dtps|tmi|dtps_min_hp:N) with measured ± noise, plus the other metrics' deltas "
         "and each item's source. Give items (names or ids), top_n (best allowed under the rules "
-        "profile: a full-sim screen for trinkets/weapons/shields/librams, EP otherwise), or "
-        "owned=true with gear='character:<name>' to try the items in that character's stored bags "
-        "and bank that fit the slot (rules do not filter owned items). Slot: head, neck, ..., "
-        "finger1, finger2, trinket1, trinket2, main_hand, off_hand, ranged. metric defaults to "
-        "the spec's (sim_status lists it)."))
+        "profile: a full-sim screen for the spec's proc slots such as trinkets and weapons, EP "
+        "otherwise), or owned=true with gear='character:<name>' to try the items in that "
+        "character's stored bags and bank that fit the slot (rules do not filter owned items). "
+        "Slot: head, neck, ..., finger1, finger2, trinket1, trinket2, main_hand, off_hand, ranged "
+        "(libram, idol, totem, wand, bow, gun also name ranged). metric defaults to the spec's. "
+        "sets: the spec's set toggles for top_n, e.g. {\"t05\": \"off\"} (sim_status lists "
+        "them and their defaults)."))
     def sim_compare(gear: str, slot: str, items: list[str] | None = None,
                     top_n: int | None = None, metric: str | None = None, iterations: int = 4000,
-                    t05: bool = True, spec: str | None = None, race: str | None = None,
-                    encounter: str | None = None, targets: int = 1,
+                    sets: dict[str, str | bool] | None = None, spec: str | None = None,
+                    race: str | None = None, encounter: str | None = None, targets: int = 1,
                     tschool: str | None = None, rules_profile: str | None = None,
                     owned: bool = False) -> dict:
-        return call(api.compare_items, gear, slot, items, top_n, metric, iterations, t05,
+        return call(api.compare_items, gear, slot, items, top_n, metric, iterations, sets,
                     spec, race, encounter, targets, tschool, rules_profile, owned)
 
     @host.tool("sim_optimize", read_only=False, title="Start a gear optimization", description=(
         "Start a full gear optimization in the background and return its job id at once. "
-        "objective: tps|dps|dtps|tmi|dtps_min_hp:<HP>. t05: allow the Soulforge T0.5 set. "
-        "rules_profile: exclusion rules (default: the last one used for this spec). budget: "
-        "quick (~4 min on 12 threads) | standard | thorough. seed_from: optional gear (a sim "
-        "result set id, a job id, or 'character:<name>', which also sims that character's race "
-        "and talents) to start from; with t05 on and no seed_from, the matching no-T0.5 sim "
-        "result seeds it. Poll sim_job_status, then sim_job_result."))
-    def sim_optimize(objective: str, t05: bool, rules_profile: str | None = None,
-                     budget: str = "quick", seed_from: str | None = None,
-                     spec: str | None = None, race: str | None = None) -> dict:
-        return call(api.start_optimize, objective, t05, rules_profile, budget, seed_from,
+        "objective: tps|dps|dtps|tmi|dtps_min_hp:<HP>. sets: the spec's set toggles, e.g. "
+        "{\"t05\": \"off\"} to leave out the Soulforge T0.5 set (sim_status lists each spec's "
+        "toggles and defaults; unset ones keep the default). rules_profile: exclusion rules "
+        "(default: the last one used for this spec). budget: quick (~4 min on 12 threads) | "
+        "standard | thorough. seed_from: optional gear (a sim result set id, a job id, or "
+        "'character:<name>', which also sims that character's race and talents) to start from; "
+        "with a toggle on and no seed_from, the matching sim result with every toggle off seeds "
+        "it. Poll sim_job_status, then sim_job_result."))
+    def sim_optimize(objective: str, sets: dict[str, str | bool] | None = None,
+                     rules_profile: str | None = None, budget: str = "quick",
+                     seed_from: str | None = None, spec: str | None = None,
+                     race: str | None = None) -> dict:
+        return call(api.start_optimize, objective, sets, rules_profile, budget, seed_from,
                     spec, race, verified="measured")
 
     @host.tool("sim_job_status", title="Background job progress", description=(
@@ -220,6 +227,13 @@ def add_cli(sub, ctx):
     q.add_argument("--iterations", type=int, default=8000)
     q.add_argument("--encounter")
     q.add_argument("--tschool")
+    q = s.add_parser("rules", help="rules profiles: list, show <name>, new <name> --from "
+                                   "<template> --race <race>")
+    q.add_argument("action", nargs="?", choices=["list", "show", "new"], default="list")
+    q.add_argument("name", nargs="?")
+    q.add_argument("--from", dest="template", help="template: horde or alliance")
+    q.add_argument("--race", help="proto race, e.g. RaceUndead")
+    q.add_argument("--description")
     q = add("compare", "compare items in one slot")
     q.add_argument("--gear", required=True)
     q.add_argument("--slot", required=True)
@@ -227,17 +241,17 @@ def add_cli(sub, ctx):
     q.add_argument("--top-n", type=int)
     q.add_argument("--metric", help="default: the spec's default_metric")
     q.add_argument("--iterations", type=int, default=4000)
-    q.add_argument("--t05", default="on")
+    _sets_args(q)
     q.add_argument("--owned", action="store_true",
                    help="try the bag and bank items stored for --gear character:<name>")
     q = add("close-calls", "per slot, the best alternatives to the current item")
     q.add_argument("--gear", required=True)
     q.add_argument("--metric", help="default: the spec's default_metric")
-    q.add_argument("--t05", default="on")
+    _sets_args(q)
     q.add_argument("--iterations", type=int, default=4000)
     q = add("optimize", "start a gear optimization job")
     q.add_argument("--objective", required=True)
-    q.add_argument("--t05", required=True)
+    _sets_args(q)
     q.add_argument("--budget", default="quick")
     q.add_argument("--seed-from")
     q.add_argument("--wait", action="store_true", help="poll until the job finishes")
@@ -260,10 +274,21 @@ def add_cli(sub, ctx):
     p.set_defaults(_handler=_cli)
 
 
+def _sets_args(q):
+    import argparse
+    q.add_argument("--sets", help="set toggles, e.g. t05=off (sim status lists each spec's)")
+    q.add_argument("--t05", help=argparse.SUPPRESS)     # same as --sets t05=<on|off>
+
+
+def _sets(a):
+    parts = [f"t05={a.t05}"] if a.t05 else []
+    return ",".join(parts + ([a.sets] if a.sets else [])) or None
+
+
 def _shared_parser():
     import argparse
     shared = argparse.ArgumentParser(add_help=False)
-    shared.add_argument("--spec", help="spec key (sim status lists them; default prot_paladin)")
+    shared.add_argument("--spec", help="spec (sim status lists them; default prot_paladin)")
     shared.add_argument("--rules", help="rules profile in data_root/sim/rules/ (default: the last "
                                         "one used for this spec, else the spec's default_rules)")
     shared.add_argument("--race", help="proto race, e.g. RaceUndead (default: the profile's)")
@@ -308,6 +333,14 @@ def _run(a) -> int:
         return _build(a)
     if c == "preset":
         return _preset(a.siml)
+    if c == "rules":
+        if a.action == "new":
+            if not (a.name and a.template and a.race):
+                raise ValueError("scryer sim rules new <name> --from <template> --race <race>")
+            _print(api.rules_new(a.name, a.template, a.race, a.description))
+        else:
+            _print(api.rules_show(a.name if a.action == "show" else None))
+        return 0
     common = dict(spec=a.spec, race=a.race, rules=a.rules)
     if c == "status":
         _print(api.status())
@@ -319,11 +352,11 @@ def _run(a) -> int:
                                 a.iterations, encounter=a.encounter, tschool=a.tschool, **common))
     elif c == "compare":
         _print(api.compare_items(a.gear, a.slot, _csv(a.items), a.top_n, a.metric, a.iterations,
-                                 a.t05, owned=a.owned, **common))
+                                 _sets(a), owned=a.owned, **common))
     elif c == "close-calls":
-        _print(api.close_calls(a.gear, a.metric, a.t05, iterations=a.iterations, **common))
+        _print(api.close_calls(a.gear, a.metric, _sets(a), iterations=a.iterations, **common))
     elif c == "optimize":
-        jid, msg = api.start_optimize_job(a.objective, a.t05, a.rules, a.budget, a.seed_from,
+        jid, msg = api.start_optimize_job(a.objective, _sets(a), a.rules, a.budget, a.seed_from,
                                           a.spec, a.race)
         _print(msg)
         if a.wait:

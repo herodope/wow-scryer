@@ -17,8 +17,9 @@ health, is the metric that values Stamina.
 from . import harness
 from .consts import LOWER_BETTER, METRICS, SEED_STRIDE, SEED_WEIGHTS, STAT_NAMES, WEIGHT_DELTAS
 
-# Normalisation stat per metric: Sta = 1 for TMI, SP = 1 for TPS/DPS. DTPS is
-# reported per point (Stamina's DTPS weight is 0, so it cannot be the unit).
+# Normalisation stat per metric when the spec names none: Sta = 1 for TMI,
+# SP = 1 for TPS/DPS. DTPS is reported per point (Stamina's DTPS weight is 0,
+# so it cannot be the unit). A spec file's weights.unit overrides these.
 NORMALISE = {"Tmi": 2, "Tps": 5, "Dps": 5, "Dtps": None}
 
 
@@ -59,11 +60,17 @@ def measure(gear, base, race, iterations=8000, seed=SEED_WEIGHTS, stats=None,
             "iterations": iterations, "seeds": [seed + k * SEED_STRIDE for k in range(seeds)]}
 
 
-def normalised(w, metric):
-    """Weights for one metric, sign-flipped so bigger is better, and normalised."""
+def unit_stat(metric, units=None):
+    """The stat index a metric's weights are normalised to, or None."""
+    return (units or {}).get(metric, NORMALISE.get(metric))
+
+
+def normalised(w, metric, units=None):
+    """Weights for one metric, sign-flipped so bigger is better, and normalised
+    to the unit stat (units: the spec's {Metric: stat index})."""
     sign = -1 if metric in LOWER_BETTER else 1
     raw = {k: sign * v[metric] for k, v in w.items()}
-    unit = NORMALISE.get(metric)
+    unit = unit_stat(metric, units)
     un = STAT_NAMES.get(unit) if unit is not None else None
     if un and raw.get(un):
         return {k: v / raw[un] for k, v in raw.items()}, un

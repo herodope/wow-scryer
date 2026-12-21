@@ -14,7 +14,7 @@ database does not hold are left out and listed.
 from scryer.modules import characters as _characters
 from scryer.modules.characters import store as S
 
-from . import harness
+from . import harness, tables
 from .consts import SLOT_LABELS, SLOTS
 from .gear import Gear
 from .paths import current
@@ -48,7 +48,7 @@ def race(p):
 
 
 def sim_spec(p):
-    """The specs.json key whose "character" entry matches the profile's class and spec."""
+    """The spec whose spec file's "character" entry matches the profile's class and spec."""
     for key, sd in harness.load_specs().items():
         ch = sd.get("character") or {}
         if ch.get("class") == p.get("class") and ch.get("spec") == p.get("spec"):
@@ -98,11 +98,11 @@ def gear(p):
     return g, notes
 
 
-def owned(p, slot, spec_pool):
+def owned(p, slot, spec):
     """(keys, missing): (id, suffix) keys of the profile's stored bag and bank
-    items that fit slot for this spec, and the ids of stored items the sim's db
-    does not hold (consumables, trade goods and the like included)."""
-    from .pool import _slots_for
+    items that fit slot for this spec (tables.slots_for), and the ids of stored
+    items the sim's db does not hold (consumables, trade goods and the like
+    included)."""
     d = db()
     out, missing = [], []
     for it in S.owned_items(p):
@@ -110,7 +110,7 @@ def owned(p, slot, spec_pool):
         if not item:
             missing.append(it["id"])
             continue
-        slots = _slots_for(item, spec_pool) or []
+        slots = tables.slots_for(item, spec)
         if slot in slots:
             sfx, _ = _suffix(item, it.get("random_suffix") or 0)
             if (it["id"], sfx) not in out:

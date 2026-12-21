@@ -1,0 +1,19 @@
+# Race/class pairs of the original game, for marking a pair that is new in WoW
+# Forever: results print such a race with a note, because a reader who knows
+# Classic would take it for a mistake. Which pairs Forever allows comes from the
+# sim (ClassRaceCapabilities, via bisrun tables), not from this file.
+#
+# Source: upstream's ClassRaceCapabilities before commit be9b78805 ("[Core]
+# Forever racials, race/class combinations and the Skyborne"), without the
+# Draenei and Blood Elf entries, which the current table lists for no class.
+
+[classic]
+ClassWarrior = ["RaceHuman", "RaceDwarf", "RaceNightElf", "RaceGnome", "RaceOrc", "RaceUndead", "RaceTauren", "RaceTroll"]
+ClassPaladin = ["RaceHuman", "RaceDwarf"]
+ClassHunter = ["RaceDwarf", "RaceNightElf", "RaceOrc", "RaceTauren", "RaceTroll"]
+ClassRogue = ["RaceHuman", "RaceDwarf", "RaceNightElf", "RaceGnome", "RaceOrc", "RaceUndead", "RaceTroll"]
+ClassPriest = ["RaceHuman", "RaceDwarf", "RaceNightElf", "RaceUndead", "RaceTroll"]
+ClassShaman = ["RaceOrc", "RaceTauren", "RaceTroll"]
+ClassMage = ["RaceHuman", "RaceGnome", "RaceUndead", "RaceTroll"]
+ClassWarlock = ["RaceHuman", "RaceGnome", "RaceOrc", "RaceUndead"]
+ClassDruid = ["RaceNightElf", "RaceTauren"]

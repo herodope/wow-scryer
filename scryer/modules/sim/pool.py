@@ -1,58 +1,38 @@
 """Candidate item pool for one spec, with each item's exact stat vector.
 
-The pool holds every item the spec can equip at all (phase, level, class,
-slot, weapon type, minimum ilvl and quality). It is rule-independent: rules.py
-filters it per profile at use time.
+The pool holds every item the spec can equip at all: the sim's class rules
+(tables.py) narrowed by the spec file's hands, and the spec's phase, level,
+minimum ilvl and quality. It is rule-independent: rules.py filters it per
+profile at use time.
 
 Each entry's "st" is its ComputeStats GearStats with only that item equipped,
 minus the empty-gear GearStats. GearStats includes base stats and imbues, so
 the subtraction matters; a main hand still carries the preset's weapon oil
 (+36 SP on the prot preset), which is the same for every main hand.
 
-Cached at data_root/sim/pool/<spec>_<sim sha>_<db hash>.json; scryer sim build
-deletes the cache when the sim sha or db changes.
+Cached at data_root/sim/pool/<spec>_<sim sha>_<db hash>_<config hash>.json,
+the config hash covering the spec's pool choices and its class's tables;
+scryer sim build deletes the cache when the sim sha or db changes.
 """
 
+import hashlib
 import json
 
-from . import harness
-from .consts import ITEM_TYPE_SLOTS
+from . import harness, tables
 from .paths import current
 from .simdb import db
 
 
-def _slots_for(it, spec_pool):
-    t = it.get("type")
-    if t in ITEM_TYPE_SLOTS:
-        if t in (1, 3, 5, 6, 7, 8, 9, 10) and it.get("armorType", 0) not in spec_pool["armor_types"]:
-            return None
-        return ITEM_TYPE_SLOTS[t]
-    if t == 13:
-        oh = spec_pool.get("off_hand") or {}
-        mh = spec_pool.get("main_hand") or {}
-        if it.get("weaponType") in oh.get("weapon_types", []):
-            return [15]
-        if it.get("handType") in mh.get("hand_types", []) and it.get("weaponType") in mh.get("weapon_types", []):
-            return [14]
-    if t == 14 and it.get("rangedWeaponType") in (spec_pool.get("ranged") or {}).get("ranged_weapon_types", []):
-        return [16]
-    return None
-
-
 def candidates(spec):
-    s = harness.load_specs()[spec]
-    sp = s["pool"]
+    sp = harness.load_specs()[spec]["pool"]
     d = db()
     out = []
     for it in d.items.values():
         if it["phase"] != sp["phase"] or it.get("reqLvl", 0) > sp["max_req_level"]:
             continue
-        ca = it.get("classAllowlist")
-        if ca and s["class"] not in ca:
-            continue
         if it["quality"] < sp["min_quality"]:
             continue
-        slots = _slots_for(it, sp)
+        slots = tables.slots_for(it, spec)
         if not slots:
             continue
         ilvl = it["scalingOptions"].get("0", {}).get("ilvl", 0)
@@ -67,10 +47,18 @@ def candidates(spec):
     return out
 
 
+def config_hash(spec):
+    """What the pool depends on besides the sim and its db: the spec's pool
+    choices and its preset player's class tables."""
+    cfg = {"pool": harness.load_specs()[spec]["pool"], "player": tables.player(spec),
+           "class": tables.class_caps(spec)}
+    return hashlib.sha256(json.dumps(cfg, sort_keys=True).encode()).hexdigest()[:8]
+
+
 def cache_path(spec):
     info = harness.build_info()
     sha = (info.get("sim_sha") or "unbuilt")[:10]
-    return current().pool / f"{spec}_{sha}_{db().sha256[:10]}.json"
+    return current().pool / f"{spec}_{sha}_{db().sha256[:10]}_{config_hash(spec)}.json"
 
 
 def load(spec, log=print):
