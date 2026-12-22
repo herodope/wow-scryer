@@ -10,16 +10,6 @@ against whatever build is on disk and reports:
     FALSIFIED   the data contradicts what was recorded -- the finding is wrong,
                 or the world moved in a way nobody predicted
     UNCHECKABLE the data needed is missing
-    UNMEASURED  the check needs the live hotfix overlay and this build has none
-
-UNMEASURED exists because a missing overlay does not look missing. When the
-client has never run on a build, WTL has no DBCache.bin for it, and
-db2_hotfixed/ comes out byte-identical to db2/. Every "live" value then
-silently equals the client value. At 1.60.1.70009 that made #3 report RESOLVED
-("the ladder now ships in the client") while the client held the same 5 items
-as the build before -- "live-only: 0" only meant "no live data". Overlay
-presence is read from manifest.json: no table with hotfix_delta and none
-hotfix_only means no overlay.
 
 The recorded values are parsed out of the record where they are machine-readable
 (timestamps, record IDs, column names) so the doc stays authoritative and the
@@ -38,7 +28,6 @@ Usage:
 
 import argparse
 import csv
-import json
 import re
 import sys
 
@@ -47,16 +36,8 @@ from diff_hotfixes import key_index, load_csv
 
 csv.field_size_limit(min(sys.maxsize, 2**31 - 1))
 
-RESOLVED, UNRESOLVED, FALSIFIED, UNCHECKABLE, UNMEASURED = (
-    "RESOLVED", "UNRESOLVED", "FALSIFIED", "UNCHECKABLE", "UNMEASURED")
-
-# Vanilla honour-system rank titles, both factions.
-RANKS = [
-    "Grand Marshal", "Field Marshal", "Marshal", "Lieutenant Commander", "Knight-Lieutenant",
-    "Knight-Captain", "Knight-Champion", "Commander", "Lieutenant General", "General",
-    "High Warlord", "Warlord", "Blood Guard", "Legionnaire", "Centurion", "Champion",
-    "Stone Guard", "First Sergeant", "Master Sergeant", "Sergeant Major", "Sergeant",
-]
+RESOLVED, UNRESOLVED, FALSIFIED, UNCHECKABLE = (
+    "RESOLVED", "UNRESOLVED", "FALSIFIED", "UNCHECKABLE")
 
 
 def log(msg=""):
@@ -78,14 +59,7 @@ def parse_recorded(section):
     """Pull the machine-readable values out of the prose."""
     rec = {"parse_errors": []}
 
-    # Findings 1 and 2 are closed (the record's "Closed findings"): nothing to parse.
-
-    # Finding 3: "481 carry vanilla PvP rank titles"
-    # The doc wraps this across lines, so allow any whitespace run.
-    m = re.search(r"\*\*(\d[\d,]*)\s+carry\s+vanilla\s+PvP\s+rank\s+titles\*\*", section, re.S)
-    rec["pvp_count"] = int(m.group(1).replace(",", "")) if m else None
-    if rec["pvp_count"] is None:
-        rec["parse_errors"].append("finding 3: recorded rank-title count not parsed")
+    # Findings 1, 2 and 3 are closed (the record's "Closed findings"): nothing to parse.
 
     # Finding 4: the column name and its value
     m = re.search(r"`(Field_[\w]+)`", section)
@@ -111,8 +85,7 @@ def parse_stub_ids(claude_md):
 
     Checking these IDs is not the same as counting ClassID 4/SubclassID 0
     orphans: there are 1,128 such rows, and orphanhood is normal here. The
-    population figure is context; these IDs are the finding. Same
-    measurement-substitution trap as the 481-vs-927 rank-item split.
+    population figure is context; these IDs are the finding.
     """
     text = claude_md.read_text(encoding="utf-8")
     m = re.search(r"^## Retail contamination$(.*?)^## ", text, re.M | re.S)
@@ -134,19 +107,6 @@ class Build:
         self.out = config.build_out_dir(version)
         self.plain = self.out / "db2"
         self.hotfixed = self.out / "db2_hotfixed"
-        self.has_overlay = self._detect_overlay()
-
-    def _detect_overlay(self):
-        """True / False from manifest.json totals; None if it cannot be read."""
-        try:
-            m = json.loads((self.out / "manifest.json").read_text(encoding="utf-8"))
-            t = m["totals"]
-            return bool(t.get("hotfix_delta") or t.get("hotfix_only"))
-        except (OSError, ValueError, KeyError):
-            return None
-
-    NO_OVERLAY = ("  no hotfix overlay for this build: db2_hotfixed/ equals db2/, "
-                  "so the live side cannot be measured")
 
     def table(self, name, hotfixed=False):
         """(header, {id: row}) or (None, {}) when the table has no CSV."""
@@ -165,72 +125,6 @@ class Build:
 
 
 # --- checks -----------------------------------------------------------------
-
-
-def check_pvp(b, rec):
-    h_plain, plain = b.table("ItemSearchName")
-    h_hot, hot = b.table("ItemSearchName", hotfixed=True)
-    if h_hot is None:
-        return UNCHECKABLE, ["ItemSearchName not extracted"]
-
-    n_i = b.col(h_hot, "Display_lang")
-    if n_i is None:
-        return UNCHECKABLE, ["Display_lang column not found"]
-
-    # The recorded 481 counts MODERN-ID (>=100k) items that are live-only --
-    # i.e. the bulk-injected additions. Counting the whole table instead gives
-    # 927, which would read as "the ladder grew" on the next run and resolve
-    # this finding for the wrong reason. Match the recorded population exactly.
-    MODERN_ID_FLOOR = 100000
-
-    def rank_ids(rows, modern_only=True):
-        out = set()
-        for key, r in rows.items():
-            if n_i >= len(r):
-                continue
-            if modern_only and not (key.isdigit() and int(key) >= MODERN_ID_FLOOR):
-                continue
-            name = r[n_i]
-            for rank in RANKS:
-                if name.startswith(rank + "'s"):
-                    out.add(key)
-                    break
-        return out
-
-    in_client, in_live = rank_ids(plain), rank_ids(hot)
-    only_live = in_live - in_client
-    all_live = rank_ids(hot, modern_only=False)
-    recorded = rec.get("pvp_count")
-
-    notes = [
-        f"  modern-ID (>={MODERN_ID_FLOOR:,}) rank-titled items, the recorded population:",
-        f"    in client (db2/):                {len(in_client):,}",
-        f"    in live (db2_hotfixed/):         {len(in_live):,}",
-        f"    live-only, i.e. bulk-injected:   {len(only_live):,}",
-        f"  (whole table, all IDs, for context: {len(all_live):,} live)",
-    ]
-    if recorded is not None:
-        notes.append(f"  recorded in the findings record: {recorded:,} arrived by bulk injection")
-
-    if b.has_overlay is False:
-        # "live-only: 0" here means "no live data", not "nothing is live-only".
-        if recorded is not None and len(in_client) >= recorded:
-            return RESOLVED, notes + ["  the recorded population is in the CLIENT; staging is over"]
-        return UNMEASURED, notes + [b.NO_OVERLAY,
-                                    "  the client alone does not hold the ladder; whether it is still "
-                                    "staged live is unknown"]
-    if not only_live and in_client and (recorded is None or len(in_client) >= recorded):
-        return RESOLVED, notes + ["  the ladder now ships in the client; staging is over"]
-    if recorded is not None and len(only_live) > recorded:
-        return RESOLVED, notes + [
-            f"  the ladder grew ({recorded:,} -> {len(only_live):,} live-only); more ranks added"
-        ]
-    if recorded is not None and len(only_live) < recorded:
-        return FALSIFIED, notes + [
-            f"  fewer live-only rank items than recorded ({recorded:,} -> {len(only_live):,})",
-            "  some shipped in the client, or the bulk injection was rolled back",
-        ]
-    return UNRESOLVED, notes + ["  still live-only, same count as recorded"]
 
 
 def check_light_column(b, rec):
@@ -310,7 +204,6 @@ def check_contamination(b, rec):
 
 
 CHECKS = [
-    ("3. Vanilla PvP rank ladder", check_pvp),
     ("4. LightData column 055", check_light_column),
     ("5. Retail Item stubs in the client", check_contamination),
 ]
@@ -356,11 +249,6 @@ def main(argv=None):
     log("=" * 72)
     for err in rec["parse_errors"]:
         log(f"  parse warning: {err}")
-    if b.has_overlay is False:
-        log("  NO HOTFIX OVERLAY: db2_hotfixed/ equals db2/ for every table. Checks that")
-        log("  need live data report UNMEASURED. Log in on this build, re-extract, re-run.")
-    elif b.has_overlay is None:
-        log("  warning: manifest.json unreadable; cannot tell whether an overlay exists")
 
     tally = {}
     for title, fn in CHECKS:
@@ -379,8 +267,6 @@ def main(argv=None):
     log("  " + "  ".join(f"{k}: {v}" for k, v in sorted(tally.items())))
     if tally.get(FALSIFIED):
         log("  FALSIFIED findings contradict the findings record — update it.")
-    if tally.get(UNMEASURED):
-        log("  UNMEASURED is not UNRESOLVED: the data to decide was never loaded.")
     if tally.get(RESOLVED):
         log("  RESOLVED findings can be closed out and removed from 'Findings to verify'.")
     log("=" * 72)

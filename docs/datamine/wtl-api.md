@@ -1212,7 +1212,7 @@ question-mark icon) when `SpellMisc` has no row.
 > `single` (`DBCManager.cs:172`), and `FindRecords` itself calls the two-arg
 > `GetOrLoad`. There is no parameter to change this.
 >
-> That matters directly for finding #3 in the local findings record. ✅ measured: of 4,218
+> That matters for every hotfix-only item. ✅ measured: of 4,218
 > hotfix-only `ItemSparse` rows, `/dbc/tooltip/item/720` and `/item/286554`
 > both return **HTTP 200** with `name: "Unknown Item"`, `hasSparse: false`,
 > while `/item/25` gives `"Worn Shortsword"` and `/item/19019` gives
