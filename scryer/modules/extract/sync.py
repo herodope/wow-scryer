@@ -74,14 +74,19 @@ def step(title: str) -> None:
     log(BANNER)
 
 
-def confirm(prompt: str, dry: bool) -> None:
-    if dry:
-        log(f"  [dry-run] would prompt: {prompt}")
-        return
+def ask(prompt: str) -> bool:
+    """Wait for Enter; False when nobody can answer (stdin is not a terminal or at its end).
+
+    On Windows, stdin redirected from NUL passes isatty() and then reads EOF.
+    """
     if not sys.stdin.isatty():
-        raise Stop("this step needs you at the keyboard, but stdin is not a terminal. "
-                   "Run scryer sync from an interactive PowerShell window.")
-    input(f"\n  {prompt}\n  Press Enter when done... ")
+        return False
+    try:
+        input(f"\n  {prompt}\n  Press Enter when done... ")
+    except EOFError:
+        log("")
+        return False
+    return True
 
 
 def run(cfg, name: str, build: str | None, extra=(), dry: bool = False,
@@ -242,7 +247,7 @@ def wait_for_wtl(cfg, version: str, dry: bool) -> None:
         log(f"  [dry-run] WTL is {('serving ' + loaded) if loaded else why}; would wait up to "
             f"{WTL_WAIT} s for it to serve {version}")
         return
-    deadline, prompted = time.monotonic() + WTL_WAIT, False
+    deadline = None
     while True:
         loaded, why = pipeline.wtl_state(cfg)
         if loaded:
@@ -253,10 +258,11 @@ def wait_for_wtl(cfg, version: str, dry: bool) -> None:
                            f"scryer sync --build {version}.")
             log(f"  WTL is up, serving {loaded}")
             return
-        if not prompted:
-            confirm("Start WTL now (command above), then continue.", dry)
-            prompted = True
-        if time.monotonic() > deadline:
+        if deadline is None:
+            if not ask("Start WTL now (command above), then continue."):
+                log(f"  no keyboard: waiting up to {WTL_WAIT} s for WTL to serve {version}")
+            deadline = time.monotonic() + WTL_WAIT
+        elif time.monotonic() > deadline:
             raise Stop(f"WTL never became reachable ({why}). Check the run-wtl.ps1 window for errors.")
         time.sleep(5)
 

@@ -192,10 +192,15 @@ Cache file behaviour, measured on build 71139 (2026-12-02):
 ## scryer sync
 
 `scryer sync` brings the extracted game data up to date with the client.
-It runs from an interactive PowerShell window after Battle.net
-has finished patching, the client has been launched once and closed, and
-Battle.net is idle. `--dry-run` runs only `fetch_builds.py --dry-run` (reads
-the version service, writes nothing) and prints every other step.
+It runs after Battle.net has finished patching, the client has been launched
+once and closed, and Battle.net is idle. `--dry-run` runs only
+`fetch_builds.py --dry-run` (reads the version service, writes nothing) and
+prints every other step.
+
+When WTL does not answer, the sync prints how to start it and, in a terminal,
+waits for Enter; it then checks WTL every 5 s for up to 300 s. Without a
+keyboard (stdin redirected or at its end, as in a background job) it skips the
+prompt and checks for the same 300 s. Scryer never starts WTL itself.
 
 Both modes first capture the client's hotfix cache (see above).
 

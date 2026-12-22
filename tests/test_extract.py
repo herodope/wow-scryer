@@ -461,5 +461,65 @@ class SyncTest(Fixture):
         self.assertIn("run-wtl.ps1", hint)
 
 
+class WaitForWtlTest(unittest.TestCase):
+    """sync.wait_for_wtl with WTL answering after some probes and various stdins."""
+
+    def wait(self, states, stdin, clock=None):
+        probes = iter(states)
+        ticks = iter(clock or range(0, 10_000, 5))
+        out = io.StringIO()
+        with mock.patch.object(sync.pipeline, "wtl_state", lambda cfg: next(probes)), \
+                mock.patch.object(sync.pipeline, "start_hint", lambda cfg: "Start WTL."), \
+                mock.patch.object(sync.time, "sleep", lambda s: None), \
+                mock.patch.object(sync.time, "monotonic", lambda: next(ticks)), \
+                mock.patch.object(sys, "stdin", stdin), \
+                contextlib.redirect_stdout(out):
+            sync.wait_for_wtl(None, "1.60.1.71542", dry=False)
+        return out.getvalue()
+
+    @staticmethod
+    def stdin(tty: bool, text: str = ""):
+        s = io.StringIO(text)
+        s.isatty = lambda: tty
+        return s
+
+    DOWN, UP = (None, "not reachable"), ("1.60.1.71542", "ok")
+
+    def test_no_terminal_waits_without_prompting(self):
+        out = self.wait([self.DOWN, self.DOWN, self.UP], self.stdin(False))
+        self.assertIn("no keyboard: waiting up to", out)
+        self.assertIn("WTL is up, serving 1.60.1.71542", out)
+        self.assertNotIn("Press Enter", out)
+
+    def test_terminal_at_eof_waits(self):
+        # Windows: stdin redirected from NUL passes isatty() and reads EOF.
+        out = self.wait([self.DOWN, self.UP], self.stdin(True, ""))
+        self.assertIn("no keyboard: waiting up to", out)
+        self.assertIn("WTL is up", out)
+
+    def test_enter_then_wtl_comes_up(self):
+        out = self.wait([self.DOWN, self.DOWN, self.UP], self.stdin(True, "\n"))
+        self.assertIn("Press Enter", out)
+        self.assertNotIn("no keyboard", out)
+        self.assertIn("WTL is up", out)
+
+    def test_wait_starts_after_enter(self):
+        # A slow Enter (clock 0 -> 1000) does not use up the wait.
+        out = self.wait([self.DOWN, self.DOWN, self.UP], self.stdin(True, "\n"), clock=[1000, 1005])
+        self.assertIn("WTL is up", out)
+
+    def test_never_up_stops(self):
+        with self.assertRaisesRegex(sync.Stop, "never became reachable"):
+            self.wait([self.DOWN] * 3, self.stdin(False), clock=[0, sync.WTL_WAIT + 1])
+
+    def test_up_on_first_probe_never_prompts(self):
+        out = self.wait([self.UP], self.stdin(True, "\n"))
+        self.assertNotIn("Press Enter", out)
+
+    def test_other_build_stops(self):
+        with self.assertRaisesRegex(sync.Stop, "serving 1.60.1.71139"):
+            self.wait([("1.60.1.71139", "ok")], self.stdin(False))
+
+
 if __name__ == "__main__":
     unittest.main()
