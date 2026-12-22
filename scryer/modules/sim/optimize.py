@@ -485,11 +485,15 @@ class Optimizer:
         b = self.b
         self.progress("weights")
         wgear = start if start is not None else Gear.from_preset(self.ctx.base)
+        m = self.obj.metric
         self.log(f"weights: measuring at {'the seed set' if start is not None else 'the preset gear'}, "
-                 f"{b['weight_iters']} iterations")
-        self.W = W.measure(wgear, self.ctx.base, self.ctx.race, iterations=b["weight_iters"],
-                           seed=SEED_WEIGHTS, seeds=1, talents=self.ctx.talents,
-                           stats=self.ctx.sd["weights"]["stats"])["w"]
+                 f"{W.ep_how(m, b['weight_target'], b['weight_iters'])}")
+        r = W.for_ep(wgear, self.ctx.base, self.ctx.race, self.ctx.sd["weights"]["stats"], m,
+                     self.ctx.sd["weights"]["unit"], target=b["weight_target"],
+                     iterations=b["weight_iters"], talents=self.ctx.talents, seed=SEED_WEIGHTS)
+        self.W = r["w"]
+        self.log(f"weights: {r['seconds']:g} s, {min(r['samples'].values())}-"
+                 f"{max(r['samples'].values())} paired iterations per stat")
         vec = W.ep_vector(self.W, self.obj.metric)
 
         self.progress("seeds")

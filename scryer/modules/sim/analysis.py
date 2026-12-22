@@ -1,7 +1,7 @@
 """One-off sim questions: a set's metrics, item comparisons, close calls."""
 
 from . import weights as W
-from .consts import (DEFAULT_TARGET, ENCOUNTERS, METRICS, PAIRED, SEED_COMPARE, SEED_SCREEN,
+from .consts import (BUDGETS, DEFAULT_TARGET, ENCOUNTERS, METRICS, PAIRED, SEED_COMPARE, SEED_SCREEN,
                      SETTLE_Z, SLOTS, SPELL_SCHOOLS)
 from .simdb import db
 
@@ -59,8 +59,10 @@ def top_candidates(ctx, gear, slot, n, objective, tog, **enc):
     screened = ctx.sd["screen_slots"]
     if slot in screened or PAIRED.get(slot) in screened:
         return [k for k, _ in screen_slot(ctx, gear, slot, tog, objective=objective, **enc)[:n]]
-    w = W.measure(gear, ctx.base, ctx.race, iterations=2000, seeds=1, extra=enc,
-                  talents=ctx.talents, stats=ctx.sd["weights"]["stats"])["w"]
+    q = BUDGETS["quick"]
+    w = W.for_ep(gear, ctx.base, ctx.race, ctx.sd["weights"]["stats"], objective.metric,
+                 ctx.sd["weights"]["unit"], target=q["weight_target"], iterations=q["weight_iters"],
+                 extra=enc, talents=ctx.talents)["w"]
     vec = W.ep_vector(w, objective.metric)
     best = {}
     for c in ctx.pool:

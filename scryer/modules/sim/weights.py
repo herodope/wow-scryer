@@ -1,9 +1,22 @@
 """Stat weights by finite differences, and EP scoring of pool items.
 
-Each weight is (metric with +delta of one stat - metric of the base) / delta,
-simmed with one seed for every job (common random numbers), so the difference
-is paired. Two seeds are run and the weight is their mean; the noise figure is
-half their spread, i.e. a measured standard error of a two-sample mean.
+Two methods:
+
+upstream() runs the sim's own stat weights (bisrun weights, on
+core.StatWeights): per stat a run below and above the gear (±10 points; armor
+±100; a rating the step that buys 1 %; hit and expertise above only) at common
+seeds with labeled random streams, the weight the mean paired difference per
+point over both sides, to an EP ± target or a fixed count. Its noise is the
+standard error of that mean. sim_weights uses it.
+
+for_ep() picks upstream()'s target or count for an EP vector on one metric;
+the optimizer and the top_n / close-calls candidate lists use it.
+
+measure() is the two-seed method (sim_weights method="two-seed"): each weight is
+(metric with +delta of one stat - metric of the base) / delta, simmed with one
+seed for every job (common random numbers), so the difference is paired. Two
+seeds are run and the weight is their mean; the noise figure is half their
+spread, i.e. a measured standard error of a two-sample mean.
 
 Weights are local: the slope at the gear they were measured on. A capped stat
 (hit, for one) reads ~0 there and can be worth more on other gear. Always say
@@ -15,7 +28,9 @@ health, is the metric that values Stamina.
 """
 
 from . import harness
-from .consts import LOWER_BETTER, METRICS, SEED_STRIDE, SEED_WEIGHTS, STAT_NAMES, WEIGHT_DELTAS
+from .consts import (DEFAULT_EP_CI, DEFAULT_TARGET, EP_TARGET_METRICS, LOWER_BETTER, METRICS,
+                     SEED_STRIDE, SEED_WEIGHTS, STAT_INDEX, STAT_NAMES, WEIGHT_DELTAS,
+                     WEIGHTS_MAX_MULT)
 
 # Normalisation stat per metric when the spec names none: Sta = 1 for TMI,
 # SP = 1 for TPS/DPS. DTPS is reported per point (Stamina's DTPS weight is 0,
@@ -58,6 +73,75 @@ def measure(gear, base, race, iterations=8000, seed=SEED_WEIGHTS, stats=None,
             noise[n][m] = (max(ds) - min(ds)) / 2 if len(ds) > 1 else None
     return {"base": r[f"{label}b0"], "w": w, "noise": noise,
             "iterations": iterations, "seeds": [seed + k * SEED_STRIDE for k in range(seeds)]}
+
+
+def upstream(gear, base, race, stats, ref, *, target=DEFAULT_EP_CI, target_metrics=("Tps",),
+             iterations=None, seed=SEED_WEIGHTS, extra=None, talents=None, base_metric="Tps",
+             cap_mult=WEIGHTS_MAX_MULT, on_progress=None):
+    """Weights on the sim's own stat weights run, in measure()'s shape plus
+    samples (paired iterations per stat over both sides; 0 at a cap, where
+    the runs repeat the gear's) and steps ((below, above) per stat).
+
+    stats: proto stat indices; ref: the stat the targeted EPs divide by (always
+    weighed). target: each targeted metric's EP ± (90 %, in EP of ref), from
+    WEIGHTS_FLOOR iterations per side to cap_mult times that; iterations
+    instead: a fixed count per stat, both sides together. target_metrics: of
+    EP_TARGET_METRICS. The base is the gear's sim at the same seed, to the
+    default Target ± on base_metric (or the iterations count).
+    """
+    job = {"race": race, **dict(extra or {})}
+    if talents:
+        job["talents"] = talents
+    if gear is not None:
+        job.update(items=gear.job_items(), full=True)
+    stats = list(stats)
+    req = {"job": job, "stats": stats, "epReference": int(ref), "seed": int(seed),
+           "baseMetric": f"PrecisionMetric{base_metric}"}
+    if iterations:
+        req["iterations"] = int(iterations)
+    else:
+        req["target"] = {"epCi": float(target), "maxMultiplier": int(cap_mult),
+                         "metrics": [f"StatWeightsTargetMetric{m}" for m in target_metrics]}
+        req["baseTargetPct"] = DEFAULT_TARGET
+    r = harness.weights(req, base, on_progress=on_progress)
+    rows = {row["Stat"]: row for row in r["Rows"]}
+    w, noise, samples, steps = {}, {}, {}, {}
+    for s in stats + ([ref] if ref not in stats else []):
+        row = rows.get(s)
+        if row is None:
+            raise harness.SimError(f"the stat weights run returned no row for {STAT_NAMES[s]}")
+        n = STAT_NAMES[s]
+        k = row["Samples"]
+        w[n] = {m: row["Weight"][m] for m in METRICS}
+        noise[n] = {m: (row["Stdev"][m] / k ** 0.5 if k else 0.0) for m in METRICS}
+        samples[n] = int(k)
+        steps[n] = (row.get("StepLow", 0), row["StepHigh"])
+    return {"base": r["Base"], "w": w, "noise": noise, "samples": samples, "steps": steps,
+            "ref": STAT_NAMES[ref], "target": None if iterations else float(target),
+            "target_metrics": list(target_metrics), "iterations": iterations,
+            "dropped": [m.removeprefix("StatWeightsTargetMetric") for m in r.get("Dropped") or []],
+            "seed": seed, "seconds": r["Seconds"], "base_seconds": r["BaseSeconds"]}
+
+
+def for_ep(gear, base, race, stats, metric, units=None, *, target, iterations, extra=None,
+           talents=None, seed=SEED_WEIGHTS):
+    """upstream() weights for an EP vector on metric: each stat to target (EP ±,
+    90 %, in EP of the metric's unit stat) for DPS or TPS; for DTPS or TMI,
+    which upstream's target cannot apply to, iterations per stat."""
+    if metric in EP_TARGET_METRICS:
+        ref = unit_stat(metric, units)
+        return upstream(gear, base, race, stats, STAT_INDEX["sp"] if ref is None else ref,
+                        target=target, target_metrics=[metric], extra=extra, talents=talents,
+                        seed=seed, base_metric=metric)
+    return upstream(gear, base, race, stats, STAT_INDEX["sp"], iterations=iterations, extra=extra,
+                    talents=talents, seed=seed, base_metric=metric)
+
+
+def ep_how(metric, target, iterations):
+    """How for_ep measures metric's weights, for logs."""
+    if metric in EP_TARGET_METRICS:
+        return f"the sim's stat weights to EP ±{target:g} (90 %) on {metric.upper()}"
+    return f"the sim's stat weights, {iterations} iterations per stat"
 
 
 def unit_stat(metric, units=None):

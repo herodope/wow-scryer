@@ -23,7 +23,7 @@ requires.
 
 | Where | Holds |
 |---|---|
-| `scryer/modules/sim/bisrun/` | the Go batch harness source (`main.go`, `bulk.go`, `go.mod`, `go.sum`) |
+| `scryer/modules/sim/bisrun/` | the Go batch harness source (`main.go`, `bulk.go`, `weights.go`, `go.mod`, `go.sum`) |
 | `scryer/modules/sim/config/specs/<spec>.toml` | per-spec choices: preset, hands, weights, enchants, screen and seed sets, set toggles |
 | `scryer/modules/sim/config/presets/<spec>.json` | base RaidSimRequest per spec (protojson) |
 | `scryer/modules/sim/config/presets/<spec>.siml` | the setup each preset JSON is generated from |
@@ -105,6 +105,7 @@ builds.
 ```
 bisrun -base <preset>.json [-workers N] < jobs.jsonl
 bisrun bulk -base <preset>.json [-workers N] < request.json
+bisrun weights -base <preset>.json < request.json
 bisrun preset <setup>.siml
 bisrun tables [<preset>.json ...]
 ```
@@ -149,6 +150,21 @@ baseline and the rows in rank order, each with `Iterations`, `TieGroup`,
 failed, `MaxIterations`, `ObservedErrorPct` and `Seconds`. The ranked metric's
 `Diff` and `DiffSe` are upstream's `paired_diff_to_baseline` and
 `paired_error_to_baseline`.
+
+`weights` (source in `weights.go`) reads one request: `job` (a job as above;
+its seed is the request's), `stats` (proto `Stat` indices), `epReference` (the
+stat the DPS and TPS EPs divide by; always weighed), optional `hpsReference`,
+`target` (`epCi`, `metrics` as proto StatWeightsTargetMetric names,
+`maxMultiplier`) or `iterations`, `seed` (not 0), and `baseTargetPct` and
+`baseMetric` for the baseline sim. It builds the job like batch mode, hands the
+player, raid and encounter to upstream's `core.StatWeightsAsync` as a
+StatWeightsRequest, and runs the job itself afterwards, concurrently at the
+same seed, for the metrics the weights are measured at. It writes
+`{"Progress": ...}` lines and one `{"Result": ...}`: `Rows` (per stat weighed:
+`Stat`, `Samples`, `StepLow`, `StepHigh`, and `Weight` and `Stdev` per metric
+`Dps`, `Hps`, `Tps`, `Dtps`, `Tmi`), `Base` (a batch result), `Dropped`,
+`Seconds` and `BaseSeconds`. `Stdev` is per iteration: a weight's standard
+error is `Stdev / √Samples`. The stat weights run uses one goroutine per core.
 
 A spec file's `character` entry (`{ class = "paladin", spec = "protection" }`,
 the exporter's names) is how a `character:` gear argument picks the spec.
@@ -251,8 +267,7 @@ folder.
   stops at the cap says the target was not reached.
 - `sim_compare` and `close-calls` rank each alternative against the current
   item on the sim's own Batch ranking (see Ranking).
-- `sim_weights` runs two paired seeds and reports the mean, with ± as half the
-  spread of the two seeds.
+- `sim_weights` runs the sim's own stat weights (see Stat weights).
 - The MCP server runs these tools in worker threads (the `mcp` package calls
   a plain function through `anyio.to_thread.run_sync`; source-read), so a
   minute-long sim does not block other calls.
@@ -314,9 +329,70 @@ gear 9,400 iterations, rows 1,000-9,400); TMI ranked together about 42 s
 replaced (two seeds × 4,000 iterations) took about 35 s for the same TMI
 comparison.
 
+## Stat weights
+
+`sim_weights` (CLI `scryer sim weights`) runs upstream's stat weights
+(`sim/core/statweight.go`, the site's EP dialog) through `bisrun weights`. Per
+stat, upstream runs the gear with the stat lowered and raised, at common seeds
+with labeled random streams, and the weight is the mean paired difference per
+point over both sides.
+
+- **Steps.** 10 points below and above; armor 100; a rating, the amount that
+  buys 1 % (crit 14, block rating 5, dodge 12, parry 15 for prot at the pin).
+  Hit, expertise, spell penetration and HP5 are weighed above
+  only (the Step column shows `+`), as hit and expertise stop counting at a cap.
+  A weighed Armor adds an `ArmorNoMods` run, which the table leaves out.
+- **Target.** By default each stat runs until its EP's 90 % ± is at most
+  `target` (default 0.1, the site's default) in EP of the unit stat, on the
+  asked metrics among TPS and DPS, else the spec's default metric, else DPS.
+  Every stat starts at 500 iterations per side; the cap is 40,000 per side
+  (`iterations` with a target sets the cap; upstream's site has none).
+  Upstream's target cannot apply to DTPS or TMI: their columns come from the
+  same runs, as far as the targeted metrics took them, so their ± is often
+  wide. Ask for a tighter `target` for a tighter TMI column. A targeted metric
+  whose unit stat's weight cannot be told from 0 is dropped from the target,
+  and the output says so; a stat that stops at the cap is named.
+- **Fixed count.** `iterations` alone runs that count per stat, half below and
+  half above (an above-only stat runs half of it).
+- **Output.** Per stat: the step, `n` (paired iterations over both sides; 0
+  when the runs repeat the gear's exactly, which is a cap or a stat that
+  changes nothing there), and per metric the weight relative to the unit stat
+  with its standard error (1 σ). The base line is the gear's sim at the same
+  seed to Target ±0.1 % on the spec's metric.
+- `method="two-seed"` (CLI `--method two-seed`) runs the older method instead:
+  each stat raised by `WEIGHT_DELTAS` (`consts.py`) and simmed with one seed per
+  job, at two seeds, the weight their mean and the ± half their spread
+  (`iterations`, default 8,000, per job).
+- **EP.** The optimizer's EP and the EP candidate lists of `sim_compare`'s
+  `top_n` and close-calls use these weights too, on the objective's metric: to
+  an EP ± on TPS or DPS, a fixed count per stat on DTPS or TMI (`weight_target`
+  and `weight_iters` of the budget; `quick`'s for the candidate lists).
+
+Measured on a 12-thread desktop, prot preset, 18 stats:
+
+| Run | Time | Notes |
+|---|---|---|
+| target 0.1 on TPS | 9-10 s (12.5 s with the base sim and startup) | n 500-10,000 per stat |
+| target 0.1 on TPS and DPS | 6-7 s | |
+| target 0.03 on TPS and DPS | 36-43 s | expertise and block rating stop at the cap |
+| 4,000 iterations fixed | 10 s | |
+| two-seed, 8,000 × 2 | 41 s | |
+
+Compared with the two-seed method on the same gear (both measured): every
+TPS, DPS, DTPS and TMI weight agrees within 3 combined standard errors once the
+two-seed method's own spread is measured over 8 seeds (its two-seed ± understates
+it: expertise TPS ±0.020 from two seeds, ±0.026 from eight). Expertise reads about
+3 % lower on upstream's run (TPS 2.27 ±0.02 vs 2.34 ±0.03; DPS 2.66 vs 2.73),
+z 2-2.6; the cause is not isolated. Weights with almost no noise (Str and Armor
+DTPS, SP TMI) differ by up to 0.003 per point between the methods, many standard
+errors apart: the two differ in step size, in one- or two-sided steps and in
+random streams, and which of those causes it is not isolated.
+
 ## Optimizer
 
-1. Stat weights at the starting gear, for EP.
+1. Stat weights at the starting gear, for EP, on the sim's own stat weights
+   (see Stat weights): to the budget's EP ± on a TPS or DPS objective, its
+   fixed count per stat on DTPS or TMI.
 2. Seeds: EP-greedy, or the given start set with disallowed slots refilled;
    plus one seed per forced set of the spec file: each `seed_sets` entry whose
    pieces the rules all allow (the PvP 6pc sets), and per set toggle its
@@ -348,11 +424,15 @@ comparison.
    follows with the chosen enchants.
 8. Final sim to the budget's final Target ±, capped at 40,000 iterations.
 
-| Budget | Climb iters | Passes | Armor cands | Screen top | Screen iters | Enchant iters | Final Target ± |
-|---|---|---|---|---|---|---|---|
-| quick | 1000 | 2 | 4 | 5 | 1000 | 2000 | 0.1 % |
-| standard | 1500 | 3 | 6 | 7 | 1500 | 4000 | 0.05 % |
-| thorough | 2500 | 4 | 8 | 10 | 2500 | 4000 | 0.05 % |
+| Budget | Weights: EP ± (TPS, DPS) | Weights: iters (DTPS, TMI) | Climb iters | Passes | Armor cands | Screen top | Screen iters | Enchant iters | Final Target ± |
+|---|---|---|---|---|---|---|---|---|---|
+| quick | 0.1 | 4000 | 1000 | 2 | 4 | 5 | 1000 | 2000 | 0.1 % |
+| standard | 0.05 | 8000 | 1500 | 3 | 6 | 7 | 1500 | 4000 | 0.05 % |
+| thorough | 0.03 | 16000 | 2500 | 4 | 8 | 10 | 2500 | 4000 | 0.05 % |
+
+The weights step, measured on the prot preset (12 threads, 18 stats): about
+6 s, 21 s and 41 s at EP ±0.1, 0.05 and 0.03 on TPS; 10 s, 22 s and 44 s at
+4,000, 8,000 and 16,000 iterations per stat.
 
 Measured on a 12-thread desktop: `quick` with T0.5 on takes about 220 s for
 TPS and for TMI (the TMI ranking and final sim run to the 40,000-iteration
@@ -394,7 +474,7 @@ tables`), read from the class and spec of the spec's preset.
 | `label`, `preset`, `preset_source`, `character` | name, preset JSON, the `.siml` it is made from, the exporter's class and spec |
 | `default_rules`, `default_metric` | defaults when a call names none |
 | `[pool]` | `phase`, `max_req_level`, `min_quality`, `min_ilvl`; `main_hand` (`one_hand`, `two_hand`) and `off_hand` (`shield`, `held`, `one_hand`) |
-| `[weights]` | `stats` measured by `sim_weights` and the optimizer's EP; `unit`, the stat each metric is normalised to |
+| `[weights]` | `stats` measured by `sim_weights` and for EP; `unit`, the stat each metric is normalised to and its EP divides by |
 | `[enchants]` | enchant effectIds per slot name, the first the default |
 | `[optimizer]` | `screen_slots`, `close_call_slots`, `seed_sets`, `climb_set_ids` |
 | `[toggles.<name>]` | `label`, `set_id`, `default`, `on_pieces.tank` / `.dps`, `off_seed_sets` |

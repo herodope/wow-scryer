@@ -6,6 +6,7 @@
 //
 //	bisrun -base config/presets/prot_paladin.json [-workers N] < jobs.jsonl
 //	bisrun bulk -base config/presets/prot_paladin.json [-workers N] < bulk.json
+//	bisrun weights -base config/presets/prot_paladin.json < weights.json
 //	bisrun preset vendor/forever/ui/specs/paladin/protection/defaults.siml > prot_paladin.json
 //	bisrun tables [preset.json ...] > tables.json
 //
@@ -14,6 +15,9 @@
 //
 // `bulk` ranks gear sets on upstream's Batch ranking (bulk.go): one baseline and candidate lanes at common seeds,
 // decided round by round by the sim's own ranking rule, with every lane's DPS, TPS, DTPS and TMI kept.
+//
+// `weights` measures stat weights on upstream's stat weights run (weights.go): paired runs below and above the
+// baseline per stat, to an EP ± target or a count, with every metric's weight and its spread.
 //
 // `tables` prints the sim's equip and race tables (sim/core/character_constants.go) as JSON, and for each preset
 // named, its player's class and spec, so callers decide what a spec can equip from the sim's own rules.
@@ -123,7 +127,8 @@ func main() {
 		return
 	}
 	bulkMode := len(os.Args) > 1 && os.Args[1] == "bulk"
-	if bulkMode {
+	weightsMode := len(os.Args) > 1 && os.Args[1] == "weights"
+	if bulkMode || weightsMode {
 		os.Args = append(os.Args[:1], os.Args[2:]...)
 	}
 	base := flag.String("base", "", "RaidSimRequest protojson used by jobs that name no base")
@@ -146,6 +151,10 @@ func main() {
 	}
 	if bulkMode {
 		bulkMain(max(1, *workers))
+		return
+	}
+	if weightsMode {
+		weightsMain()
 		return
 	}
 

@@ -110,17 +110,25 @@ def register(host):
                     rules_profile, target, metric)
 
     @host.tool("sim_weights", title="Stat weights", description=(
-        "Stat weights at a gear set by finite differences, two paired seeds, with ± noise. "
-        "metrics: any of tps, dps, dtps, tmi. Normalised Sta=1 for TMI and SP=1 for TPS/DPS; DTPS "
-        "per point. targets: list of target counts, e.g. [1,3,5,7] for AoE weights (uses the "
-        "trash62 encounter when any count > 1). Weights are local to the gear measured on."))
+        "Stat weights at a gear set on the sim's own stat weights run: per stat, paired runs "
+        "below and above the gear at common seeds, each weight with its standard error and the "
+        "paired iterations it took. Runs each stat until its EP ± (target: 90 %, in EP of the unit "
+        "stat, default 0.1, as the site) is met on the asked metrics among TPS and DPS, capped at "
+        "iterations per side (default 40000); iterations alone runs that fixed count per stat. "
+        "metrics: any of tps, dps, dtps, tmi (DTPS and TMI come from the same runs). Normalised "
+        "Sta=1 for TMI and SP=1 for TPS/DPS (the spec file's units); DTPS per point. targets: list "
+        "of target counts, e.g. [1,3,5,7] for AoE weights (uses the trash62 encounter when any "
+        "count > 1). method='two-seed': the older finite-difference method (iterations "
+        "default 8000 × 2 seeds). Weights are local to the gear measured on."))
     def sim_weights(gear: str = "preset", metrics: list[str] | None = None,
-                    targets: list[int] | None = None, iterations: int = 8000,
+                    targets: list[int] | None = None, iterations: int | None = None,
                     spec: str | None = None, race: str | None = None,
                     encounter: str | None = None, tschool: str | None = None,
-                    rules_profile: str | None = None) -> dict:
+                    rules_profile: str | None = None, target: float | None = None,
+                    method: str = "upstream") -> dict:
         return call(api.stat_weights, gear, metrics or ["tps", "dps", "dtps", "tmi"],
-                    targets or [1], iterations, spec, race, encounter, tschool, rules_profile)
+                    targets or [1], iterations, spec, race, encounter, tschool, rules_profile,
+                    target, method)
 
     @host.tool("sim_compare", title="Compare items in one slot", description=(
         "Swap alternatives into one slot of a gear set and rank each against the current item on "
@@ -236,7 +244,12 @@ def add_cli(sub, ctx):
     q.add_argument("--gear", default="preset")
     q.add_argument("--metrics", default="tps,dps,dtps,tmi")
     q.add_argument("--targets", default="1")
-    q.add_argument("--iterations", type=int, default=8000)
+    q.add_argument("--iterations", type=int,
+                   help="alone: a fixed count per stat; with --target: the cap per side")
+    q.add_argument("--target", type=float,
+                   help="EP ± per stat (90 %%, in EP of the unit stat; default 0.1)")
+    q.add_argument("--method", choices=["upstream", "two-seed"], default="upstream",
+                   help="two-seed: the older finite-difference method (default 8000 iterations)")
     q.add_argument("--encounter")
     q.add_argument("--tschool")
     q = s.add_parser("rules", help="rules profiles: list, show <name>, new <name> --from "
@@ -369,7 +382,8 @@ def _run(a) -> int:
                             metric=a.metric, **common))
     elif c == "weights":
         _print(api.stat_weights(a.gear, _csv(a.metrics), [int(t) for t in _csv(a.targets)],
-                                a.iterations, encounter=a.encounter, tschool=a.tschool, **common))
+                                a.iterations, encounter=a.encounter, tschool=a.tschool,
+                                target=a.target, method=a.method, **common))
     elif c == "compare":
         _print(api.compare_items(a.gear, a.slot, _csv(a.items), a.top_n, a.metric, a.iterations,
                                  _sets(a), owned=a.owned, target=a.target, **common))

@@ -596,6 +596,51 @@ class HarnessTest(TempRoot):
         self.assertEqual([x["Name"] for x in r["Rows"]], ["hots"])
         self.assertEqual(r["TargetErrorPct"], 0.5)
 
+    def _weights(self, **kw):
+        base = harness.preset_path("prot_paladin")
+        req = {"job": {"race": "RaceUndead"}, "stats": [0, 5, 17], "epReference": 5, "seed": 11,
+               "baseMetric": "PrecisionMetricTps", **kw}
+        return harness.weights(req, base), base
+
+    def test_weights_fixed_count_steps_and_baseline(self):
+        r, base = self._weights(iterations=1000)
+        rows = {x["Stat"]: x for x in r["Rows"]}
+        # Str and SP both sides at ±10, half the count each; hit above only.
+        self.assertEqual((rows[0]["StepLow"], rows[0]["StepHigh"], rows[0]["Samples"]), (-10, 10, 1000))
+        self.assertNotIn("StepLow", rows[17])
+        self.assertEqual(rows[17]["Samples"], 500)
+        self.assertGreater(rows[0]["Weight"]["Tps"], 0)
+        self.assertGreater(rows[5]["Weight"]["Tps"], 0)
+        for m in ("Dps", "Hps", "Tps", "Dtps", "Tmi"):
+            self.assertIn(m, rows[0]["Stdev"])
+        # The baseline is the job's sim at the same seed and count.
+        o = harness.one({"name": "f", "seed": 11, "iterations": 1000, "concurrent": True,
+                         "race": "RaceUndead"}, base)
+        self.assertEqual(r["Base"]["Iterations"], 1000)
+        self.assertAlmostEqual(r["Base"]["Tps"], o["Tps"], places=6)
+
+    def test_weights_target_meets_the_ep_ci(self):
+        r, _ = self._weights(stats=[0, 1, 5], target={"epCi": 0.3, "maxMultiplier": 80,
+                                                      "metrics": ["StatWeightsTargetMetricTps"]},
+                             baseTargetPct=0.5)
+        rows = {x["Stat"]: x for x in r["Rows"]}
+        sp = rows[5]["Weight"]["Tps"]
+        for s, row in rows.items():
+            ci = 1.645 * row["Stdev"]["Tps"] / row["Samples"] ** 0.5 / abs(sp)
+            self.assertLessEqual(ci, 0.3 + 1e-9, s)
+        self.assertLessEqual(r["Base"]["ErrorPct"], 0.5)
+
+    def test_weights_refuses_an_unknown_stat(self):
+        with self.assertRaisesRegex(harness.SimError, "unknown stat index 999"):
+            self._weights(stats=[999], iterations=100)
+
+    def test_stat_weights_text(self):
+        from scryer.modules.sim import api
+        text = api.stat_weights("preset", ["tps"], rules="test_rules", target=0.5)
+        self.assertIn("Target EP ±0.5 (90 %, in SP) on TPS", text)
+        self.assertRegex(text, r"\| Str \| ±10 \| \d+ \| 0\.\d{3} ±")
+        self.assertRegex(text, r"\| Hit \| \+10 \| ")
+
     def _saved_result(self, rules, gear=T05_GEAR):
         from scryer.modules.sim import results
         from scryer.modules.sim.gear import Gear

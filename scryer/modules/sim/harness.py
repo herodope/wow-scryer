@@ -141,8 +141,29 @@ def bulk(request, base, workers=None, on_progress=None):
     MaxIterations, TargetErrorPct, ObservedErrorPct and Seconds. on_progress(p)
     hears each progress line. Raises SimError when the ranking fails.
     """
+    return _request("bulk", request, base, workers, on_progress)
+
+
+def weights(request, base, on_progress=None):
+    """Stat weights on upstream's stat weights run (bisrun weights).
+
+    request: {"job": job, "stats": [stat index], "epReference": stat index,
+    "target": {"epCi", "metrics": [StatWeightsTargetMetric name], "maxMultiplier"}
+    or "iterations": int, "seed": int, "baseTargetPct": float, "baseMetric":
+    PrecisionMetric name}. Returns the result dict: Rows (per stat: Stat,
+    Samples, StepLow, StepHigh, Weight and Stdev per metric), Base (the job's
+    sim at the same seed), Dropped, Seconds. The sim runs one goroutine per core.
+    """
+    return _request("weights", request, base, None, on_progress)
+
+
+def _request(mode, request, base, workers, on_progress):
+    """Run one bisrun request mode: the request as JSON on stdin, progress lines
+    to on_progress, the Result returned. Raises SimError when it fails."""
     require_built()
-    cmd = [str(current().bisrun), "bulk", "-base", str(base), "-workers", str(workers or WORKERS)]
+    cmd = [str(current().bisrun), mode, "-base", str(base)]
+    if workers is not None or mode == "bulk":
+        cmd += ["-workers", str(workers or WORKERS)]
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, encoding="utf-8",
@@ -174,8 +195,8 @@ def bulk(request, base, workers=None, on_progress=None):
         t_err.join(30)
     t_in.join(5)
     if proc.returncode != 0 or result is None:
-        raise SimError(f"bisrun bulk exited {proc.returncode}: {''.join(errbuf).strip()[-500:]}")
+        raise SimError(f"bisrun {mode} exited {proc.returncode}: {''.join(errbuf).strip()[-500:]}")
     if result.get("Err"):
-        raise SimError(f"bisrun bulk: {result['Err']}")
+        raise SimError(f"bisrun {mode}: {result['Err']}")
     return result
 

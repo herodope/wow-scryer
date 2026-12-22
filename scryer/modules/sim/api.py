@@ -12,8 +12,9 @@ from pathlib import Path
 from . import analysis, harness, jobs, pins, results, specs, tables
 from . import characters as C
 from . import weights as W
-from .consts import (BUDGETS, DEFAULT_TARGET, METRICS, RANKING_CAP, SETTLE_Z, SLOT_ALIASES,
-                     SLOT_INDEX, SLOTS, STAT_HP)
+from .consts import (BUDGETS, DEFAULT_EP_CI, DEFAULT_TARGET, EP_TARGET_METRICS, METRICS,
+                     RANKING_CAP, SETTLE_Z, SLOT_ALIASES, SLOT_INDEX, SLOTS, STAT_HP, STAT_INDEX,
+                     WEIGHTS_FLOOR, WEIGHTS_MAX_MULT, Z90)
 from .gear import Gear
 from .objective import parse as parse_objective
 from .optimize import Context, Optimizer
@@ -288,8 +289,21 @@ def sim_gear(gear="preset", spec=None, race=None, iterations=None, targets=1,
         "preset's tank healing.)"])
 
 
-def stat_weights(gear="preset", metrics=("tps", "dps", "dtps", "tmi"), targets=(1,), iterations=8000,
-                 spec=None, race=None, encounter=None, tschool=None, rules=None):
+def stat_weights(gear="preset", metrics=("tps", "dps", "dtps", "tmi"), targets=(1,), iterations=None,
+                 spec=None, race=None, encounter=None, tschool=None, rules=None, target=None,
+                 method="upstream"):
+    """Stat weights at a gear set.
+
+    method "upstream": the sim's own stat weights run (weights.upstream). iterations
+    alone: that fixed count per stat; otherwise each targeted EP to target (90 % ±
+    in EP of the unit stat, default DEFAULT_EP_CI), capped at iterations per side
+    or WEIGHTS_MAX_MULT × WEIGHTS_FLOOR. The target applies to the asked metrics
+    among DPS and TPS (else the spec's metric, else DPS); DTPS and TMI weights come
+    from the same runs. method "two-seed": weights.measure at iterations (default
+    8000) per job, two seeds.
+    """
+    if method not in ("upstream", "two-seed"):
+        raise ValueError("method is upstream or two-seed")
     spec, race, talents, prof = character_setup(gear, spec, race)
     ctx = context(spec, rules, race, talents=talents)
     g, label = load_gear(ctx, gear, prof)
@@ -297,35 +311,97 @@ def stat_weights(gear="preset", metrics=("tps", "dps", "dtps", "tmi"), targets=(
     ms = [m for m in METRICS if m.lower() in {x.lower() for x in metrics}] or list(METRICS)
     targets = [int(t) for t in (targets if isinstance(targets, (list, tuple)) else [targets])]
     enc_name = encounter or ("trash62" if any(t > 1 for t in targets) else "boss")
-    out = [header(ctx, f"{iterations} iterations × 2 seeds per point"), f"measured on: {label}"]
+    stats = ctx.sd["weights"]["stats"]
+    if method == "two-seed":
+        its = int(iterations or 8000)
+        out = [header(ctx, f"two-seed weights · {its} iterations × 2 seeds per point"),
+               f"measured on: {label}"]
+        for t in targets:
+            r = W.measure(g, ctx.base, ctx.race, iterations=its,
+                          extra=_enc(enc_name, t, tschool), label=f"t{t}_", talents=ctx.talents,
+                          stats=stats)
+            out += ["", f"**{_enc_label(enc_name, t, tschool)}** — base: {metrics_line(r['base'], its)}",
+                    _weights_table(r, ms, units)]
+        out.append("\nWeights are local to this gear (a capped stat reads ~0). DTPS weight of "
+                   "Stamina is 0 by definition; TMI values Stamina. A column without a unit stat is "
+                   "per point. ± is half the spread of two paired seeds.")
+        return "\n".join(out)
+
+    spec_metric = _metric_name(None, ctx.spec)
+    tm = ([m for m in ms if m in EP_TARGET_METRICS]
+          or [m for m in (spec_metric,) if m in EP_TARGET_METRICS] or ["Dps"])
+    ref = W.unit_stat(tm[0], units)
+    ref = STAT_INDEX["sp"] if ref is None else ref
+    ref_name = W.STAT_NAMES[ref]
+    fixed = bool(iterations) and target is None
+    t_ep = None if fixed else float(DEFAULT_EP_CI if target is None else target)
+    if t_ep is not None and not t_ep > 0:
+        raise ValueError(f"target is an EP ± above 0, e.g. 0.1; got {target!r}")
+    mult = WEIGHTS_MAX_MULT if fixed or not iterations else max(1, -(-int(iterations) // WEIGHTS_FLOOR))
+    if fixed:
+        how = f"{int(iterations)} iterations per stat (half below, half above)"
+    else:
+        how = (f"Target EP ±{t_ep:g} (90 %, in {ref_name}) on {', '.join(m.upper() for m in tm)}, "
+               f"cap {mult * WEIGHTS_FLOOR} iterations per side")
+    out = [header(ctx, f"the sim's stat weights · {how}"), f"measured on: {label}"]
     for t in targets:
-        r = W.measure(g, ctx.base, ctx.race, iterations=int(iterations),
-                      extra=_enc(enc_name, t, tschool), label=f"t{t}_", talents=ctx.talents,
-                      stats=ctx.sd["weights"]["stats"])
-        cols, norm = [], {}
-        for m in ms:
-            vals, unit = W.normalised(r["w"], m, units)
-            norm[m] = vals
-            cols.append(f"{m.upper()} ({unit}=1)" if unit else f"{m.upper()} per pt (−dmg)")
-        rows = []
-        for stat in r["w"]:
-            row = [stat]
-            for m in ms:
-                v = norm[m][stat]
-                unit_stat = W.unit_stat(m, units)
-                un = W.STAT_NAMES.get(unit_stat) if unit_stat is not None else None
-                scale = abs(r["w"][un][m]) if un in r["w"] else 1
-                nz = r["noise"][stat][m]
-                nz = nz / scale if nz is not None and scale else nz
-                row.append(f"{v:.3f}" + (f" ±{nz:.3f}" if nz else ""))
-            rows.append(row)
+        r = W.upstream(g, ctx.base, ctx.race, stats, ref, target=t_ep, target_metrics=tm,
+                       iterations=int(iterations) if fixed else None, cap_mult=mult,
+                       extra=_enc(enc_name, t, tschool), talents=ctx.talents,
+                       base_metric=spec_metric)
         b = r["base"]
-        out += ["", f"**{_enc_label(enc_name, t, tschool)}** — base: {metrics_line(b, int(iterations))}",
-                table(["Stat"] + cols, rows)]
-    out.append("\nWeights are local to this gear (a capped stat reads ~0). DTPS weight of "
-               "Stamina is 0 by definition; TMI values Stamina. A column without a unit stat is "
-               "per point. ± is half the spread of two paired seeds.")
+        missed = []
+        if t_ep is not None:
+            rw = r["w"][ref_name]
+            for st in r["w"]:
+                for m in tm:
+                    if m in r["dropped"] or not rw[m]:
+                        continue
+                    if Z90 * r["noise"][st][m] / abs(rw[m]) > t_ep * 1.0001:
+                        missed.append(st)
+                        break
+        out += ["", f"**{_enc_label(enc_name, t, tschool)}** — base ({b['Iterations']} iterations): "
+                f"{metrics_line(b, b['Iterations'])}",
+                f"weights {r['seconds']:g} s, base {r['base_seconds']:g} s, seed {r['seed']}",
+                _weights_table(r, ms, units)]
+        if r["dropped"]:
+            out.append(f"Dropped from the target: {', '.join(r['dropped'])} ({ref_name}'s weight there "
+                       "could not be told from 0; its column is as far as the runs went).")
+        if missed:
+            out.append(f"Target not reached at the cap: {', '.join(missed)}.")
+    out.append("\nWeights are local to this gear: the slope at it, over each stat's step (Step: "
+               "± both sides, + above only; n: paired iterations, both sides; n 0: the runs repeat the "
+               "gear's, a cap). DTPS weight of Stamina is 0 by definition; TMI values Stamina. A "
+               "column without a unit stat is per point. ± is the standard error of each weight (1 σ), "
+               "relative to the unit stat; the target is a 90 % ± (1.645 of them).")
     return "\n".join(out)
+
+
+def _weights_table(r, ms, units):
+    """The weights table: one row per stat, a value ± noise column per metric,
+    normalised to the metric's unit stat; Step and n columns when r has them."""
+    cols, norm = [], {}
+    for m in ms:
+        vals, unit = W.normalised(r["w"], m, units)
+        norm[m] = vals
+        cols.append(f"{m.upper()} ({unit}=1)" if unit else f"{m.upper()} per pt (−dmg)")
+    has_n = "samples" in r
+    rows = []
+    for stat in r["w"]:
+        row = [stat]
+        if has_n:
+            lo, hi = r["steps"][stat]
+            row += [f"±{hi:g}" if lo else f"+{hi:g}", str(r["samples"][stat])]
+        for m in ms:
+            v = norm[m][stat]
+            unit_stat = W.unit_stat(m, units)
+            un = W.STAT_NAMES.get(unit_stat) if unit_stat is not None else None
+            scale = abs(r["w"][un][m]) if un in r["w"] else 1
+            nz = r["noise"][stat][m]
+            nz = nz / scale if nz is not None and scale else nz
+            row.append(f"{v:.3f}" + (f" ±{nz:.3f}" if nz else ""))
+        rows.append(row)
+    return table(["Stat"] + (["Step", "n"] if has_n else []) + cols, rows)
 
 
 def compare_items(gear, slot, items=None, top_n=None, metric=None, iterations=None, sets=None,

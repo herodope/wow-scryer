@@ -37,7 +37,7 @@ from pathlib import Path
 from . import pins
 from .paths import BISRUN_SRC, EXE, SimPaths
 
-BISRUN_FILES = ("main.go", "bulk.go", "go.mod", "go.sum")
+BISRUN_FILES = ("main.go", "bulk.go", "weights.go", "go.mod", "go.sum")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 

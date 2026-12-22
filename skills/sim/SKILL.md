@@ -147,7 +147,11 @@ see what the rules cost.
 9. **Soulforge items have several ilvl variants** (`soulforge_gauntlets_ilvl55`
    vs `_ilvl65`). Forced-set seeds take the highest ilvl of a name.
 10. **Weights are local** to the gear they were measured on: hit reads 0 when
-    capped. Always say which set the weights came from.
+    capped (`n` 0: the runs repeat the gear's). Always say which set the
+    weights came from. `sim_weights` runs the sim's own stat weights to an EP ±
+    (`target`, 90 %, default 0.1) on TPS and DPS only: its DTPS and TMI columns
+    ride along and can be wide; quote their ± and pass a smaller `target` when
+    a TMI weight decides the answer. A weight's ± is its standard error.
 11. **AoE weights use the preset APL**, which is mostly single-target.
 12. **The siml printer's slugs** are what the site and CLI accept.
 13. **The sim seeds iteration i with `RandomSeed + i`.** Seeds 77 and 78 share
