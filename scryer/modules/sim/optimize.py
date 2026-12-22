@@ -11,8 +11,11 @@ Steps, each simmed with one seed for every candidate (common random numbers):
   4. Climb: per seed, slot by slot in a shuffled order, sim every candidate
      swap and keep the best one that beats the current score by 0.05%. Seeds
      climb in parallel.
-  5. Enchant pass on the best seed, an optional extra climb pass with the
-     chosen enchants, then one final sim at the budget's final iterations.
+  5. Rank the climbed sets against the starting gear on the sim's own Batch
+     ranking (every distinct set shown, to the budget's Target ±): the first
+     row wins (dtps_min_hp: the best objective score of the ranked means).
+  6. Enchant pass on the winner, an optional extra climb pass with the chosen
+     enchants, then one final sim to the budget's Target ±.
 
 Constraints the sim does not enforce and this module does, over the whole set:
 unique items, limit categories (707 Pix Xizzix trinkets, 710 Watchers
@@ -28,8 +31,8 @@ from datetime import datetime, timezone
 
 from . import harness, pool, specs, tables
 from . import weights as W
-from .consts import (BUDGETS, LOWER_BETTER, PAIRED, SEED_CLIMB, SEED_ENCH,
-                     SEED_FINAL, SEED_SCREEN, SEED_WEIGHTS, SLOTS)
+from .consts import (BUDGETS, LOWER_BETTER, METRICS, PAIRED, RANKING_CAP, SEED_CLIMB,
+                     SEED_ENCH, SEED_FINAL, SEED_RANK, SEED_SCREEN, SEED_WEIGHTS, SLOTS)
 from .gear import Gear
 from .simdb import db
 
@@ -118,12 +121,35 @@ class Context:
         """Whether iid can replace slot's item in items (Limits)."""
         return self.limits.placing(items, slot, iid) is None
 
+    def _player(self, j):
+        j.setdefault("race", self.race)
+        if self.talents:
+            j.setdefault("talents", self.talents)
+        return j
+
     def run(self, jobs, **kw):
         for j in jobs:
-            j.setdefault("race", self.race)
-            if self.talents:
-                j.setdefault("talents", self.talents)
+            self._player(j)
         return harness.run(jobs, self.base, **kw)
+
+    def bulk(self, baseline, candidates, metric, *, rank_to_baseline=True, top_results=0,
+             target=None, iterations=None, seed, on_progress=None):
+        """Rank candidate jobs against a baseline job on upstream's Batch ranking
+        (harness.bulk). metric: Dps, Tps, Dtps or Tmi. target: Target ± in percent
+        of the mean (95 %); else a fixed iterations count."""
+        if not target and not iterations:
+            raise ValueError("a ranking needs a Target ± or an iterations count")
+        req = {"baseline": self._player(baseline),
+               "candidates": [self._player(j) for j in candidates],
+               "metric": f"PrecisionMetric{metric}", "rankToBaseline": rank_to_baseline,
+               "topResults": int(top_results or 0), "seed": int(seed)}
+        if target:
+            req["targetErrorPct"] = float(target)
+            if iterations:
+                raise ValueError("give a Target ± or an iterations count, not both")
+        else:
+            req["iterations"] = int(iterations)
+        return harness.bulk(req, self.base, on_progress=on_progress)
 
     def allowed(self, c, tog):
         return self.rules.allowed(c, specs.off_sets(self.sd, tog))
@@ -383,6 +409,47 @@ class Optimizer:
         g.ench = ench
         return g
 
+    # --- ranking -------------------------------------------------------------------
+
+    def rank_seeds(self, results, start_gear):
+        """Rank the climbed seed sets against start_gear on the sim's Batch ranking.
+
+        Seeds that climbed to the same set share one lane. Every distinct set is
+        a shown row, run to the budget's Target ± until adjacent rows are in a
+        settled order or measured to the tie margin. Returns (rows best first,
+        ranking info); each row: seeds, mean, diff and se vs the start gear,
+        tie_group, iterations, score. The first row is the rank order's, except
+        for dtps_min_hp: the best objective score of the ranked means.
+        """
+        from .analysis import ranking_info
+        groups = {}
+        for n, (g, _) in results.items():
+            groups.setdefault(g.key(), []).append(n)
+        lanes = {names[0]: results[names[0]][0] for names in groups.values()}
+        names_of = {names[0]: names for names in groups.values()}
+        m, t = self.obj.metric, self.b["final_target"]
+        self.log(f"rank: {len(lanes)} distinct set(s) from {len(results)} seed(s) against the "
+                 f"starting gear, Target ±{t:g}% on {m}")
+        r = self.ctx.bulk(start_gear.job("start"), [g.job(n) for n, g in lanes.items()], m,
+                          rank_to_baseline=False, top_results=0, target=t, seed=SEED_RANK)
+        rows = []
+        for row in r["Rows"]:
+            rm = row["Metrics"]
+            o = {k: rm[k]["Mean"] for k in METRICS}
+            o["Final"] = row["Final"]
+            rows.append({"seeds": names_of[row["Name"]], "mean": round(rm[m]["Mean"], 3),
+                         "diff": round(rm[m]["Diff"], 3), "se": round(rm[m]["DiffSe"], 3),
+                         "tie_group": row["TieGroup"], "iterations": row["Iterations"],
+                         "score": round(self.obj.score(o), 3)})
+        if self.obj.min_hp:
+            rows.sort(key=lambda x: -x["score"])
+        info = ranking_info(r, to_baseline=False)
+        for x in rows:
+            self.log(f"  {'/'.join(x['seeds'])}: {m} {x['mean']:.2f}, {x['diff']:+.2f} ±{x['se']:.2f} "
+                     f"vs start, tie group {x['tie_group']}, {x['iterations']} iterations")
+        self.log(f"rank: {r['Seconds']:.0f} s, ±{(info['observed'] or 0):.3f}% reached")
+        return rows, info
+
     # --- excluded report ---------------------------------------------------------
 
     def excluded_above(self, g, vec, limit=15):
@@ -441,7 +508,11 @@ class Optimizer:
             results = {n: f.result() for n, f in futs.items()}
         for n, (_, sc) in results.items():
             self.log(f"  seed {n}: score {sc:.2f}")
-        best_name = max(results, key=lambda n: results[n][1])
+
+        self.progress("rank")
+        start_gear = start if start is not None else Gear.from_preset(self.ctx.base)
+        ranking, rinfo = self.rank_seeds(results, start_gear)
+        best_name = ranking[0]["seeds"][0]
         g = results[best_name][0]
 
         self.progress("enchants")
@@ -452,10 +523,13 @@ class Optimizer:
             g, _ = self.climb(g, vec, "post-ench", b["post_ench_passes"], b["climb_iters"] * 2, seed=304)
 
         self.progress("final")
-        self.log(f"final: {b['final_iters']} iterations")
-        o = self.sim({"final": g}, b["final_iters"], SEED_FINAL, concurrent=True)["final"]
+        t = b["final_target"]
+        self.log(f"final: Target ±{t:g}% on {self.obj.metric}, cap {RANKING_CAP} iterations")
+        o = self.sim({"final": g}, RANKING_CAP, SEED_FINAL, concurrent=True, targetErrorPct=t,
+                     targetMetric=f"PrecisionMetric{self.obj.metric}")["final"]
         if o["Err"]:
             raise harness.SimError(o["Err"])
+        self.log(f"final: ±{o.get('ErrorPct', 0):.3f}% at {o['Iterations']} iterations")
         st = harness.status()
         return {
             "kind": "optimize", "spec": self.ctx.spec, "objective": self.obj.name,
@@ -468,8 +542,10 @@ class Optimizer:
             **g.to_json(),
             "desc": {SLOTS[s]: g.item_label(s) for s in range(len(SLOTS)) if g.items[s]},
             "eval": {k: o[k] for k in ("Dps", "Tps", "Dtps", "Tmi", "Cod", "DpsSd", "TpsSd", "DtpsSd", "TmiSd")},
-            "final_iters": b["final_iters"], "final": o["Final"], "sets": o["Sets"],
+            "final_iters": o["Iterations"], "final_target": t,
+            "final_error_pct": o.get("ErrorPct"), "final": o["Final"], "sets": o["Sets"],
             "seeds": {n: round(sc, 3) for n, (_, sc) in results.items()}, "best_seed": best_name,
+            "seed_ranking": ranking, "ranking": rinfo,
             "excluded": self.excluded_above(g, vec),
             "elapsed_s": round(time.time() - t0, 1),
         }

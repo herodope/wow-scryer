@@ -54,15 +54,17 @@ LOWER_BETTER = {"Dtps", "Tmi"}
 
 # One flag sets every optimizer knob. Times are measured on the machine the
 # acceptance run used; see docs/modules/sim.md.
+# final_target: the Target ± (percent of the mean, 95 %) the climbed seed sets
+# are ranked to and the final set is simmed to, each capped at RANKING_CAP.
 BUDGETS = {
     "quick":    {"climb_iters": 1000, "passes": 2, "armor_cands": 4, "screen_top": 5,
-                 "screen_iters": 1000, "ench_iters": 2000, "final_iters": 10000,
+                 "screen_iters": 1000, "ench_iters": 2000, "final_target": 0.1,
                  "weight_iters": 2000, "post_ench_passes": 0},
     "standard": {"climb_iters": 1500, "passes": 3, "armor_cands": 6, "screen_top": 7,
-                 "screen_iters": 1500, "ench_iters": 4000, "final_iters": 20000,
+                 "screen_iters": 1500, "ench_iters": 4000, "final_target": 0.05,
                  "weight_iters": 4000, "post_ench_passes": 1},
     "thorough": {"climb_iters": 2500, "passes": 4, "armor_cands": 8, "screen_top": 10,
-                 "screen_iters": 2500, "ench_iters": 4000, "final_iters": 20000,
+                 "screen_iters": 2500, "ench_iters": 4000, "final_target": 0.05,
                  "weight_iters": 8000, "post_ench_passes": 1},
 }
 
@@ -87,5 +89,13 @@ SPELL_SCHOOLS = {"physical": "SpellSchoolPhysical", "arcane": "SpellSchoolArcane
 # count away: use seed + k * SEED_STRIDE.
 SEED_STRIDE = 10_000_019
 SEED_CLIMB, SEED_SCREEN, SEED_ENCH, SEED_WEIGHTS = 101, 5, 202, 11
-SEED_FINAL = 90_000_001      # clear of every climb/screen/enchant seed's iterations
+SEED_RANK = 80_000_001       # the climbed seed sets' ranking; clear of every climb/screen/enchant seed
+SEED_FINAL = 90_000_001      # the final sim; clear of every other seed's iterations
 SEED_COMPARE = 77
+
+# Upstream's ranking (sim/core/bulk, sim/core/rounds) at the pin: the Target ±
+# its site defaults to (percent of the mean, 95 %), the paired standard errors
+# past which two rows' order is settled, and the iterations cap per lane.
+DEFAULT_TARGET = 0.1
+SETTLE_Z = 3.0
+RANKING_CAP = 40000

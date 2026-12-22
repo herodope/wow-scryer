@@ -24,9 +24,12 @@ default rules profile, metric and set toggles.
    few minutes; `standard` and `thorough` take longer. Offer
    `sim_results_save` for a result worth keeping, and `sim_export` when the
    user wants to import it.
-4. **Always state** the budget or iterations, and the noise (`±`) of every
-   number you report. A difference inside its `±` is a tie: say so instead of
-   ranking.
+4. **Always state** the budget, the iterations or the Target ± reached, and
+   the noise (`±`) of every number you report. A difference inside its `±` is
+   a tie: say so instead of ranking. `sim_compare` gives each row a verdict
+   against the current item (`ahead`, `behind`, `tie`, `unsettled`) and a tie
+   group, from the sim's own ranking rule: quote them, and never rank rows the
+   ranking calls tied.
 
 Gear arguments take `.gear.siml` text, a sim result set id (`<id>/<set>`), an
 optimize job id, `preset`, or `character:<key>`.
@@ -131,8 +134,14 @@ see what the rules cost.
    at Honored: a rules profile's `limit_quantity` sets the character's count.
 6. **Some vendors list a Horde and an Alliance NPC** (Soulforge: Mokvar /
    Deliana). Sources show the profile faction's vendor.
-7. **Comparisons use common random numbers** (one seed per comparison). At
-   4000 iterations the paired noise is about ±0.5 DPS/TPS/DTPS.
+7. **Comparisons use common random numbers** and the sim's own Batch ranking.
+   On DPS and TPS each row runs until its Δ to the current item is clear (3
+   paired standard errors) or measured to the tie margin (the Target ±,
+   default 0.1 % of the mean); a row clearly behind stops at about 1,000
+   iterations, so its Δ is only as precise as its ±. On DTPS and TMI every row
+   runs with no early stop, usually to the 40,000-iteration cap (about 40 s for
+   five items); the output says when the target was not reached. `target=`
+   loosens or tightens it; `iterations=` alone runs a fixed count.
 8. **Objectives and toggles are structured arguments**, never matched by
    substring (`'t05' in 'Tmi_not05'` is True).
 9. **Soulforge items have several ilvl variants** (`soulforge_gauntlets_ilvl55`

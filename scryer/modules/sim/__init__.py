@@ -96,14 +96,18 @@ def register(host):
     @host.tool("sim_gear", title="Sim one gear set", description=(
         "Sim one gear set: TPS/DPS/DTPS/TMI/CoD with standard errors, HP, armor, defense, active "
         "set bonuses. gear: .gear.siml text, a sim result set id, a job id, 'preset', or "
-        "'character:<name>' (that character's equipped gear, race and talents). encounter: boss "
-        "(the preset's lvl-63 raid boss) or trash62 (lvl-62 pack, 60 s); targets: count. tschool: "
-        "physical|arcane|fire|frost|holy|nature|shadow melee school, to model magic melee."))
+        "'character:<name>' (that character's equipped gear, race and talents). Runs to a Target "
+        "± (target: percent of the mean, 95 %, default 0.1) on metric (dps|tps|dtps|tmi, default "
+        "the spec's), capped at iterations (default 40000); iterations alone runs that fixed "
+        "count. encounter: boss (the preset's lvl-63 raid boss) or trash62 (lvl-62 pack, 60 s); "
+        "targets: count. tschool: physical|arcane|fire|frost|holy|nature|shadow melee school, to "
+        "model magic melee."))
     def sim_gear(gear: str = "preset", spec: str | None = None, race: str | None = None,
-                 iterations: int = 10000, targets: int = 1, encounter: str = "boss",
-                 tschool: str | None = None, rules_profile: str | None = None) -> dict:
+                 iterations: int | None = None, targets: int = 1, encounter: str = "boss",
+                 tschool: str | None = None, rules_profile: str | None = None,
+                 target: float | None = None, metric: str | None = None) -> dict:
         return call(api.sim_gear, gear, spec, race, iterations, targets, encounter, tschool,
-                    rules_profile)
+                    rules_profile, target, metric)
 
     @host.tool("sim_weights", title="Stat weights", description=(
         "Stat weights at a gear set by finite differences, two paired seeds, with ± noise. "
@@ -119,9 +123,14 @@ def register(host):
                     targets or [1], iterations, spec, race, encounter, tschool, rules_profile)
 
     @host.tool("sim_compare", title="Compare items in one slot", description=(
-        "Swap alternatives into one slot of a gear set and report paired deltas on a metric "
-        "(dps|tps|dtps|tmi|dtps_min_hp:N) with measured ± noise, plus the other metrics' deltas "
-        "and each item's source. Give items (names or ids), top_n (best allowed under the rules "
+        "Swap alternatives into one slot of a gear set and rank each against the current item on "
+        "a metric (dps|tps|dtps|tmi|dtps_min_hp:N) with the sim's own Batch ranking: paired Δ ± "
+        "its standard error, a verdict (ahead, behind, tie, unsettled), tie group and iterations "
+        "per row, the other metrics' deltas and each item's source. Runs to a Target ± (target, "
+        "percent of the mean, default 0.1; cap 40000 iterations per row); iterations alone runs "
+        "that fixed count. DPS/TPS rows stop once settled (seconds); DTPS/TMI rows run together "
+        "with no early stop (about 40 s for five items). Give items (names or ids), top_n (best "
+        "allowed under the rules "
         "profile: a full-sim screen for the spec's proc slots such as trinkets and weapons, EP "
         "otherwise), or owned=true with gear='character:<name>' to try the items in that "
         "character's stored bags and bank that fit the slot (rules do not filter owned items). "
@@ -130,13 +139,14 @@ def register(host):
         "sets: the spec's set toggles for top_n, e.g. {\"t05\": \"off\"} (sim_status lists "
         "them and their defaults)."))
     def sim_compare(gear: str, slot: str, items: list[str] | None = None,
-                    top_n: int | None = None, metric: str | None = None, iterations: int = 4000,
+                    top_n: int | None = None, metric: str | None = None,
+                    iterations: int | None = None,
                     sets: dict[str, str | bool] | None = None, spec: str | None = None,
                     race: str | None = None, encounter: str | None = None, targets: int = 1,
                     tschool: str | None = None, rules_profile: str | None = None,
-                    owned: bool = False) -> dict:
+                    owned: bool = False, target: float | None = None) -> dict:
         return call(api.compare_items, gear, slot, items, top_n, metric, iterations, sets,
-                    spec, race, encounter, targets, tschool, rules_profile, owned)
+                    spec, race, encounter, targets, tschool, rules_profile, owned, target)
 
     @host.tool("sim_optimize", read_only=False, title="Start a gear optimization", description=(
         "Start a full gear optimization in the background and return its job id at once. "
@@ -163,7 +173,8 @@ def register(host):
 
     @host.tool("sim_job_result", title="Optimization result", description=(
         "Result of a finished optimize job: slot table with enchants and sources, final metrics "
-        "with standard errors, seed scores, and items the rules excluded that rank higher by EP."))
+        "with standard errors and the Target ± reached, the climbed seed sets ranked against the "
+        "starting gear (Δ ±, tie group), and items the rules excluded that rank higher by EP."))
     def sim_job_result(job_id: str) -> dict:
         return call(api.job_result, job_id)
 
@@ -216,7 +227,8 @@ def add_cli(sub, ctx):
     add("status", "what is built, rules profiles, specs, recent jobs")
     q = add("sim", "sim one gear set")
     q.add_argument("--gear", default="preset")
-    q.add_argument("--iterations", type=int, default=10000)
+    _precision_args(q)
+    q.add_argument("--metric", help="the Target ±'s metric (default: the spec's default_metric)")
     q.add_argument("--targets", type=int, default=1)
     q.add_argument("--encounter", default="boss")
     q.add_argument("--tschool")
@@ -240,7 +252,7 @@ def add_cli(sub, ctx):
     q.add_argument("--items")
     q.add_argument("--top-n", type=int)
     q.add_argument("--metric", help="default: the spec's default_metric")
-    q.add_argument("--iterations", type=int, default=4000)
+    _precision_args(q)
     _sets_args(q)
     q.add_argument("--owned", action="store_true",
                    help="try the bag and bank items stored for --gear character:<name>")
@@ -248,7 +260,7 @@ def add_cli(sub, ctx):
     q.add_argument("--gear", required=True)
     q.add_argument("--metric", help="default: the spec's default_metric")
     _sets_args(q)
-    q.add_argument("--iterations", type=int, default=4000)
+    _precision_args(q)
     q = add("optimize", "start a gear optimization job")
     q.add_argument("--objective", required=True)
     _sets_args(q)
@@ -272,6 +284,13 @@ def add_cli(sub, ctx):
     q.add_argument("--old-profile", help="the profile JSON the result was simmed under "
                                          "(default: its rules_snapshot)")
     p.set_defaults(_handler=_cli)
+
+
+def _precision_args(q):
+    q.add_argument("--target", type=float,
+                   help="Target ±: percent of the mean, 95 %% (default 0.1)")
+    q.add_argument("--iterations", type=int,
+                   help="alone: a fixed count; with --target: the cap (sim only)")
 
 
 def _sets_args(q):
@@ -346,15 +365,17 @@ def _run(a) -> int:
         _print(api.status())
     elif c == "sim":
         _print(api.sim_gear(a.gear, iterations=a.iterations, targets=a.targets,
-                            encounter=a.encounter, tschool=a.tschool, **common))
+                            encounter=a.encounter, tschool=a.tschool, target=a.target,
+                            metric=a.metric, **common))
     elif c == "weights":
         _print(api.stat_weights(a.gear, _csv(a.metrics), [int(t) for t in _csv(a.targets)],
                                 a.iterations, encounter=a.encounter, tschool=a.tschool, **common))
     elif c == "compare":
         _print(api.compare_items(a.gear, a.slot, _csv(a.items), a.top_n, a.metric, a.iterations,
-                                 _sets(a), owned=a.owned, **common))
+                                 _sets(a), owned=a.owned, target=a.target, **common))
     elif c == "close-calls":
-        _print(api.close_calls(a.gear, a.metric, _sets(a), iterations=a.iterations, **common))
+        _print(api.close_calls(a.gear, a.metric, _sets(a), iterations=a.iterations,
+                               target=a.target, **common))
     elif c == "optimize":
         jid, msg = api.start_optimize_job(a.objective, _sets(a), a.rules, a.budget, a.seed_from,
                                           a.spec, a.race)

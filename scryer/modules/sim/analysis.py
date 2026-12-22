@@ -1,8 +1,8 @@
 """One-off sim questions: a set's metrics, item comparisons, close calls."""
 
 from . import weights as W
-from .consts import (ENCOUNTERS, PAIRED, SEED_COMPARE, SEED_SCREEN, SEED_STRIDE,
-                     SLOTS, SPELL_SCHOOLS)
+from .consts import (DEFAULT_TARGET, ENCOUNTERS, METRICS, PAIRED, SEED_COMPARE, SEED_SCREEN,
+                     SETTLE_Z, SLOTS, SPELL_SCHOOLS)
 from .simdb import db
 
 
@@ -20,8 +20,14 @@ def encounter_overrides(encounter="boss", targets=1, tschool=None):
     return ov
 
 
-def sim_gear(ctx, gear, iterations=10000, seed=SEED_COMPARE, **enc):
-    o = ctx.run([gear.job("g", iterations=iterations, seed=seed, concurrent=True, **enc)])["g"]
+def sim_gear(ctx, gear, iterations=10000, seed=SEED_COMPARE, target=None, metric=None, **enc):
+    """One set's metrics. target: Target ± in percent of metric's mean (95 %),
+    run in blocks until met or to `iterations` (the cap); else `iterations`
+    fixed. The result's Iterations is the count run, ErrorPct the ± reached."""
+    job = gear.job("g", iterations=iterations, seed=seed, concurrent=True, **enc)
+    if target:
+        job.update(targetErrorPct=float(target), targetMetric=f"PrecisionMetric{metric}")
+    o = ctx.run([job])["g"]
     if o["Err"]:
         raise ValueError(o["Err"])
     return o
@@ -67,14 +73,55 @@ def top_candidates(ctx, gear, slot, n, objective, tog, **enc):
     return ranked[:n]
 
 
-def compare(ctx, gear, slot, alts, objective, iterations=4000, seeds=2, seed=SEED_COMPARE, **enc):
-    """Swap each alternative into slot; paired deltas over `seeds` seeds.
+def verdict(diff, se, mean_row, mean_base, margin_pct, lower_better):
+    """A row against the current gear by upstream's settle rule: 'ahead' or
+    'behind' once |Δ| passes SETTLE_Z paired standard errors (or Δ has no spread
+    and is not 0), 'tie' once SETTLE_Z of them fit in the tie margin (margin_pct
+    of the lower mean), else 'unsettled' (the row stopped at the cap)."""
+    if (se == 0 and diff != 0) or abs(diff) > SETTLE_Z * se:
+        return "ahead" if (diff < 0) == lower_better else "behind"
+    lower = min(mean_row, mean_base)
+    if se == 0 or (lower > 0 and SETTLE_Z * se <= margin_pct * lower / 100):
+        return "tie"
+    return "unsettled"
 
-    Returns {"base": {metric: value}, "rows": [...], "skipped": [...]}. Each
-    row's delta is the mean over seeds and its noise is half the spread of the
-    per-seed deltas.
+
+# Metrics whose rows rank against the current item one by one, each leaving once
+# its own Δ settles. DTPS and TMI rows rank together instead: their spiky
+# per-iteration values can pass 3 paired standard errors early by chance
+# (measured: a TMI row settled 'behind' at 1,500 iterations, +0.71 ±0.19, whose
+# Δ is -0.13 ±0.04 at 40,000).
+TO_BASELINE = {"Dps", "Tps"}
+
+
+def ranking_info(r, to_baseline=True):
+    """What a bulk ranking ran to: target or count, the baseline's iterations and
+    the ± it reached (the widest ± of the lanes that finish on the target), the
+    cap, the wall time and whether rows ranked against the baseline one by one."""
+    return {"target": r.get("TargetErrorPct"), "count": r.get("Iterations"),
+            "observed": r.get("ObservedErrorPct"), "cap": r["MaxIterations"],
+            "base_iterations": r["Baseline"]["Iterations"], "seconds": r["Seconds"],
+            "seed": r["Seed"], "to_baseline": to_baseline}
+
+
+def compare(ctx, gear, slot, alts, objective, target=DEFAULT_TARGET, iterations=None,
+            seed=SEED_COMPARE, **enc):
+    """Swap each alternative into slot and rank it against the current gear on
+    upstream's Batch ranking at common seeds.
+
+    target: Target ± in percent of the mean; iterations instead: a fixed count.
+    DPS and TPS rank to the baseline (rank_to_baseline): the current gear runs
+    until its 95 % ± is at most the target, and each row leaves once its Δ is
+    clear or measured to the tie margin. DTPS and TMI rank every row together
+    (TO_BASELINE): all run until adjacent rows are ordered or measured to the
+    tie margin and each meets the target, or to the cap. Returns {"base":
+    {metric: value}, "rows": [...], "skipped": [...], "ranking": ranking_info}.
+    A row's delta is its mean paired difference over its own iterations and its
+    noise the paired standard error of that mean (1 σ).
     """
-    rows, skipped, named = [], [], {}
+    if iterations:
+        target = None
+    skipped, named = [], {}
     for key in alts:
         key = tuple(key)
         if key == gear.items[slot]:
@@ -84,38 +131,37 @@ def compare(ctx, gear, slot, alts, objective, iterations=4000, seeds=2, seed=SEE
             skipped.append({"id": key[0], "name": db().name(key[0]),
                             "why": f"cannot be worn with the rest of the set: {why}"})
             continue
-        named[key] = gear.with_slot(slot, key)
-    jobs = []
-    for k in range(seeds):
-        sd = seed + k * SEED_STRIDE
-        jobs.append(gear.job(f"base|{k}", iterations=iterations, seed=sd, **enc))
-        for key, g in named.items():
-            jobs.append(g.job(f"{key[0]}|{key[1]}|{k}", iterations=iterations, seed=sd, **enc))
-    r = ctx.run(jobs)
-    for k in range(seeds):
-        if r[f"base|{k}"]["Err"]:
-            raise ValueError(r[f"base|{k}"]["Err"])
+        named[f"{key[0]}|{key[1]}"] = (key, gear.with_slot(slot, key))
     m = objective.metric
-    for key in named:
-        outs = [r[f"{key[0]}|{key[1]}|{k}"] for k in range(seeds)]
-        if any(o["Err"] for o in outs):
-            skipped.append({"id": key[0], "name": db().name(key[0]), "why": outs[0]["Err"][:120]})
-            continue
-        ds = {mm: [outs[k][mm] - r[f"base|{k}"][mm] for k in range(seeds)]
-              for mm in ("Dps", "Tps", "Dtps", "Tmi")}
+    to_base = m in TO_BASELINE
+    r = ctx.bulk(gear.job("base", **enc), [g.job(n, **enc) for n, (_, g) in named.items()], m,
+                 rank_to_baseline=to_base, top_results=0, target=target, iterations=iterations,
+                 seed=seed)
+    for s in r.get("Skipped") or []:
+        key = named[s["Name"]][0]
+        skipped.append({"id": key[0], "name": db().name(key[0]), "why": s["Err"][:120]})
+    b = r["Baseline"]["Metrics"]
+    margin = target or DEFAULT_TARGET
+    rows = []
+    for row in r["Rows"]:
+        key = named[row["Name"]][0]
+        rm = row["Metrics"]
         rows.append({"id": key[0], "suffix": key[1], "name": db().name(key[0]),
-                     "delta": sum(ds[m]) / seeds,
-                     "noise": (max(ds[m]) - min(ds[m])) / 2 if seeds > 1 else None,
-                     "deltas": {mm: sum(v) / seeds for mm, v in ds.items()},
+                     "delta": rm[m]["Diff"], "noise": rm[m]["DiffSe"],
+                     "deltas": {mm: rm[mm]["Diff"] for mm in METRICS},
+                     "noises": {mm: rm[mm]["DiffSe"] for mm in METRICS},
+                     "iterations": row["Iterations"], "tie_group": row["TieGroup"],
+                     "verdict": verdict(rm[m]["Diff"], rm[m]["DiffSe"], rm[m]["Mean"], b[m]["Mean"],
+                                        margin, objective.lower_better),
                      "source": db().sources(key[0], ctx.rules.faction)})
-    rows.sort(key=lambda x: x["delta"], reverse=not objective.lower_better)
-    base = {mm: sum(r[f"base|{k}"][mm] for k in range(seeds)) / seeds for mm in ("Dps", "Tps", "Dtps", "Tmi")}
+    base = {mm: b[mm]["Mean"] for mm in METRICS}
     return {"slot": SLOTS[slot], "current": gear.item_label(slot), "metric": m,
-            "iterations": iterations, "seeds": [seed + k * SEED_STRIDE for k in range(seeds)],
-            "base": base, "rows": rows, "skipped": skipped}
+            "base": base, "rows": rows, "skipped": skipped,
+            "ranking": ranking_info(r, to_base)}
 
 
-def close_calls(ctx, gear, objective, tog, slots=None, n=4, iterations=4000, **enc):
+def close_calls(ctx, gear, objective, tog, slots=None, n=4, target=DEFAULT_TARGET,
+                iterations=None, **enc):
     """Per slot (default: the spec's close_call_slots), the best alternatives and
     how far behind the current item they are."""
     out = []
@@ -123,5 +169,6 @@ def close_calls(ctx, gear, objective, tog, slots=None, n=4, iterations=4000, **e
         if not gear.items[s]:
             continue
         alts = top_candidates(ctx, gear, s, n, objective, tog, **enc)
-        out.append(compare(ctx, gear, s, alts, objective, iterations=iterations, **enc))
+        out.append(compare(ctx, gear, s, alts, objective, target=target, iterations=iterations,
+                           **enc))
     return out

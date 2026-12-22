@@ -23,7 +23,7 @@ requires.
 
 | Where | Holds |
 |---|---|
-| `scryer/modules/sim/bisrun/` | the Go batch harness source (`main.go`, `go.mod`, `go.sum`) |
+| `scryer/modules/sim/bisrun/` | the Go batch harness source (`main.go`, `bulk.go`, `go.mod`, `go.sum`) |
 | `scryer/modules/sim/config/specs/<spec>.toml` | per-spec choices: preset, hands, weights, enchants, screen and seed sets, set toggles |
 | `scryer/modules/sim/config/presets/<spec>.json` | base RaidSimRequest per spec (protojson) |
 | `scryer/modules/sim/config/presets/<spec>.siml` | the setup each preset JSON is generated from |
@@ -104,6 +104,7 @@ builds.
 
 ```
 bisrun -base <preset>.json [-workers N] < jobs.jsonl
+bisrun bulk -base <preset>.json [-workers N] < request.json
 bisrun preset <setup>.siml
 bisrun tables [<preset>.json ...]
 ```
@@ -126,14 +127,28 @@ unless `statsOnly`, `core.RunRaidSim` (`core.RunRaidSimConcurrent` with
 | `consumables` | ConsumesSpec protojson; replaces the base's |
 | `targets`, `tlevel`, `tmindmg`, `thealth`, `duration` | encounter overrides on the first target, which `targets` copies |
 | `tschool` | proto SpellSchool name for every target's melee (magic melee) |
-| `iterations`, `seed` | sim options |
+| `iterations`, `seed` | sim options; with `targetErrorPct`, `iterations` is the cap |
+| `targetErrorPct`, `targetMetric` | a Target ± run (`SimOptions.precision`): percent of the mean, proto PrecisionMetric name |
 | `statsOnly` | ComputeStats only |
 | `concurrent` | split iterations over every core |
 | `printGear` | return the gear as `.gear.siml` text (`Siml`) |
 
-Result: `Name, Dps, Tps, Dtps, Tmi, Cod, Hps, DpsSd, TpsSd, DtpsSd, TmiSd, Err,
-Final[], Gear[], Sets[], Items[], Siml`. `Final` and `Gear` are indexed by
-proto `Stat`.
+Result: `Name, Dps, Tps, Dtps, Tmi, Cod, Hps, DpsSd, TpsSd, DtpsSd, TmiSd,
+Iterations, ErrorPct, Err, Final[], Gear[], Sets[], Items[], Siml`. `Final`
+and `Gear` are indexed by proto `Stat`; `ErrorPct` is a Target ± run's 95 %
+interval in percent of the mean.
+
+`bulk` (source in `bulk.go`) reads one request: `baseline` and `candidates`
+(jobs as above; their own seed and iterations are not read), `metric` (proto
+PrecisionMetric name), `rankToBaseline`, `topResults` (0: every candidate),
+`targetErrorPct` or `iterations`, and `seed` (not 0). It writes
+`{"Progress": ...}` lines while it runs and one `{"Result": ...}`: the
+baseline and the rows in rank order, each with `Iterations`, `TieGroup`,
+`Cod`, ComputeStats fields and `Metrics` (`Dps`, `Hps`, `Tps`, `Dtps`, `Tmi`:
+`Mean`, `Sd`, `Diff`, `DiffSe`), plus `Skipped` candidates whose request
+failed, `MaxIterations`, `ObservedErrorPct` and `Seconds`. The ranked metric's
+`Diff` and `DiffSe` are upstream's `paired_diff_to_baseline` and
+`paired_error_to_baseline`.
 
 A spec file's `character` entry (`{ class = "paladin", spec = "protection" }`,
 the exporter's names) is how a `character:` gear argument picks the spec.
@@ -228,9 +243,16 @@ The default rules names are only defaults: a profile of that name exists only
 if the user made one. With no profile at all, the tools say so and name the
 folder.
 
-- `sim_gear` reports each metric with the standard error of its mean.
-- `sim_weights` and `sim_compare` run two paired seeds and report the mean,
-  with ± as half the spread of the two seeds.
+- `sim_gear` runs to a Target ±: blocks of 100 iterations until the 95 %
+  interval of `metric` (default: the spec's) is at most `target` percent of
+  its mean (default 0.1), capped at `iterations` (default 40,000). With
+  `iterations` alone it runs that fixed count. It reports each metric with the
+  standard error of its mean, the iterations run and the ± reached; a run that
+  stops at the cap says the target was not reached.
+- `sim_compare` and `close-calls` rank each alternative against the current
+  item on the sim's own Batch ranking (see Ranking).
+- `sim_weights` runs two paired seeds and reports the mean, with ± as half the
+  spread of the two seeds.
 - The MCP server runs these tools in worker threads (the `mcp` package calls
   a plain function through `anyio.to_thread.run_sync`; source-read), so a
   minute-long sim does not block other calls.
@@ -243,6 +265,54 @@ folder.
   (`Win32_Process.Create`), which puts it outside that job; `state.json`
   records which way it was started (`spawned_by`). A runner that dies without
   writing its state reads as `died` in `sim_job_status`.
+
+## Ranking
+
+`sim_compare`, `close-calls` and the optimizer's choice among its climbed sets
+use upstream's Batch ranking (`sim/core/bulk`, the site's Upgrades ranking)
+through `bisrun bulk`. bisrun runs the lanes, one per gear set plus the
+baseline, in blocks of 100 iterations at common seeds (block *k* of every lane
+at seed + 100·*k*), and after every round hands the ranked metric's values to
+upstream's ranking session, which decides which lanes leave and when the run
+ends. bisrun also keeps every lane's DPS, TPS, DTPS and TMI and their paired
+differences to the baseline, so a row carries every metric's Δ.
+
+- **Target ±.** The baseline (and, when rows rank together, every row) runs
+  until its 95 % interval is at most the target percent of its mean. `target`
+  sets it (default 0.1, upstream's site default); `iterations` alone sets a
+  fixed count instead.
+- **Settled.** A pair is settled once its Δ passes 3 paired standard errors
+  (ahead or behind) or 3 of them fit in the tie margin, the Target ± percent of
+  the lower mean (0.1 % with a count): a tie. Pairs that reach the cap
+  without either are `unsettled`.
+- **DPS and TPS rank to the baseline** (`rank_to_baseline`): each row stops
+  once its pair with the current item settles. A row clearly ahead or behind
+  stops early, often at the 1,000-iteration floor, so its Δ is only as precise
+  as its ±.
+- **DTPS and TMI rank every row together** (every candidate a shown row): no
+  row stops early; all run until adjacent rows are settled and each meets the
+  target, or to the cap. Their per-iteration values are spiky, and an early
+  stop can settle on a chance swing. Measured on the prot preset, trinket slot:
+  ranked to the baseline, Darkspear Voodoo Seal stopped at 1,500 iterations as
+  behind (ΔTMI +0.71 ±0.19), where its Δ at 40,000 iterations is −0.134 ±0.038.
+  The optimizer ranks its climbed sets this way for every metric.
+- **±** is the paired standard error (1 σ) of a row's mean difference to the
+  baseline over the row's own iterations. Rows in one **tie group** are not
+  told apart from that group's first row at 3 paired standard errors.
+- **Caps.** Upstream's: 40,000 iterations per lane (`BulkRankingMaxIterations`,
+  lowered for very many rows), a 1,000-iteration floor, settle z 3.0
+  (`BulkRankingSettleZ`). TMI and DTPS vary so much per iteration that a 0.1 %
+  target is rarely reached: their rankings usually stop at the cap and say so.
+- **Imbues.** The site swaps a dense sharpening stone or weightstone to fit
+  each lane's weapon; bisrun runs each lane's consumables as the preset gives
+  them (the shipped presets use weapon oils).
+
+Measured on a 12-thread desktop (prot preset, trinket slot, five
+alternatives, Target ±0.1 %): TPS ranked to the baseline about 4 s (current
+gear 9,400 iterations, rows 1,000-9,400); TMI ranked together about 42 s
+(every lane at the 40,000 cap, ±0.37 % reached). The fixed method this
+replaced (two seeds × 4,000 iterations) took about 35 s for the same TMI
+comparison.
 
 ## Optimizer
 
@@ -265,19 +335,29 @@ folder.
    current score by 0.05% is kept. Armor slots try the top EP candidates;
    screened slots try the top screen results; configured set pieces are always
    tried.
-6. Enchant pass on the best seed: all slots' options simmed in one batch per
+6. Rank: the climbed sets (seeds that climbed to the same set share a row)
+   are ranked against the starting gear (the `seed_from` set, else the
+   preset's) on the Batch ranking, every set a shown row, to the budget's
+   final Target ±, until adjacent rows are in a settled order or measured to
+   the tie margin. The first row is kept; for `dtps_min_hp`, the best
+   objective score of the ranked means (the ranking itself is on DTPS).
+   `sim_job_result` shows each set's mean, Δ to the starting gear, tie group
+   and iterations.
+7. Enchant pass on the kept set: all slots' options simmed in one batch per
    round, two rounds. With `standard` and `thorough`, one more climb pass
    follows with the chosen enchants.
-7. Final sim at the budget's final iterations.
+8. Final sim to the budget's final Target ±, capped at 40,000 iterations.
 
-| Budget | Climb iters | Passes | Armor cands | Screen top | Screen iters | Enchant iters | Final iters |
+| Budget | Climb iters | Passes | Armor cands | Screen top | Screen iters | Enchant iters | Final Target ± |
 |---|---|---|---|---|---|---|---|
-| quick | 1000 | 2 | 4 | 5 | 1000 | 2000 | 10000 |
-| standard | 1500 | 3 | 6 | 7 | 1500 | 4000 | 20000 |
-| thorough | 2500 | 4 | 8 | 10 | 2500 | 4000 | 20000 |
+| quick | 1000 | 2 | 4 | 5 | 1000 | 2000 | 0.1 % |
+| standard | 1500 | 3 | 6 | 7 | 1500 | 4000 | 0.05 % |
+| thorough | 2500 | 4 | 8 | 10 | 2500 | 4000 | 0.05 % |
 
-Measured on a 12-thread desktop: `quick` for TPS with T0.5 on takes about
-235 s; with T0.5 off about 160 s. The screen, about 325 sims at screen
+Measured on a 12-thread desktop: `quick` with T0.5 on takes about 220 s for
+TPS and for TMI (the TMI ranking and final sim run to the 40,000-iteration
+cap, about 40 s of it); with T0.5 off, TPS took about 160 s before the ranking
+step was added (not re-timed). The screen, about 325 sims at screen
 iterations, is the largest fixed cost. `standard` and `thorough` have not been
 timed.
 
@@ -388,8 +468,11 @@ stamp.
 
 - **Seeds.** The sim seeds iteration *i* with `RandomSeed + i`. Seeds 77 and
   78 share all but one iteration and give near-identical results, so a second
-  independent seed sits `SEED_STRIDE` (10,000,019) away. The optimizer's final
-  sim uses a seed clear of every climb seed's iterations.
+  independent seed sits `SEED_STRIDE` (10,000,019) away. The optimizer's
+  ranking and final sim use seeds clear of every climb seed's iterations.
+  A Target ± run and a ranking lane reproduce a fixed run at the same seed:
+  measured, the bulk baseline at 5,400 iterations equals a fixed 5,400-iteration
+  sim at that seed to every digit.
 - **Repeatability.** Measured: the same command with the same bisrun build,
   rules and seeds gives identical numbers on repeated runs.
 - **GearStats** includes base stats and imbues; item stat vectors subtract the

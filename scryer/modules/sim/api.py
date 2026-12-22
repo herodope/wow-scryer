@@ -12,12 +12,13 @@ from pathlib import Path
 from . import analysis, harness, jobs, pins, results, specs, tables
 from . import characters as C
 from . import weights as W
-from .consts import BUDGETS, METRICS, SLOT_ALIASES, SLOT_INDEX, SLOTS, STAT_HP
+from .consts import (BUDGETS, DEFAULT_TARGET, METRICS, RANKING_CAP, SETTLE_Z, SLOT_ALIASES,
+                     SLOT_INDEX, SLOTS, STAT_HP)
 from .gear import Gear
 from .objective import parse as parse_objective
 from .optimize import Context, Optimizer
 from .paths import current
-from .report import gear_table, metrics_line, signed, table
+from .report import delta_pm, gear_table, metrics_line, signed, table
 from .rules import Rules, RulesError, list_profiles, missing_step, new_profile, templates
 from .simdb import db
 
@@ -243,21 +244,48 @@ def rules_show(name=None):
     return f"{r.describe()}\n" + json.dumps(r.data, indent=2)
 
 
-def sim_gear(gear="preset", spec=None, race=None, iterations=10000, targets=1,
-             encounter="boss", tschool=None, rules=None):
+def _precision(target, iterations):
+    """(target, iterations) for a run: a count alone runs fixed; otherwise Target
+    ± (default DEFAULT_TARGET) capped at the count, else at RANKING_CAP."""
+    if target is None and iterations:
+        return None, int(iterations)
+    t = float(DEFAULT_TARGET if target is None else target)
+    if not t > 0:
+        raise ValueError(f"target is a percent of the mean above 0, e.g. 0.1; got {target!r}")
+    return t, int(iterations or RANKING_CAP)
+
+
+def _metric_name(metric, spec):
+    return parse_objective(metric or default_metric(spec)).metric
+
+
+def sim_gear(gear="preset", spec=None, race=None, iterations=None, targets=1,
+             encounter="boss", tschool=None, rules=None, target=None, metric=None):
+    """iterations alone: that fixed count. Otherwise Target ± (target, percent of
+    the mean, 95 %) on metric (default: the spec's), capped at iterations or
+    RANKING_CAP."""
     spec, race, talents, prof = character_setup(gear, spec, race)
     ctx = context(spec, rules, race, talents=talents)
     g, label = load_gear(ctx, gear, prof)
     enc = _enc(encounter, targets, tschool)
-    o = analysis.sim_gear(ctx, g, iterations=int(iterations), **enc)
+    t, its = _precision(target, iterations)
+    m = _metric_name(metric, ctx.spec)
+    o = analysis.sim_gear(ctx, g, iterations=its, target=t, metric=m, **enc)
+    n = o.get("Iterations") or its
+    if t:
+        ran = (f"Target ±{t:g}% on {m.upper()}: ±{o.get('ErrorPct', 0):.3f}% at {n} iterations"
+               + (f" (the cap; target not reached)" if o.get("ErrorPct", 0) > t else ""))
+    else:
+        ran = f"{n} iterations"
     sets = ", ".join(o["Sets"]) or "none"
     return "\n".join([
-        header(ctx, f"{iterations} iterations · {_enc_label(encounter, targets, tschool)}"),
+        header(ctx, f"{ran} · {_enc_label(encounter, targets, tschool)}"),
         f"gear: {label}", "",
-        metrics_line(o, int(iterations)),
+        metrics_line(o, n),
         f"active sets: {sets}",
-        "(± is the standard error of each mean. DTPS counts melee damage taken only; "
-        "TMI is health-normalised spike damage net of the preset's tank healing.)"])
+        "(± is the standard error of each mean; a Target ± is the 95 % interval, 1.96 of them. "
+        "DTPS counts melee damage taken only; TMI is health-normalised spike damage net of the "
+        "preset's tank healing.)"])
 
 
 def stat_weights(gear="preset", metrics=("tps", "dps", "dtps", "tmi"), targets=(1,), iterations=8000,
@@ -300,9 +328,11 @@ def stat_weights(gear="preset", metrics=("tps", "dps", "dtps", "tmi"), targets=(
     return "\n".join(out)
 
 
-def compare_items(gear, slot, items=None, top_n=None, metric=None, iterations=4000, sets=None,
+def compare_items(gear, slot, items=None, top_n=None, metric=None, iterations=None, sets=None,
                   spec=None, race=None, encounter=None, targets=1, tschool=None, rules=None,
-                  owned=False):
+                  owned=False, target=None):
+    """iterations alone: rank at that fixed count; otherwise to a Target ±
+    (target, default DEFAULT_TARGET percent)."""
     spec, race, talents, prof = character_setup(gear, spec, race)
     ctx = context(spec, rules, race, talents=talents)
     g, label = load_gear(ctx, gear, prof)
@@ -330,16 +360,20 @@ def compare_items(gear, slot, items=None, top_n=None, metric=None, iterations=40
                 alts.append((iid, 0))
     elif not owned:
         alts = analysis.top_candidates(ctx, g, s, int(top_n or 5), obj, tog, **enc)
-    r = analysis.compare(ctx, g, s, alts, obj, iterations=int(iterations), **enc)
-    rows = [[x["name"], x["id"], f"{signed(x['delta'])} ±{x['noise']:.1f}",
+    t, its = _precision(target, iterations)
+    r = analysis.compare(ctx, g, s, alts, obj, target=t, iterations=None if t else its, **enc)
+    mu = obj.metric.upper()
+    rows = [[x["name"], x["id"], delta_pm(x['delta'], x['noise']), x["verdict"],
+             x["tie_group"], x["iterations"],
              *(signed(x["deltas"][m]) for m in METRICS if m != obj.metric), x["source"]]
             for x in r["rows"]]
     other = [m.upper() for m in METRICS if m != obj.metric]
     b = r["base"]
-    out = [header(ctx, f"{iterations} iterations × seeds {r['seeds']}, paired"),
+    out = [header(ctx, f"ranked against the current item, paired, seed {r['ranking']['seed']}"),
            f"gear: {label} · slot {r['slot']} · current: {r['current']} "
-           f"({obj.metric.upper()} {b[obj.metric]:.1f})", "",
-           table(["Alternative", "ID", f"Δ{obj.metric.upper()}"] + [f"Δ{m}" for m in other] + ["Source"], rows)]
+           f"({mu} {b[obj.metric]:.1f})", "",
+           table(["Alternative", "ID", f"Δ{mu}", "vs current", "Tie group", "Iterations"]
+                 + [f"Δ{m}" for m in other] + ["Source"], rows)]
     if r["skipped"]:
         out.append("\nNot simmed: " + "; ".join(f"{x['name']} ({x['why']})" for x in r["skipped"]))
     if owned:
@@ -347,10 +381,38 @@ def compare_items(gear, slot, items=None, top_n=None, metric=None, iterations=40
                    f"(stored: {C.owned_source(prof)})."
                    + (f" Not in the sim's database: item ids {', '.join(map(str, missing))}."
                       if missing else ""))
-    out.append(f"\nΔ is alternative minus current, mean of {len(r['seeds'])} seeds; ± is half their "
-               f"spread. {'Lower' if obj.lower_better else 'Higher'} {obj.metric.upper()} is better. "
-               "Differences inside the ± are ties.")
+    out.append("\n" + ranking_note(r["ranking"], mu, obj.lower_better))
     return "\n".join(out)
+
+
+def ranking_note(ri, mu, lower_better):
+    """How a bulk ranking ran and how to read its rows."""
+    to_base = ri.get("to_baseline", True)
+    if ri["target"]:
+        reached = ri["observed"] or 0
+        who = "the current gear" if to_base else "the current gear and every row"
+        run = (f"Target ±{ri['target']:g}% (95 %) on {mu}: {who} ran to ±{reached:.3f}% "
+               f"(current gear: {ri['base_iterations']} iterations)"
+               + (", the cap; the target was not reached" if reached > ri["target"] else ""))
+        margin = ri["target"]
+    else:
+        run = f"{ri['count']} iterations for the current gear"
+        margin = DEFAULT_TARGET
+    settle = (f"{SETTLE_Z:g} paired standard errors (ahead/behind) or {SETTLE_Z:g} of them fit in "
+              f"the tie margin, {margin:g}% of the lower mean (tie)")
+    if to_base:
+        how = (f"each row runs at the current gear's seeds until its Δ passes {settle}; "
+               f"'unsettled' rows stopped at the cap of {ri['cap']} iterations")
+    else:
+        how = (f"every row runs with the current gear at its seeds, with no early stop per row, "
+               f"until adjacent rows are apart by {settle} and each meets the target, or to the "
+               f"cap of {ri['cap']} iterations; the verdict against the current item reads the "
+               f"same rule at the full count")
+    return (f"{run}. Ranked by the sim's own Batch rule (wowsims sim/core/bulk): {how}. Δ is "
+            f"alternative minus current over the row's own iterations; ± is its paired standard "
+            f"error (1 σ). Rows sharing a tie group are not told apart from the group's first "
+            f"row. {'Lower' if lower_better else 'Higher'} {mu} is better. "
+            f"{ri['seconds']:.0f} s.")
 
 
 def start_optimize(objective, sets=None, rules_profile=None, budget="quick", seed_from=None,
@@ -433,10 +495,25 @@ def _result_text(r, faction):
            f"({r['rules_sha256'][:8]}) · budget {r['budget']} · {race_label(r['race'], r.get('spec'))} · "
            + (f"talents {r['talents']} · " if r.get("talents") else "")
            + f"sim {str(r.get('sim_sha'))[:8]}",
-           f"final ({r.get('final_iters')} iterations): {metrics_line(o, r.get('final_iters'))}",
+           f"final ({_final_run(r)}): {metrics_line(o, r.get('final_iters'))}",
            f"active sets: {', '.join(r.get('sets') or []) or 'none'}", "",
            gear_table(g, faction)]
-    if r.get("seeds"):
+    if r.get("seed_ranking"):
+        mu = str(r.get("metric") or "").upper()
+        ri = r["ranking"]
+        out += ["", f"Climbed seed sets ranked against the starting gear (Target ±{ri['target']:g}% "
+                    f"on {mu}, seed {ri['seed']}; the first row was kept"
+                    + (", by the dtps_min_hp score" if ":" in str(r["objective"]) else "") + "):",
+                table(["Seeds", mu, "Δ vs start", "Tie group", "Iterations"]
+                      + (["Score"] if ":" in str(r["objective"]) else []),
+                      [["/".join(x["seeds"]), f"{x['mean']:.1f}", delta_pm(x['diff'], x['se']),
+                        x["tie_group"], x["iterations"]]
+                       + ([f"{x['score']:.1f}"] if ":" in str(r["objective"]) else [])
+                       for x in r["seed_ranking"]]),
+                f"Starting gear: {ri['base_iterations']} iterations, ±{(ri['observed'] or 0):.3f}% "
+                f"reached (cap {ri['cap']}); ± is the paired standard error (1 σ); rows sharing a "
+                "tie group are not told apart from the group's first row."]
+    elif r.get("seeds"):
         out.append("\nseed scores: " + ", ".join(f"{k} {v:.1f}" for k, v in r["seeds"].items())
                    + f" (best: {r.get('best_seed')}; climb scores are at climb iterations)")
     if r.get("excluded"):
@@ -444,6 +521,16 @@ def _result_text(r, faction):
                 table(["Slot", "Item", "ID", "Reason", "EP gain"],
                       [[x["slot"], x["name"], x["id"], x["reason"], x["ep_gain"]] for x in r["excluded"]])]
     return "\n".join(out)
+
+
+def _final_run(r):
+    """How a result's final sim ran: its Target ± and the ± reached, or its count."""
+    n = r.get("final_iters")
+    if r.get("final_target"):
+        e = r.get("final_error_pct") or 0
+        return (f"Target ±{r['final_target']:g}%: ±{e:.3f}% at {n} iterations"
+                + (" (the cap)" if e > r["final_target"] else ""))
+    return f"{n} iterations"
 
 
 def _toggles_text(r):
@@ -517,7 +604,7 @@ def results_get(result_id, set_name=None):
              "rules_sha256": sm.get("rules_sha256") or meta["rules_sha256"],
              "budget": r.get("budget", meta.get("budget")), "race": r.get("race", meta.get("race")),
              "spec": r.get("spec", meta.get("spec")),
-             "sim_sha": meta["sim_sha"], "seeds": None, "excluded": None},
+             "sim_sha": meta["sim_sha"], "seeds": None, "seed_ranking": None, "excluded": None},
             _faction(meta["rules_profile"]))]
         return "\n".join(out)
     rows = []
@@ -548,15 +635,27 @@ def _faction(rules_name):
         return "horde"
 
 
-def close_calls(gear, metric=None, sets=None, n=4, iterations=4000, spec=None, race=None, rules=None):
+def close_calls(gear, metric=None, sets=None, n=4, iterations=None, spec=None, race=None,
+                rules=None, target=None):
     spec, race, talents, prof = character_setup(gear, spec, race)
     ctx = context(spec, rules, race, talents=talents)
     g, label = load_gear(ctx, gear, prof)
     obj = parse_objective(metric or default_metric(ctx.spec))
-    res = analysis.close_calls(ctx, g, obj, ctx.toggles(sets), n=n, iterations=iterations)
+    t, its = _precision(target, iterations)
+    res = analysis.close_calls(ctx, g, obj, ctx.toggles(sets), n=n, target=t,
+                               iterations=None if t else its)
     rows = []
     for r in res:
-        alts = " ; ".join(f"{x['name']} {signed(x['delta'])}±{x['noise']:.1f}" for x in r["rows"][:n])
+        alts = " ; ".join(f"{x['name']} {delta_pm(x['delta'], x['noise'])} ({x['verdict']})"
+                          for x in r["rows"][:n])
         rows.append([r["slot"], r["current"], alts])
-    return "\n".join([header(ctx, f"{iterations} iterations × 2 seeds, paired"), f"gear: {label}", "",
-                      table(["Slot", "Current", f"Best alternatives (Δ{obj.metric.upper()})"], rows)])
+    out = [header(ctx, "each slot ranked against the current item, paired"), f"gear: {label}", "",
+           table(["Slot", "Current", f"Best alternatives (Δ{obj.metric.upper()})"], rows)]
+    if res:
+        ri = dict(res[0]["ranking"])
+        ri["base_iterations"] = " / ".join(str(r["ranking"]["base_iterations"]) for r in res)
+        ri["observed"] = max(r["ranking"]["observed"] or 0 for r in res)
+        ri["seconds"] = sum(r["ranking"]["seconds"] for r in res)
+        out.append("\nPer slot, in table order: " + ranking_note(ri, obj.metric.upper(),
+                                                                obj.lower_better))
+    return "\n".join(out)

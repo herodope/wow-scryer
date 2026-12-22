@@ -100,6 +100,31 @@ class ObjectiveTest(unittest.TestCase):
         self.assertGreater(hp.score(ok), hp.score(low))
 
 
+class RankingRuleTest(unittest.TestCase):
+    """The verdict against the current item and the Target ± / count choice."""
+
+    def test_verdict(self):
+        from scryer.modules.sim.analysis import verdict
+        # Past 3 paired standard errors: settled, direction by the metric.
+        self.assertEqual(verdict(-10, 2, 1650, 1660, 0.1, False), "behind")
+        self.assertEqual(verdict(-10, 2, 1650, 1660, 0.1, True), "ahead")
+        self.assertEqual(verdict(1, 0, 1661, 1660, 0.1, False), "ahead")  # no spread, not 0
+        # Inside 3 SE, and 3 SE within 0.1 % of the lower mean (1.65): a tie.
+        self.assertEqual(verdict(0.5, 0.5, 1650.5, 1650, 0.1, False), "tie")
+        self.assertEqual(verdict(0, 0, 1650, 1650, 0.1, False), "tie")     # identical lanes
+        # Inside 3 SE but 3 SE wider than the margin: stopped at the cap unsettled.
+        self.assertEqual(verdict(0.05, 0.1, 14.5, 14.45, 0.1, True), "unsettled")
+
+    def test_precision_choice(self):
+        from scryer.modules.sim.api import _precision
+        from scryer.modules.sim.consts import DEFAULT_TARGET, RANKING_CAP
+        self.assertEqual(_precision(None, 2000), (None, 2000))          # a count alone: fixed
+        self.assertEqual(_precision(None, None), (DEFAULT_TARGET, RANKING_CAP))
+        self.assertEqual(_precision(0.5, 8000), (0.5, 8000))            # target, capped
+        with self.assertRaises(ValueError):
+            _precision(0, None)
+
+
 class SeedTest(unittest.TestCase):
     def test_stride_clears_every_budget(self):
         # Iteration i is seeded RandomSeed + i; a second seed must not overlap.
@@ -524,6 +549,52 @@ class HarnessTest(TempRoot):
         o = harness.one({"name": "x", "tschool": "Nope", "statsOnly": True},
                         harness.preset_path("prot_paladin"))
         self.assertIn("unknown spell school", o["Err"])
+
+    def test_target_run_reports_its_count_and_error(self):
+        o = harness.one({"name": "x", "seed": 77, "iterations": 40000, "targetErrorPct": 0.5,
+                         "targetMetric": "PrecisionMetricTps"}, harness.preset_path("prot_paladin"))
+        self.assertEqual(o["Err"], "")
+        self.assertGreater(o["Iterations"], 0)
+        self.assertLessEqual(o["ErrorPct"], 0.5)
+
+    def _bulk(self, candidates, **kw):
+        from scryer.modules.sim.gear import Gear
+        base = harness.preset_path("prot_paladin")
+        g = Gear.from_preset(base)
+        req = {"baseline": g.job("base"), "candidates": [c(g) for c in candidates],
+               "metric": "PrecisionMetricTps", "rankToBaseline": True, "seed": 77, **kw}
+        return harness.bulk(req, base), base
+
+    def test_bulk_lanes_match_fixed_sims_and_pair_every_metric(self):
+        swap = lambda g: g.with_slot(13, (HOTS, 0)).job("hots")
+        same = lambda g: g.job("same")
+        r, base = self._bulk([swap, same], iterations=1000)
+        rows = {x["Name"]: x for x in r["Rows"]}
+        b = r["Baseline"]
+        self.assertEqual(b["Iterations"], 1000)
+        # Lane 0 is the fixed sim at the same seed and count.
+        o = harness.one({"name": "f", "seed": 77, "iterations": 1000}, base)
+        self.assertAlmostEqual(b["Metrics"]["Tps"]["Mean"], o["Tps"], places=6)
+        self.assertAlmostEqual(b["Metrics"]["Tmi"]["Mean"], o["Tmi"], places=6)
+        # A lane identical to the baseline differs by nothing.
+        self.assertEqual(rows["same"]["Metrics"]["Tps"]["Diff"], 0)
+        self.assertEqual(rows["same"]["Metrics"]["Tps"]["DiffSe"], 0)
+        # Over the same iterations, Δ is the difference of the means, for the
+        # ranked metric (upstream's) and the others (bisrun's) alike.
+        h = rows["hots"]
+        self.assertEqual(h["Iterations"], 1000)
+        for m in ("Tps", "Dps", "Dtps", "Tmi"):
+            self.assertAlmostEqual(h["Metrics"][m]["Diff"],
+                                   h["Metrics"][m]["Mean"] - b["Metrics"][m]["Mean"], places=6)
+            self.assertGreater(h["Metrics"][m]["DiffSe"], 0)
+
+    def test_bulk_skips_a_candidate_that_cannot_build(self):
+        bad = lambda g: {**g.job("bad"), "race": "RaceNope"}
+        swap = lambda g: g.with_slot(13, (HOTS, 0)).job("hots")
+        r, _ = self._bulk([bad, swap], targetErrorPct=0.5)
+        self.assertEqual([s["Name"] for s in r["Skipped"]], ["bad"])
+        self.assertEqual([x["Name"] for x in r["Rows"]], ["hots"])
+        self.assertEqual(r["TargetErrorPct"], 0.5)
 
     def _saved_result(self, rules, gear=T05_GEAR):
         from scryer.modules.sim import results

@@ -44,3 +44,10 @@ def gear_table(g, faction="horde", sources=True):
 
 def signed(x, digits=1):
     return f"{x:+.{digits}f}"
+
+
+def delta_pm(d, se):
+    """A Δ and its ±, with as many decimals as the ± needs to read (TMI's ± is
+    often a few hundredths)."""
+    digits = 1 if se >= 0.1 or se == 0 else 2 if se >= 0.01 else 3
+    return f"{d:+.{digits}f} ±{se:.{digits}f}"

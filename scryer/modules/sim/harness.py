@@ -128,3 +128,54 @@ def run(jobs, base, workers=None, on_result=None):
 def one(job, base):
     return run([job], base)[job["name"]]
 
+
+def bulk(request, base, workers=None, on_progress=None):
+    """Rank gear sets on upstream's Batch ranking (bisrun bulk).
+
+    request: {"baseline": job, "candidates": [job, ...], "metric":
+    "PrecisionMetricTps", "rankToBaseline": bool, "topResults": int,
+    "targetErrorPct": float or "iterations": int, "seed": int}; jobs as for
+    run() (their own seed and iterations are not read). Returns the result dict:
+    Baseline and Rows (rank order), each with Iterations, TieGroup and Metrics
+    {Dps, Hps, Tps, Dtps, Tmi: {Mean, Sd, Diff, DiffSe}}, plus Skipped jobs,
+    MaxIterations, TargetErrorPct, ObservedErrorPct and Seconds. on_progress(p)
+    hears each progress line. Raises SimError when the ranking fails.
+    """
+    require_built()
+    cmd = [str(current().bisrun), "bulk", "-base", str(base), "-workers", str(workers or WORKERS)]
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                            creationflags=flags)
+
+    def feed():
+        try:
+            proc.stdin.write(json.dumps(request))
+            proc.stdin.close()
+        except (BrokenPipeError, OSError):
+            pass
+
+    errbuf = []
+    t_in = threading.Thread(target=feed, daemon=True)
+    t_err = threading.Thread(target=lambda: errbuf.append(proc.stderr.read()), daemon=True)
+    t_in.start()
+    t_err.start()
+    result = None
+    with proc:
+        for line in proc.stdout:
+            if not line.strip():
+                continue
+            o = json.loads(line)
+            if "Progress" in o:
+                if on_progress:
+                    on_progress(o["Progress"])
+            elif "Result" in o:
+                result = o["Result"]
+        t_err.join(30)
+    t_in.join(5)
+    if proc.returncode != 0 or result is None:
+        raise SimError(f"bisrun bulk exited {proc.returncode}: {''.join(errbuf).strip()[-500:]}")
+    if result.get("Err"):
+        raise SimError(f"bisrun bulk: {result['Err']}")
+    return result
+

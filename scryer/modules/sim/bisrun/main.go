@@ -5,8 +5,15 @@
 // player and the encounter, then calls core.ComputeStats and, unless statsOnly, core.RunRaidSim in-process.
 //
 //	bisrun -base config/presets/prot_paladin.json [-workers N] < jobs.jsonl
+//	bisrun bulk -base config/presets/prot_paladin.json [-workers N] < bulk.json
 //	bisrun preset vendor/forever/ui/specs/paladin/protection/defaults.siml > prot_paladin.json
 //	bisrun tables [preset.json ...] > tables.json
+//
+// A job with targetErrorPct runs Target ± (SimOptions.precision): blocks until the named metric's 95 % ± is at most
+// that percent of its mean, capped at the job's iterations.
+//
+// `bulk` ranks gear sets on upstream's Batch ranking (bulk.go): one baseline and candidate lanes at common seeds,
+// decided round by round by the sim's own ranking rule, with every lane's DPS, TPS, DTPS and TMI kept.
 //
 // `tables` prints the sim's equip and race tables (sim/core/character_constants.go) as JSON, and for each preset
 // named, its player's class and spec, so callers decide what a spec can equip from the sim's own rules.
@@ -70,17 +77,24 @@ type Job struct {
 	TSchool  string  `json:"tschool"`  // proto.SpellSchool name for every target's melee, e.g. SpellSchoolShadow
 	Duration float64 `json:"duration"` // fight length; variation becomes 3 s
 
-	Iterations int32 `json:"iterations"`
+	Iterations int32 `json:"iterations"` // with targetErrorPct: the cap
 	Seed       int64 `json:"seed"`
 	StatsOnly  bool  `json:"statsOnly"`  // ComputeStats only, no sim
 	Concurrent bool  `json:"concurrent"` // split iterations over every core (one big final sim)
 	PrintGear  bool  `json:"printGear"`  // return the equipped gear as .gear.siml text
+
+	// Above 0: a Target ± run (SimOptions.precision), in blocks until targetMetric's 95 % ± is at most this percent
+	// of its mean, or to the iterations cap.
+	TargetErrorPct float64 `json:"targetErrorPct"`
+	TargetMetric   string  `json:"targetMetric"` // proto.PrecisionMetric name, e.g. PrecisionMetricTps
 }
 
 type Out struct {
 	Name                          string
 	Dps, Tps, Dtps, Tmi, Cod, Hps float64
 	DpsSd, TpsSd, DtpsSd, TmiSd   float64
+	Iterations                    int32   // the iterations the sim ran
+	ErrorPct                      float64 `json:",omitempty"` // a Target ± run's 95 % ± of its metric, percent of the mean
 	Err                           string
 	Final, Gear                   []float64
 	Sets                          []string
@@ -108,8 +122,12 @@ func main() {
 		tables(os.Args[2:])
 		return
 	}
+	bulkMode := len(os.Args) > 1 && os.Args[1] == "bulk"
+	if bulkMode {
+		os.Args = append(os.Args[:1], os.Args[2:]...)
+	}
 	base := flag.String("base", "", "RaidSimRequest protojson used by jobs that name no base")
-	workers := flag.Int("workers", runtime.NumCPU(), "parallel jobs")
+	workers := flag.Int("workers", runtime.NumCPU(), "parallel jobs; in bulk mode, the goroutines the lanes' blocks run on")
 	flag.Parse()
 	defaultFn = *base
 
@@ -125,6 +143,10 @@ func main() {
 		if _, err := loadBase(defaultFn); err != nil {
 			fail(err.Error())
 		}
+	}
+	if bulkMode {
+		bulkMain(max(1, *workers))
+		return
 	}
 
 	jobs := make(chan Job)
@@ -213,106 +235,11 @@ func run(j Job) (o Out) {
 			o.Err = fmt.Sprint(r)
 		}
 	}()
-	base, err := loadBase(j.Base)
+	req, err := build(j, &o)
 	if err != nil {
 		o.Err = err.Error()
 		return
 	}
-	req := googleProto.Clone(base).(*proto.RaidSimRequest)
-	p := req.Raid.Parties[0].Players[0]
-	if p.Equipment == nil {
-		p.Equipment = &proto.EquipmentSpec{}
-	}
-	if j.Full {
-		p.Equipment.Items = nil
-	}
-	if j.Gear != "" {
-		eq, err := parseGear(j.Gear)
-		if err != nil {
-			o.Err = err.Error()
-			return
-		}
-		p.Equipment = googleProto.Clone(eq).(*proto.EquipmentSpec)
-	}
-	for len(p.Equipment.Items) < numSlots {
-		p.Equipment.Items = append(p.Equipment.Items, &proto.ItemSpec{})
-	}
-	for i, it := range p.Equipment.Items {
-		if it == nil {
-			p.Equipment.Items[i] = &proto.ItemSpec{}
-		}
-	}
-	for _, it := range j.Items {
-		if it.Slot < 0 || it.Slot >= numSlots {
-			o.Err = fmt.Sprintf("slot %d out of range", it.Slot)
-			return
-		}
-		p.Equipment.Items[it.Slot] = &proto.ItemSpec{Id: it.ID, Enchant: it.Enchant, RandomSuffix: it.Suffix}
-	}
-	if j.Race != "" {
-		r, ok := proto.Race_value[j.Race]
-		if !ok {
-			o.Err = "unknown race " + j.Race
-			return
-		}
-		p.Race = proto.Race(r)
-	}
-	if j.Talents != "" {
-		p.TalentsString = j.Talents
-	}
-	if len(j.Consumables) > 0 {
-		c := &proto.ConsumesSpec{}
-		if err := protojson.Unmarshal(j.Consumables, c); err != nil {
-			o.Err = "consumables: " + err.Error()
-			return
-		}
-		p.Consumables = c
-	}
-	if len(j.Bonus) > 0 {
-		st := make([]float64, len(proto.Stat_name))
-		if p.BonusStats != nil {
-			copy(st, p.BonusStats.Stats)
-		}
-		for k, v := range j.Bonus {
-			if k < 0 || k >= len(st) {
-				o.Err = fmt.Sprintf("bonus stat %d out of range", k)
-				return
-			}
-			st[k] += v
-		}
-		if p.BonusStats == nil {
-			p.BonusStats = &proto.UnitStats{}
-		}
-		p.BonusStats.Stats = st
-	}
-	if err := applyEncounter(req.Encounter, j); err != nil {
-		o.Err = err.Error()
-		return
-	}
-	if j.Iterations > 0 {
-		req.SimOptions.Iterations = j.Iterations
-	}
-	if j.Seed != 0 {
-		req.SimOptions.RandomSeed = j.Seed
-	}
-
-	for s, it := range p.Equipment.Items {
-		if it.Id != 0 {
-			o.Items = append(o.Items, Item{Slot: s, ID: it.Id, Enchant: it.Enchant, Suffix: it.RandomSuffix})
-		}
-	}
-	if j.PrintGear {
-		o.Siml = string(siml.Print(gearKind, core.PlayerProtoToSpec(p),
-			&proto.IndividualSimSettings{Player: &proto.Player{Equipment: p.Equipment}}, nil, names))
-	}
-
-	cs := core.ComputeStats(&proto.ComputeStatsRequest{Raid: req.Raid, Encounter: req.Encounter, SkipRotation: true})
-	if cs.ErrorResult != "" {
-		o.Err = cs.ErrorResult
-		return
-	}
-	ps := cs.RaidStats.Parties[0].Players[0]
-	o.Final, o.Gear, o.Sets = ps.FinalStats.Stats, ps.GearStats.Stats, ps.Sets
 	if j.StatsOnly {
 		return
 	}
@@ -333,7 +260,128 @@ func run(j Job) (o Out) {
 	o.Tmi, o.TmiSd = m.Tmi.Avg, m.Tmi.Stdev
 	o.Hps = m.Hps.Avg
 	o.Cod = m.ChanceOfDeath
+	o.Iterations = req.SimOptions.Iterations
+	if res.IterationsDone > 0 {
+		o.Iterations = res.IterationsDone
+	}
+	o.ErrorPct = res.ErrorPct
 	return
+}
+
+// build returns the job's request: the base request with the job's gear, player and encounter overrides applied. It
+// fills o's Items, Siml (printGear) and the ComputeStats fields Final, Gear and Sets.
+func build(j Job, o *Out) (*proto.RaidSimRequest, error) {
+	base, err := loadBase(j.Base)
+	if err != nil {
+		return nil, err
+	}
+	req := googleProto.Clone(base).(*proto.RaidSimRequest)
+	p := req.Raid.Parties[0].Players[0]
+	if p.Equipment == nil {
+		p.Equipment = &proto.EquipmentSpec{}
+	}
+	if j.Full {
+		p.Equipment.Items = nil
+	}
+	if j.Gear != "" {
+		eq, err := parseGear(j.Gear)
+		if err != nil {
+			return nil, err
+		}
+		p.Equipment = googleProto.Clone(eq).(*proto.EquipmentSpec)
+	}
+	for len(p.Equipment.Items) < numSlots {
+		p.Equipment.Items = append(p.Equipment.Items, &proto.ItemSpec{})
+	}
+	for i, it := range p.Equipment.Items {
+		if it == nil {
+			p.Equipment.Items[i] = &proto.ItemSpec{}
+		}
+	}
+	for _, it := range j.Items {
+		if it.Slot < 0 || it.Slot >= numSlots {
+			return nil, fmt.Errorf("slot %d out of range", it.Slot)
+		}
+		p.Equipment.Items[it.Slot] = &proto.ItemSpec{Id: it.ID, Enchant: it.Enchant, RandomSuffix: it.Suffix}
+	}
+	if j.Race != "" {
+		r, ok := proto.Race_value[j.Race]
+		if !ok {
+			return nil, errors.New("unknown race " + j.Race)
+		}
+		p.Race = proto.Race(r)
+	}
+	if j.Talents != "" {
+		p.TalentsString = j.Talents
+	}
+	if len(j.Consumables) > 0 {
+		c := &proto.ConsumesSpec{}
+		if err := protojson.Unmarshal(j.Consumables, c); err != nil {
+			return nil, errors.New("consumables: " + err.Error())
+		}
+		p.Consumables = c
+	}
+	if len(j.Bonus) > 0 {
+		st := make([]float64, len(proto.Stat_name))
+		if p.BonusStats != nil {
+			copy(st, p.BonusStats.Stats)
+		}
+		for k, v := range j.Bonus {
+			if k < 0 || k >= len(st) {
+				return nil, fmt.Errorf("bonus stat %d out of range", k)
+			}
+			st[k] += v
+		}
+		if p.BonusStats == nil {
+			p.BonusStats = &proto.UnitStats{}
+		}
+		p.BonusStats.Stats = st
+	}
+	if err := applyEncounter(req.Encounter, j); err != nil {
+		return nil, err
+	}
+	if j.Iterations > 0 {
+		req.SimOptions.Iterations = j.Iterations
+	}
+	if j.Seed != 0 {
+		req.SimOptions.RandomSeed = j.Seed
+	}
+	if j.TargetErrorPct > 0 {
+		m, err := precisionMetric(j.TargetMetric)
+		if err != nil {
+			return nil, err
+		}
+		req.SimOptions.Precision = &proto.SimPrecision{TargetErrorPct: j.TargetErrorPct, Metric: m}
+	}
+
+	for s, it := range p.Equipment.Items {
+		if it.Id != 0 {
+			o.Items = append(o.Items, Item{Slot: s, ID: it.Id, Enchant: it.Enchant, Suffix: it.RandomSuffix})
+		}
+	}
+	if j.PrintGear {
+		o.Siml = string(siml.Print(gearKind, core.PlayerProtoToSpec(p),
+			&proto.IndividualSimSettings{Player: &proto.Player{Equipment: p.Equipment}}, nil, names))
+	}
+
+	cs := core.ComputeStats(&proto.ComputeStatsRequest{Raid: req.Raid, Encounter: req.Encounter, SkipRotation: true})
+	if cs.ErrorResult != "" {
+		return nil, errors.New(cs.ErrorResult)
+	}
+	ps := cs.RaidStats.Parties[0].Players[0]
+	o.Final, o.Gear, o.Sets = ps.FinalStats.Stats, ps.GearStats.Stats, ps.Sets
+	return req, nil
+}
+
+func precisionMetric(name string) (proto.PrecisionMetric, error) {
+	if name == "" {
+		return proto.PrecisionMetric_PrecisionMetricDps, nil
+	}
+	v, ok := proto.PrecisionMetric_value[name]
+	if !ok {
+		return 0, errors.New("unknown precision metric " + name)
+	}
+	return proto.PrecisionMetric(v), nil
 }
 
 func applyEncounter(enc *proto.Encounter, j Job) error {
