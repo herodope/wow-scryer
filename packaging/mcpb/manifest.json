@@ -95,7 +95,7 @@
     "module_sim": {
       "type": "boolean",
       "title": "Gear sims",
-      "description": "sim_gear, sim_weights, sim_compare, sim_optimize and saved sim results, on wowsims/forever built locally (run scryer sim build --setup-toolchains once). Needs the characters tools.",
+      "description": "sim_gear, sim_weights, sim_compare, sim_upgrades, sim_optimize and saved sim results, on wowsims/forever built locally (run scryer sim build --setup-toolchains once). Needs the characters tools.",
       "default": true
     },
     "module_addon": {

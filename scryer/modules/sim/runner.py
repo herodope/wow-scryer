@@ -35,17 +35,27 @@ def main(job_id: str, data_root: Path) -> None:
 
     jobs.write_state(job_id, status="running", started=time.time(), phase="setup")
     try:
-        if args["kind"] != "optimize":
+        progress = lambda phase: jobs.write_state(job_id, phase=phase)  # noqa: E731
+        if args["kind"] == "optimize":
+            res = api.run_optimize(args, log=log, progress=progress)
+        elif args["kind"] == "upgrades":
+            t0 = time.time()
+            res = api.run_upgrades(args, log=log, progress=progress)
+            res.update(kind="upgrades", elapsed_s=time.time() - t0)
+        else:
             raise ValueError(f"unknown job kind {args['kind']!r}")
-        res = api.run_optimize(args, log=log,
-                               progress=lambda phase: jobs.write_state(job_id, phase=phase))
         res["job_id"] = job_id
         tmp = d / "result.json.tmp"
-        tmp.write_text(json.dumps(res, indent=1), encoding="utf-8")
+        tmp.write_text(json.dumps(res, indent=1, default=str), encoding="utf-8")
         tmp.replace(d / "result.json")
-        e = res["eval"]
-        log(f"done in {res['elapsed_s']:.0f}s: TPS {e['Tps']:.1f} DPS {e['Dps']:.1f} "
-            f"DTPS {e['Dtps']:.1f} TMI {e['Tmi']:.1f}")
+        if args["kind"] == "optimize":
+            e = res["eval"]
+            log(f"done in {res['elapsed_s']:.0f}s: TPS {e['Tps']:.1f} DPS {e['Dps']:.1f} "
+                f"DTPS {e['Dtps']:.1f} TMI {e['Tmi']:.1f}")
+        else:
+            top = res["rows"][0] if res["rows"] else None
+            log(f"done in {res['elapsed_s']:.0f}s: {len(res['rows'])} rows"
+                + (f", first {top['name']} ({top['slot']}) {top['delta']:+.2f}" if top else ""))
         jobs.write_state(job_id, status="done", phase="done", finished=time.time())
     except Exception as exc:  # noqa: BLE001 -- recorded for sim_job_status, then exit 1
         traceback.print_exc()

@@ -230,7 +230,7 @@ class ModuleTest(TempRoot):
         self.addCleanup(setattr, paths, "_current", old)
         self.assertEqual(sorted(t.name for t in host.tools), sorted(spec.tools))
         writes = {t.name for t in host.tools if not t.read_only}
-        self.assertEqual(writes, {"sim_optimize", "sim_results_save"})
+        self.assertEqual(writes, {"sim_optimize", "sim_upgrades", "sim_results_save"})
         self.assertEqual(paths.current().data_root, self.root)
 
     def test_simulated_evidence(self):
@@ -343,6 +343,20 @@ class RunnerTest(TempRoot):
         self.assertIn("unknown job kind", st["error"])
         self.assertIn(st["spawned_by"], ("breakaway", "wmi"))
         self.assertTrue((self.p.jobs / jid / "log.txt").is_file())
+
+    def test_an_upgrades_job_reads_back(self):
+        from scryer.modules.sim import api
+        d = self.p.jobs / "20260101-000000-upgrades-abcd"
+        d.mkdir(parents=True)
+        (d / "args.json").write_text(json.dumps({"kind": "upgrades", "objective": "tps",
+                                                 "spec": "prot_paladin"}), encoding="utf-8")
+        (d / "state.json").write_text(json.dumps({"status": "done", "phase": "done",
+                                                  "created": 1.0, "finished": 2.0}), encoding="utf-8")
+        (d / "result.json").write_text(json.dumps({"kind": "upgrades", "elapsed_s": 1.0,
+                                                   "text": "upgrade rows", "rows": []}),
+                                       encoding="utf-8")
+        self.assertIn("upgrades tps", api.job_status(d.name))
+        self.assertTrue(api.job_result(d.name).endswith("upgrade rows"))
 
 
 @unittest.skipUnless(HAVE_DB, "no built sim in the user's data_root")
@@ -640,6 +654,58 @@ class HarnessTest(TempRoot):
         self.assertIn("Target EP ±0.5 (90 %, in SP) on TPS", text)
         self.assertRegex(text, r"\| Str \| ±10 \| \d+ \| 0\.\d{3} ±")
         self.assertRegex(text, r"\| Hit \| \+10 \| ")
+
+    def test_upgrade_candidates_follow_the_rules(self):
+        from scryer.modules.sim import analysis, api
+        from scryer.modules.sim.gear import Gear
+        from scryer.modules.sim.simdb import db
+        ctx = api.context("prot_paladin", "test_rules")
+        g = Gear([tuple(x) for x in T05_GEAR], T05_ENCH)
+        tog = ctx.toggles(None)
+        sets, n = analysis.upgrade_candidates(ctx, g, tog)
+        self.assertGreater(len(sets), 100)
+        self.assertGreaterEqual(len(sets), n)
+        worn = {tuple(x) for x in T05_GEAR}
+        for x in sets:
+            key, s, items = x["key"], x["slot"], x["gear"].items
+            self.assertNotIn(key, worn)
+            self.assertEqual(items[s], key)
+            self.assertTrue(ctx.allowed(ctx.bykey[key], tog), key)
+            self.assertIsNone(ctx.limits.over([it[0] for it in items if it]), key)
+            self.assertNotIn(key[0], (BAND, ELEMENTAL_FOCUS))      # exclude_item_ids
+            self.assertNotEqual(db().limcat(key[0]), 710)            # exclude_limit_categories
+            self.assertEqual(x["gear"].ench, g.ench)                 # the slot keeps its enchant
+        # ACA (707) is worn in trinket1: Weakness Analyzer (707) can only replace it.
+        self.assertEqual({x["slot"] for x in sets if x["key"][0] == WEAKNESS}, {12})
+        only = analysis.upgrade_candidates(ctx, g, tog, slots={16})[0]
+        self.assertTrue(only and all(x["slot"] == 16 for x in only))
+        scholo = analysis.upgrade_candidates(ctx, g, tog, source="scholomance")[0]
+        self.assertTrue(scholo)
+        for x in scholo:
+            self.assertIn("Scholomance", db().sources(x["key"][0], "horde", limit=99))
+
+    def test_upgrade_candidates_under_a_two_hander(self):
+        from scryer.modules.sim import analysis, api
+        from scryer.modules.sim.gear import Gear
+        from scryer.modules.sim.optimize import _two_hand
+        ctx = api.context("ret_paladin", "test_rules")
+        g = Gear.from_preset(ctx.base)
+        self.assertTrue(_two_hand(g.items[14][0]))
+        sets, _ = analysis.upgrade_candidates(ctx, g, ctx.toggles(None))
+        hands = [x for x in sets if x["slot"] in (14, 15)]
+        self.assertTrue(hands)
+        for x in hands:
+            self.assertEqual(x["slot"], 14)
+            self.assertTrue(_two_hand(x["key"][0]))
+            self.assertIsNone(x["gear"].items[15])
+
+    def test_upgrades_text(self):
+        from scryer.modules.sim import api
+        text = api.upgrades("preset", "tps", slots=["finger1"], source="Scholomance", top_n=3,
+                            rules="test_rules", target=0.5, background=False)
+        self.assertIn("single-change upgrades on TPS", text)
+        self.assertRegex(text, r"\| 1 \| .+ \| finger1 \| ")
+        self.assertIn("Ranked by the sim's own Batch rule", text)
 
     def _saved_result(self, rules, gear=T05_GEAR):
         from scryer.modules.sim import results

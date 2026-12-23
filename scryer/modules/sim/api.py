@@ -491,6 +491,108 @@ def ranking_note(ri, mu, lower_better):
             f"{ri['seconds']:.0f} s.")
 
 
+# Upgrade searches with more placements than this run as a background job.
+UPGRADES_INLINE_MAX = 150
+
+
+def upgrades(gear="preset", metric=None, slots=None, source=None, top_n=15, sets=None, spec=None,
+             race=None, rules=None, encounter=None, targets=1, tschool=None, target=None,
+             iterations=None, background=None):
+    """The next upgrades for a gear set: every item the rules allow and the set
+    does not wear, placed alone in each slot it fits (analysis.upgrades), the
+    top_n ranked together against the set. Runs inline up to
+    UPGRADES_INLINE_MAX placements, else as a background job (background=True
+    or False forces either). Returns the text, or the job's start message."""
+    args = {"gear": gear, "metric": metric, "slots": slots, "source": source, "top_n": int(top_n),
+            "sets": sets, "spec": spec, "race": race, "rules": rules, "encounter": encounter,
+            "targets": targets, "tschool": tschool, "target": target, "iterations": iterations}
+    spec, race, talents, prof = character_setup(gear, spec, race)
+    ctx = context(spec, rules, race, talents=talents)
+    g, _ = load_gear(ctx, gear, prof)
+    slot_idx = _upgrade_slots(slots)
+    obj = parse_objective(metric or default_metric(ctx.spec))
+    if background is None:
+        found, _ = analysis.upgrade_candidates(ctx, g, ctx.toggles(sets), slot_idx, source,
+                                               ep_vec=None)
+        background = len(found) > UPGRADES_INLINE_MAX
+    if not background:
+        return run_upgrades(args)["text"]
+    jid = jobs.start("upgrades", {**args, "spec": ctx.spec, "race": race, "rules": ctx.rules.name,
+                                  "objective": obj.name})
+    return (f"started upgrades job {jid}: {ctx.spec}, {obj.metric.upper()}, rules {ctx.rules.name}"
+            + (f", slots {', '.join(slots)}" if slots else "") + (f", source {source!r}" if source else "")
+            + ". Every allowed item in the pool takes about 3 minutes on 12 threads. Poll "
+            "sim_job_status, then read it with sim_job_result.")
+
+
+def _upgrade_slots(slots):
+    if not slots:
+        return None
+    idx = set()
+    for x in slots:
+        s = parse_slot(x)
+        idx.add(s)
+    return idx
+
+
+def run_upgrades(args, log=None, progress=None):
+    """An upgrade search in this process: {"text", "rows", ...}. The job runner
+    calls this for an upgrades job."""
+    log = log or (lambda m: None)
+    gear = args["gear"]
+    spec, race, talents, prof = character_setup(gear, args.get("spec"), args.get("race"))
+    ctx = context(spec, args.get("rules"), race, talents=talents)
+    g, label = load_gear(ctx, gear, prof)
+    obj = parse_objective(args.get("metric") or default_metric(ctx.spec))
+    tog = ctx.toggles(args.get("sets"))
+    enc = _enc(args.get("encounter"), args.get("targets") or 1, args.get("tschool"))
+    t, its = _precision(args.get("target"), args.get("iterations"))
+    if progress:
+        progress("ranking")
+    r = analysis.upgrades(ctx, g, obj, tog, slots=_upgrade_slots(args.get("slots")),
+                          source=args.get("source"), top_n=int(args.get("top_n") or 15), target=t,
+                          iterations=None if t else its, log=log, **enc)
+    r["text"] = _upgrades_text(ctx, r, obj, label, args, tog)
+    return r
+
+
+def _upgrades_text(ctx, r, obj, label, args, tog):
+    mu = obj.metric.upper()
+    scope = ", ".join(x for x in (
+        f"slots {', '.join(args['slots'])}" if args.get("slots") else "",
+        f"source contains {args['source']!r}" if args.get("source") else "") if x) or "every slot"
+    out = [header(ctx, f"single-change upgrades on {mu}"
+                       + (f", ranked by {obj.name}'s metric" if ":" in obj.name else "")),
+           f"gear: {label}",
+           f"searched: {r['items']} items the rules allow and the set does not wear "
+           f"({specs.toggles_text(tog, ctx.sd)}), {r['placements']} placements, {scope}"]
+    if not r["rows"]:
+        out.append("\nNothing to rank: no allowed item fits" + (" those slots" if args.get("slots")
+                                                                else "") + ".")
+        return "\n".join(out)
+    other = [m for m in METRICS if m != obj.metric]
+    rows = [[i + 1, x["name"], x["id"], x["slot"], x["replaces"], delta_pm(x["delta"], x["noise"]),
+             x["verdict"], x["tie_group"], *(signed(x["deltas"][m]) for m in other), x["source"]]
+            for i, x in enumerate(r["rows"])]
+    out += ["", f"current {mu} {r['base'][obj.metric]:.1f}", "",
+            table(["#", "Item", "ID", "Slot", "Replaces", f"Δ{mu}", "vs current", "Tie group"]
+                  + [f"Δ{m.upper()}" for m in other] + ["Source"], rows)]
+    ahead = sum(1 for x in r["rows"] if x["verdict"] == "ahead")
+    if ahead == 0:
+        out.append(f"\nNo shown row is ahead of the current gear on {mu}: nothing in the search "
+                   "beats it by more than its ±.")
+    if r["dropped"]:
+        out.append(f"\nThe other {r['dropped']} placements left the ranking once they could not "
+                   f"reach these rows (upstream's cull, at h(C) paired standard errors).")
+    if r["skipped"]:
+        out.append("Not simmed: " + "; ".join(f"{x['name']} in {x['slot']} ({x['why']})"
+                                             for x in r["skipped"]))
+    out.append("\n" + ranking_note(r["ranking"], mu, obj.lower_better))
+    out.append("Rows are one item each on the current gear; two rows in different slots add up "
+               "only roughly. Confirm a pick with sim_compare, or a full set with sim_optimize.")
+    return "\n".join(out)
+
+
 def start_optimize(objective, sets=None, rules_profile=None, budget="quick", seed_from=None,
                    spec=None, race=None):
     return start_optimize_job(objective, sets, rules_profile, budget, seed_from, spec, race)[1]
@@ -554,9 +656,10 @@ def job_status(job_id=None):
                      [[j["id"], j["status"], j.get("phase") or "", j["elapsed_s"]] for j in js])
     st = jobs.status(job_id)
     a = st["args"]
+    what = (f"upgrades {a.get('objective')}" if a.get("kind") == "upgrades" else
+            f"{a.get('objective')} {_toggles_text(a)} rules {a.get('rules')} budget {a.get('budget')}")
     lines = [f"job {job_id}: {st.get('status')} · phase {st.get('phase', '-')} · "
-             f"{st['elapsed_s']:.0f}s · {a.get('spec') or DEFAULT_SPEC} {a.get('objective')} "
-             f"{_toggles_text(a)} rules {a.get('rules')} budget {a.get('budget')}"]
+             f"{st['elapsed_s']:.0f}s · {a.get('spec') or DEFAULT_SPEC} {what}"]
     if st.get("error"):
         lines.append(f"error: {st['error']}")
     lines += ["log:"] + [f"  {ln}" for ln in st["log_tail"]]
@@ -616,6 +719,8 @@ def _toggles_text(r):
 
 def job_result(job_id):
     r = jobs.result(job_id)
+    if r.get("kind") == "upgrades":
+        return f"job {job_id} ({r['elapsed_s']:.0f}s)\n" + r["text"]
     faction = _faction(r["rules"])
     return f"job {job_id} ({r['elapsed_s']:.0f}s)\n" + _result_text(r, faction)
 

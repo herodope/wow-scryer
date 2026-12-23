@@ -19,12 +19,19 @@ default rules profile, metric and set toggles.
 2. **Fast tools next.** One item vs another: `sim_compare`. What a stat is
    worth: `sim_weights`. A set's numbers: `sim_gear`. Each takes seconds to a
    minute.
-3. **`sim_optimize` only for a full set.** It returns a job id; poll
+3. **The next upgrade, or what to farm: `sim_upgrades`** on the character
+   (`gear="character:<key>"`). It tries every item the rules allow, one at a
+   time in each slot it fits, and ranks the best `top_n` against the worn gear.
+   With `source=` (a dungeon, boss or vendor, e.g. `"Scholomance"`) or `slots=`
+   it answers in about a minute; the whole pool (about 3 minutes) starts a job:
+   poll `sim_job_status`, then `sim_job_result`. Each row is one item on the
+   current gear: two rows in different slots do not simply add up.
+4. **`sim_optimize` only for a full set.** It returns a job id; poll
    `sim_job_status` (cheap) until done, then `sim_job_result`. `quick` takes a
    few minutes; `standard` and `thorough` take longer. Offer
    `sim_results_save` for a result worth keeping, and `sim_export` when the
    user wants to import it.
-4. **Always state** the budget, the iterations or the Target ± reached, and
+5. **Always state** the budget, the iterations or the Target ± reached, and
    the noise (`±`) of every number you report. A difference inside its `±` is
    a tie: say so instead of ranking. `sim_compare` gives each row a verdict
    against the current item (`ahead`, `behind`, `tie`, `unsettled`) and a tie

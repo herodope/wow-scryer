@@ -32,5 +32,9 @@ include = ["scryer*"]
 "scryer.modules.addon" = ["hooks/*.py", "templates/*", "templates/agents/*.md", "templates/addon/*"]
 "scryer.modules.data" = ["references/*.md"]
 "scryer.datamine" = ["*.ps1"]
+"scryer.modules.sim" = ["bisrun/*.go", "bisrun/go.mod", "bisrun/go.sum", "config/*.toml",
+                        "config/presets/*.json", "config/presets/*.siml", "config/rules/*.json",
+                        "config/specs/*.toml"]
+"scryer.modules.characters" = ["addon/ScryerSnapshot/*.lua", "addon/ScryerSnapshot/*.toc"]
 
 # Tests use the standard library: python -m unittest discover -s tests -t .

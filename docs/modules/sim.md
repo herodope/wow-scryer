@@ -220,6 +220,7 @@ lines name the checkout. A bare file name is looked up in `config/presets/`.
 | `sim_weights` | `scryer sim weights --gear … [--targets 1,3,5,7]` | yes |
 | `sim_compare` | `scryer sim compare --gear … --slot … (--items … \| --top-n N)` | yes |
 | — | `scryer sim close-calls --gear …` | — |
+| `sim_upgrades` | `scryer sim upgrades --gear … [--source …] [--slots …] [--background auto\|yes\|no]` | **no** (can start a job) |
 | `sim_optimize` | `scryer sim optimize --objective … [--sets t05=off] [--wait]` | **no** |
 | `sim_job_status`, `sim_job_result` | `scryer sim job [id]`, `scryer sim result <id>` | yes |
 | `sim_export` | `scryer sim export <job id \| result/set \| character:<key>>` | yes |
@@ -271,6 +272,8 @@ folder.
 - The MCP server runs these tools in worker threads (the `mcp` package calls
   a plain function through `anyio.to_thread.run_sync`; source-read), so a
   minute-long sim does not block other calls.
+- `sim_upgrades` ranks the next upgrades for a set (see Upgrades); a large
+  search runs as a background job like `sim_optimize`'s.
 - `sim_optimize` spawns `runner.py` detached, with the job id and the
   data_root on its command line, and returns a job id. The job writes
   `jobs/<id>/{args.json, state.json, log.txt, result.json}` and keeps running
@@ -328,6 +331,53 @@ gear 9,400 iterations, rows 1,000-9,400); TMI ranked together about 42 s
 (every lane at the 40,000 cap, ±0.37 % reached). The fixed method this
 replaced (two seeds × 4,000 iterations) took about 35 s for the same TMI
 comparison.
+
+## Upgrades
+
+`sim_upgrades` (CLI `scryer sim upgrades`) answers "what is my next upgrade"
+for a gear set, usually `character:<key>`, the way upstream's Drops mode
+(`BulkSettings.single_change`) builds its candidates, over the items the
+rules profile allows instead of one source's loot:
+
+- **Candidates.** Every pool item the rules allow (with the set toggles) that
+  the set does not wear, placed alone on the worn gear in each slot it fits:
+  rings and trinkets in either slot, a two-hander in the main hand with the off
+  hand left empty. Under a worn two-hander an off-hand or one-hand item makes
+  no candidate. A placement that breaks a unique or limit-category rule is
+  left out; the slot keeps its enchant. A random-suffix item takes its best
+  suffix by EP (the sim's stat weights at the set, `quick`'s settings), run
+  only when a candidate has more than one suffix.
+- **Filters.** `slots` limits the slots placed in; `source` keeps items whose
+  source text (zone and boss, vendor, quest, reputation, as the Source column
+  shows) contains the text, case ignored.
+- **Ranking.** Upstream's Batch ranking through `bisrun bulk`, at
+  `sim_compare`'s seed, on every metric alike: the `top_n` rows (default 15)
+  run together with the current gear until adjacent rows are in settled order
+  or measured to the tie margin and each meets the Target ± (default 0.1 %), or
+  to the 40,000 cap; every other placement leaves once it cannot reach those
+  rows (upstream's cull, h(C) paired standard errors: about 4.3 for 1,200
+  placements). Each row has its Δ ± paired standard error, a verdict against the
+  current gear, a tie group, the other metrics' deltas and the item's source.
+  The rows are single changes: two rows in different slots add up only
+  roughly.
+- **Inline or a job.** Up to 150 placements the tool answers at once; past
+  that it starts a background job (`sim_job_status`, `sim_job_result`).
+  `background` forces either; the CLI runs in place unless `--background auto`
+  or `yes`.
+
+Measured on a 12-thread desktop with a prot paladin's own gear, the whole pool
+(1,013 items, 1,238 placements): TPS 145 s (shown rows at 32,600 iterations,
+±0.4), TMI 159-172 s (shown rows at the cap). Items from Scholomance (38
+placements), TPS: 65 s. The same rows through `sim_compare` give identical
+numbers where both run the same iterations (TMI: every row at the cap). A
+`sim_compare` TPS row ranked to the baseline can stop at 1,000-3,000
+iterations, so its Δ is only as precise as its ±: measured with fixed sims at
+seed 77, Band of the Damned reads +4.6 at 1,700 iterations (where sim_compare
+stopped it) and +10.1 at 27,800 (the upgrade row).
+
+Ranking every placement to the baseline instead (upstream's Drops setting,
+every candidate a row) took 510 s for the same TPS search and leaves the top
+rows at the 1,000-iteration floor (±2.3), so their order is loose.
 
 ## Stat weights
 

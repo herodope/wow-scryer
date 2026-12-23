@@ -1,14 +1,14 @@
 """sim module: local wowsims/forever sims for the user's gear. See docs/modules/sim.md.
 
-MCP tools: sim_status, sim_gear, sim_weights, sim_compare, sim_optimize,
+MCP tools: sim_status, sim_gear, sim_weights, sim_compare, sim_upgrades, sim_optimize,
 sim_job_status, sim_job_result, sim_export, sim_results_list, sim_results_get,
 sim_results_save.
-CLI: scryer sim build|status|sim|weights|compare|close-calls|optimize|job|result|
+CLI: scryer sim build|status|sim|weights|compare|close-calls|upgrades|optimize|job|result|
 export|results|save|rebase-rules|rules|preset (scryer sim -h).
 
 The sim runs in the bisrun harness (bisrun/, built by `scryer sim build` into
 data_root/sim/bin) as a subprocess; no sim runs inside the Scryer process.
-sim_optimize starts a detached job (runner.py) and returns its id at once; the
+sim_optimize, and sim_upgrades over a large search, start a detached job (runner.py) and returns its id at once; the
 job keeps running if the server stops. Every tool answers with the same
 compact text as the CLI, in the envelope's data.
 """
@@ -156,6 +156,30 @@ def register(host):
         return call(api.compare_items, gear, slot, items, top_n, metric, iterations, sets,
                     spec, race, encounter, targets, tschool, rules_profile, owned, target)
 
+    @host.tool("sim_upgrades", read_only=False, title="Next upgrades", description=(
+        "The next upgrades for a gear set (usually 'character:<name>'): every item the rules "
+        "profile allows and the set does not wear, placed alone in each slot it fits (a "
+        "random-suffix item with its best suffix; unique and limit-category rules kept), ranked "
+        "against the set with the sim's own Batch ranking. The top_n rows (default 15) run "
+        "together until their order is settled or they tie, each with Δ ± its standard error, a "
+        "verdict against the current gear, tie group, the other metrics' deltas and where the "
+        "item comes from; the rest leave once they cannot reach those rows. metric: "
+        "dps|tps|dtps|tmi (default the spec's). slots: limit to these slots; source: only items "
+        "whose source contains this text (a zone, boss or vendor, e.g. 'Scholomance'). Up to 150 "
+        "placements it answers at once (about a minute); a larger search, such as the whole pool "
+        "(about 3 minutes), starts a background job and returns its id: poll sim_job_status, "
+        "then sim_job_result. background forces either way. Runs to a Target ± (target, percent "
+        "of the mean, default 0.1, cap 40000 iterations); iterations alone runs that count."))
+    def sim_upgrades(gear: str = "preset", metric: str | None = None,
+                     slots: list[str] | None = None, source: str | None = None, top_n: int = 15,
+                     sets: dict[str, str | bool] | None = None, spec: str | None = None,
+                     race: str | None = None, rules_profile: str | None = None,
+                     encounter: str | None = None, targets: int = 1, tschool: str | None = None,
+                     target: float | None = None, iterations: int | None = None,
+                     background: bool | None = None) -> dict:
+        return call(api.upgrades, gear, metric, slots, source, top_n, sets, spec, race,
+                    rules_profile, encounter, targets, tschool, target, iterations, background)
+
     @host.tool("sim_optimize", read_only=False, title="Start a gear optimization", description=(
         "Start a full gear optimization in the background and return its job id at once. "
         "objective: tps|dps|dtps|tmi|dtps_min_hp:<HP>. sets: the spec's set toggles, e.g. "
@@ -179,10 +203,11 @@ def register(host):
     def sim_job_status(job_id: str | None = None) -> dict:
         return call(api.job_status, job_id, verified="measured")
 
-    @host.tool("sim_job_result", title="Optimization result", description=(
-        "Result of a finished optimize job: slot table with enchants and sources, final metrics "
-        "with standard errors and the Target ± reached, the climbed seed sets ranked against the "
-        "starting gear (Δ ±, tie group), and items the rules excluded that rank higher by EP."))
+    @host.tool("sim_job_result", title="Background job result", description=(
+        "Result of a finished background job. An optimize job: slot table with enchants and "
+        "sources, final metrics with standard errors and the Target ± reached, the climbed seed "
+        "sets ranked against the starting gear (Δ ±, tie group), and items the rules excluded "
+        "that rank higher by EP. An upgrades job: the ranked upgrade rows, as sim_upgrades."))
     def sim_job_result(job_id: str) -> dict:
         return call(api.job_result, job_id)
 
@@ -272,6 +297,17 @@ def add_cli(sub, ctx):
     q = add("close-calls", "per slot, the best alternatives to the current item")
     q.add_argument("--gear", required=True)
     q.add_argument("--metric", help="default: the spec's default_metric")
+    _sets_args(q)
+    _precision_args(q)
+    q = add("upgrades", "the next upgrades for a gear set, one item at a time")
+    q.add_argument("--gear", default="preset")
+    q.add_argument("--metric", help="default: the spec's default_metric")
+    q.add_argument("--slots", help="comma-separated slots to search (default: every slot)")
+    q.add_argument("--source", help="only items whose source contains this text")
+    q.add_argument("--top-n", type=int, default=15)
+    q.add_argument("--background", choices=["auto", "yes", "no"], default="no",
+                   help="no (CLI default): run here; yes: start a job; auto: a job past 150 "
+                        "placements, as the MCP tool")
     _sets_args(q)
     _precision_args(q)
     q = add("optimize", "start a gear optimization job")
@@ -390,6 +426,11 @@ def _run(a) -> int:
     elif c == "close-calls":
         _print(api.close_calls(a.gear, a.metric, _sets(a), iterations=a.iterations,
                                target=a.target, **common))
+    elif c == "upgrades":
+        _print(api.upgrades(a.gear, a.metric, _csv(a.slots) or None, a.source, a.top_n, _sets(a),
+                            target=a.target, iterations=a.iterations,
+                            background={"auto": None, "yes": True, "no": False}[a.background],
+                            **common))
     elif c == "optimize":
         jid, msg = api.start_optimize_job(a.objective, _sets(a), a.rules, a.budget, a.seed_from,
                                           a.spec, a.race)

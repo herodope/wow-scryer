@@ -25,7 +25,7 @@ World of Warcraft: Forever addon development and game data:
   ScryerSnapshot addon that ships with Scryer, or the WowSimsExporter addon
 - gear sims on [wowsims/forever](https://www.wowsims.com/forever/), built
   from source on your machine: sim a set or your character, stat weights,
-  item comparisons, full gear optimization
+  item comparisons, your next upgrades, full gear optimization
 - tools return the relevant slice, not whole reference documents
 
 Windows only. One MCP server (`scryer`) with 37 tools in eight modules (api,

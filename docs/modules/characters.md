@@ -139,7 +139,7 @@ install or update: WoW reads an addon's files at startup.
 ## In the sim tools
 
 `gear="character:<key>"` (or a name) works in `sim_gear`, `sim_weights`,
-`sim_compare`, `scryer sim close-calls`, `sim_export` and as `sim_optimize`'s
+`sim_compare`, `sim_upgrades`, `scryer sim close-calls`, `sim_export` and as `sim_optimize`'s
 `seed_from`:
 
 - Gear: the equipped items with their enchants and suffixes. An item or

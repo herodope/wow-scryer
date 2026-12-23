@@ -3,6 +3,7 @@
 from . import weights as W
 from .consts import (BUDGETS, DEFAULT_TARGET, ENCOUNTERS, METRICS, PAIRED, SEED_COMPARE, SEED_SCREEN,
                      SETTLE_Z, SLOTS, SPELL_SCHOOLS)
+from .optimize import _two_hand
 from .simdb import db
 
 
@@ -160,6 +161,117 @@ def compare(ctx, gear, slot, alts, objective, target=DEFAULT_TARGET, iterations=
     return {"slot": SLOTS[slot], "current": gear.item_label(slot), "metric": m,
             "base": base, "rows": rows, "skipped": skipped,
             "ranking": ranking_info(r, to_base)}
+
+
+def upgrade_candidates(ctx, gear, tog, slots=None, source=None, ep_vec=None):
+    """The single-change gear sets of an upgrade search: every allowed pool item
+    not worn, placed alone in each slot it fits, as upstream's Drops mode
+    (BulkSettings.single_change) places them. A two-hander in the main hand
+    leaves the off hand empty; under a worn two-hander an off-hand or one-hand
+    item makes no set; a set that breaks a unique or limit-category rule is
+    left out. The slot keeps its enchant. A random-suffix item takes its best
+    suffix by EP: ep_vec is the EP vector, or a function that makes it, called
+    only when some item has more than one suffix. slots: slot indices to place in (default all); source: a
+    text the item's source must contain (zone, boss, vendor), case ignored.
+
+    Returns (sets, counted) where sets is [{"key": (id, suffix), "slot", "gear"}]
+    and counted the number of distinct items considered."""
+    worn = {it for it in gear.items if it}
+    two_worn = gear.items[14] and _two_hand(gear.items[14][0])
+    by_id, src_ok = {}, {}
+    for c in ctx.pool:
+        key = (c["id"], c["suffix"])
+        if key in worn or not ctx.allowed(c, tog):
+            continue
+        if source:
+            if c["id"] not in src_ok:
+                src_ok[c["id"]] = source.lower() in db().sources(c["id"], ctx.rules.faction,
+                                                                 limit=99).lower()
+            if not src_ok[c["id"]]:
+                continue
+        by_id.setdefault(c["id"], []).append(c)
+    if callable(ep_vec) and any(len(cs) > 1 for cs in by_id.values()):
+        ep_vec = ep_vec()
+    best = [max(cs, key=lambda c: W.ep(c, ep_vec)) if len(cs) > 1 else cs[0]
+            for cs in by_id.values()]
+    sets = []
+    for c in best:
+        key = (c["id"], c["suffix"])
+        for s in c["slots"]:
+            if slots is not None and s not in slots:
+                continue
+            items = list(gear.items)
+            if s in (14, 15) and two_worn and not (s == 14 and _two_hand(c["id"])):
+                continue
+            if s == 14 and _two_hand(c["id"]):
+                items[15] = None
+            if items[s] == key:
+                continue
+            items[s] = key
+            if ctx.limits.over([it[0] for it in items if it]):
+                continue
+            g = gear.copy()
+            g.items = items
+            sets.append({"key": key, "slot": s, "gear": g})
+    return sets, len(best)
+
+
+def upgrades(ctx, gear, objective, tog, slots=None, source=None, top_n=15, target=DEFAULT_TARGET,
+             iterations=None, seed=SEED_COMPARE, on_progress=None, log=None, **enc):
+    """Rank every single-change upgrade with the worn gear as the baseline on
+    upstream's Batch ranking at common seeds, every metric alike: the top_n rows
+    run together with the gear until adjacent rows are in settled order or
+    measured to the tie margin and each meets the target, or to the cap; the
+    other placements leave once they cannot reach those rows (upstream's cull).
+    Returns compare()'s shape plus the counts, rows best first, every row with
+    its slot and the item it replaces."""
+    log = log or (lambda m: None)
+    if iterations:
+        target = None
+    m = objective.metric
+
+    def vec():
+        q = BUDGETS["quick"]
+        log("upgrades: stat weights for the best random suffix of each item")
+        w = W.for_ep(gear, ctx.base, ctx.race, ctx.sd["weights"]["stats"], m,
+                     ctx.sd["weights"]["unit"], target=q["weight_target"],
+                     iterations=q["weight_iters"], extra=enc, talents=ctx.talents)["w"]
+        return W.ep_vector(w, m)
+
+    sets, n_items = upgrade_candidates(ctx, gear, tog, slots, source, vec)
+    log(f"upgrades: {len(sets)} placements of {n_items} items")
+    if not sets:
+        return {"metric": m, "base": None, "rows": [], "skipped": [], "items": n_items,
+                "placements": 0, "ranking": None}
+    named = {f"{x['key'][0]}|{x['key'][1]}|{x['slot']}": x for x in sets}
+    r = ctx.bulk(gear.job("base", **enc), [x["gear"].job(n, **enc) for n, x in named.items()], m,
+                 rank_to_baseline=False, top_results=int(top_n),
+                 target=target, iterations=iterations, seed=seed, on_progress=on_progress)
+    skipped = [{"id": named[s["Name"]]["key"][0], "name": db().name(named[s["Name"]]["key"][0]),
+                "slot": SLOTS[named[s["Name"]]["slot"]], "why": s["Err"][:120]}
+               for s in r.get("Skipped") or []]
+    b = r["Baseline"]["Metrics"]
+    margin = target or DEFAULT_TARGET
+    rows = []
+    for row in r["Rows"]:
+        x = named[row["Name"]]
+        rm = row["Metrics"]
+        s = x["slot"]
+        rows.append({"id": x["key"][0], "suffix": x["key"][1], "name": db().name(x["key"][0]),
+                     "slot": SLOTS[s], "replaces": gear.item_label(s),
+                     "delta": rm[m]["Diff"], "noise": rm[m]["DiffSe"],
+                     "deltas": {mm: rm[mm]["Diff"] for mm in METRICS},
+                     "iterations": row["Iterations"], "tie_group": row["TieGroup"],
+                     "verdict": verdict(rm[m]["Diff"], rm[m]["DiffSe"], rm[m]["Mean"], b[m]["Mean"],
+                                        margin, objective.lower_better),
+                     "source": db().sources(x["key"][0], ctx.rules.faction)})
+    rows.sort(key=lambda x: x["delta"] if objective.lower_better else -x["delta"])
+    counts = {}
+    for x in rows:
+        counts[x["verdict"]] = counts.get(x["verdict"], 0) + 1
+    return {"metric": m, "base": {mm: b[mm]["Mean"] for mm in METRICS}, "rows": rows,
+            "skipped": skipped, "items": n_items, "placements": len(sets), "verdicts": counts,
+            "dropped": r.get("Dropped", 0), "ranking": ranking_info(r, False)}
 
 
 def close_calls(ctx, gear, objective, tog, slots=None, n=4, target=DEFAULT_TARGET,
