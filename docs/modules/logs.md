@@ -59,6 +59,14 @@ client uses it. Measured 2026-12-25 on that address:
   Events, tables, graphs, rankings and player details may change format without
   notice.
 
+Read in the API's schema, not run: a report's `events`, `table` and `graph`
+take `filterExpression`, an expression in the site's own query language (its
+Queries > New Expression tab), and separate filters for source, target,
+ability, auras present or absent, kills or wipes, and a death count after
+which events are ignored. `reportComponentData.evaluateScript` runs a
+JavaScript against a report on their side; its cost, and whether a public API
+client may call it, are NOT MEASURED. The schema has no field for pins.
+
 The client:
 
 - The API client is stored once per Windows user and serves Claude Code,
