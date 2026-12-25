@@ -1,0 +1,52 @@
+# Shadow Priest, upstream's default setup (Shadowform; Shadow Word: Pain,
+# Devouring Plague, Mind Blast and Shadow Word: Death over Mind Flay). Only
+# choices live here: what the class can equip, its races and whether the spec
+# dual wields come from the sim's own tables (bisrun tables). Slot names as in
+# prot_paladin.toml.
+
+label = "Shadow Priest"
+preset = "shadow_priest.json"
+preset_source = "shadow_priest.siml"    # upstream defaults.siml, which holds its APL
+character = { class = "priest", spec = "shadow", talent = { name = "Mind Flay", tree = 3, index = 8 } }
+default_rules = "priest_v1"
+default_metric = "dps"
+
+[pool]
+phase = 1
+max_req_level = 60
+min_quality = 2
+min_ilvl = 45
+main_hand = ["one_hand", "two_hand"]    # a staff, or a one-hander and a held item
+off_hand = ["held"]
+
+[weights]
+# The stats the site weighs for the spec (spec.ts epStats) less holy damage, which
+# measures 0 for this rotation, and Mana.
+stats = ["Int", "Spirit", "SP", "ShadowSP", "SpellPen", "Hit", "Crit", "Haste", "MP5"]
+unit = { tps = "SP", dps = "SP" }
+
+[enchants]
+head = [2544, 2543, 1509]
+legs = [2544, 2543, 1509]
+neck = [8218]
+chest = [8492, 1891, 1893]
+wrist = [7665, 1901]
+hands = [8492, 931]
+feet = [8492, 8737]
+main_hand = [7662, 2504, 8211, 2568]    # the first that fits is the default: two-hand, then one-hand
+off_hand = [7659, 7661]
+
+[optimizer]
+screen_slots = ["trinket1", "main_hand", "off_hand", "ranged"]
+close_call_slots = ["neck", "back", "finger1", "finger2", "trinket1", "trinket2", "main_hand", "off_hand", "ranged"]
+seed_sets = { conviction = 2105, pvp6_warlord = 390, pvp6_field_marshal = 389, pvp6_champion = 549, pvp6_lt_commander = 344 }
+climb_set_ids = [1675, 2105, 390, 389, 549, 344, 182, 122, 81]
+
+[toggles.t05]
+label = "T0.5"
+set_id = 1675                       # Vestments of the Virtuous
+default = "on"
+off_seed_sets = { devout = 182 }
+# The damage half of the 16 pieces; the other half heals.
+on_pieces.dps = ["Virtuous Cowl", "Virtuous Epaulets", "Virtuous Gown", "Virtuous Wraps",
+                 "Virtuous Hands", "Virtuous Cord", "Virtuous Leggings", "Virtuous Slippers"]

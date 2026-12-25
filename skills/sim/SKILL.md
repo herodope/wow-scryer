@@ -69,7 +69,7 @@ this trinket"), start from the character, not the preset:
 ## Specs
 
 - Pass `spec=` on **every** call about a spec other than the default
-  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter` and `aff_warlock`), results aside. Without it a tool sims the default spec,
+  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock` and `shadow_priest`), results aside. Without it a tool sims the default spec,
   and its gear, rules and results do not carry over.
 - `preset` gear is the spec's upstream default set. It ignores the rules, so
   do not compare it with an optimized set as if the optimized set were worse.
@@ -94,6 +94,10 @@ this trinket"), start from the character, not the preset:
   passing `spec="aff_warlock"` sims its gear on the preset's Wrack talents, so
   say that. To weigh a staff against a one-hander and off hand use
   `sim_optimize`; `sim_compare` refuses that swap.
+- `shadow_priest` is Shadow only (Holy, Discipline and Smite are not
+  configured), and needs the Mind Flay talent as the warlock needs Wrack. Spell
+  penetration is its best stat per point and haste is worth about nothing: quote
+  the measured weights, not Classic's.
 
 ## Metrics
 

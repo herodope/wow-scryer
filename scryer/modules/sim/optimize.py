@@ -217,6 +217,7 @@ class Optimizer:
         self._log = log or ctx.log
         self.progress = progress or (lambda phase: None)
         self.screen = {}
+        self.unscreened = {}
         self.W = None
 
     def log(self, msg):
@@ -356,8 +357,13 @@ class Optimizer:
     # --- screen ------------------------------------------------------------------
 
     def run_screen(self, g, vec):
-        """Sim every allowed candidate of the screen slots in g. {slot: {key: out}}."""
+        """Sim every allowed candidate of the screen slots in g. {slot: {key: out}}.
+
+        An item that clashes with another slot of g (a unique trinket worn in the
+        other trinket slot) has no score: it goes to self.unscreened, and the climb
+        tries it wherever it fits by then."""
         slots = self.ctx.sd.get("screen_slots", [])
+        self.unscreened = {s: [] for s in slots}
         named, meta = {}, {}
         two = pair = None
         if self.ctx.mixed:
@@ -370,7 +376,10 @@ class Optimizer:
                 b = g
                 if self.ctx.mixed and s in (14, 15):
                     b = two if _two_hand(c["id"]) else pair
-                if not b or not self.ctx.fits(b.items, s, c["id"]):
+                if not b:
+                    continue
+                if not self.ctx.fits(b.items, s, c["id"]):
+                    self.unscreened[s].append(key)
                     continue
                 n = f"s{s}|{key[0]}|{key[1]}"
                 named[n] = b.with_slot(s, key)
@@ -390,16 +399,18 @@ class Optimizer:
     def cands_for(self, s, g, vec, n_armor):
         best = self.best_suffix_by_id(s, vec)
         ranked = [c for _, c in sorted(best.values(), key=lambda t: -t[0])]
-        scr = self.screen.get(s)
+        scr, rest = self.screen.get(s), self.unscreened.get(s, [])
         if scr is None and PAIRED.get(s) in self.screen:
             # The pair's screen, for the items that fit this slot too.
-            scr = {k: o for k, o in self.screen[PAIRED[s]].items() if s in self.ctx.cand(k)["slots"]}
+            fits_here = lambda k: s in self.ctx.cand(k)["slots"]
+            scr = {k: o for k, o in self.screen[PAIRED[s]].items() if fits_here(k)}
+            rest = [k for k in self.unscreened.get(PAIRED[s], []) if fits_here(k)]
         if scr:
             keys = sorted(scr, key=lambda k: -self.obj.score(scr[k]))
             if self.ctx.mixed and s == 14 and g.items[14]:
                 worn = _two_hand(g.items[14][0])     # the other kind goes in as a pair (hand_swaps)
-                keys = [k for k in keys if _two_hand(k[0]) == worn]
-            out = [self.ctx.cand(k) for k in keys][: self.b["screen_top"]]
+                keys, rest = ([k for k in ks if _two_hand(k[0]) == worn] for ks in (keys, rest))
+            out = [self.ctx.cand(k) for k in keys[: self.b["screen_top"]] + rest]
         else:
             out = ranked[:n_armor]
         climb_sets = set(self.ctx.sd.get("climb_set_ids") or [])

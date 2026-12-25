@@ -32,6 +32,7 @@ HAVE_DB = bool(REAL and REAL.db_json.is_file())
 HAVE_SIM = bool(HAVE_DB and REAL.bisrun.is_file())
 
 WRACK_TALENTS = "25500020135201351-0050203001-05"
+MIND_FLAY_TALENTS = "00530200103-3-50042201251312051"
 CHARGE = 13937          # Headmaster's Charge, a staff
 TOME = 13353            # Book of the Dead, a held off-hand item
 DAGGER = 13964          # Witchblade, main hand
@@ -198,9 +199,19 @@ class SpecFileTest(unittest.TestCase):
         self.assertFalse({"Str", "AP", "Exp"} & names, names)
         self.assertEqual(sd["character"], {"class": "hunter", "spec": "marksman"})
 
-    def test_only_the_warlock_mixes_hands(self):
+    def test_casters_mix_hands(self):
         from scryer.modules.sim.optimize import mixed_hands
-        self.assertEqual([k for k, sd in harness.load_specs().items() if mixed_hands(sd)], ["aff_warlock"])
+        self.assertEqual(sorted(k for k, sd in harness.load_specs().items() if mixed_hands(sd)),
+                         ["aff_warlock", "shadow_priest"])
+
+    def test_shadow_priest_needs_mind_flay(self):
+        from scryer.modules.sim.characters import has_talent
+        sd = harness.load_specs()["shadow_priest"]
+        need = sd["character"]["talent"]
+        self.assertEqual(need["name"], "Mind Flay")
+        self.assertTrue(has_talent(MIND_FLAY_TALENTS, need))
+        self.assertFalse(has_talent("00530200103-3-50042200251312051", need))
+        self.assertEqual(sd["weights"]["unit"], {"Tps": 5, "Dps": 5})       # spell damage
 
     def test_needed_talent(self):
         from scryer.modules.sim.characters import has_talent
@@ -692,7 +703,7 @@ class HarnessTest(TempRoot):
         with tempfile.TemporaryDirectory() as tmp:
             build = Path(tmp) / "build" / "presets"
             shutil.copytree(paths.PRESETS_DIR, build)
-            for cls in ("paladin", "hunter", "warlock"):
+            for cls in ("paladin", "hunter", "warlock", "priest"):
                 part = Path("ui") / "specs" / cls
                 shutil.copytree(REAL.checkout / part, Path(tmp) / "vendor" / "forever" / part)
             for spec, sd in harness.load_specs().items():
@@ -918,6 +929,26 @@ class HarnessTest(TempRoot):
         self.assertEqual(Optimizer(ret, parse("dps"), {}, log=lambda m: None)
                          .hand_swaps(Gear.from_preset(ret.base), vec), [])
 
+    def test_the_worn_trinket_can_change_slots(self):
+        from scryer.modules.sim import api
+        from scryer.modules.sim.optimize import Optimizer
+        ctx = api.context("shadow_priest", "test_rules", log=lambda m: None)
+        opt = Optimizer(ctx, parse("dps"), ctx.toggles(None), log=lambda m: None)
+        vec = [0.0] * 39
+        vec[5] = 1.0                                    # spell damage
+        g = opt.epgreedy(vec)
+        worn = g.items[13]
+        self.assertIsNotNone(worn)
+        self.assertFalse(ctx.fits(g.items, 12, worn[0]))
+        # Every trinket gets a made-up score, so only the screen's bookkeeping runs.
+        opt.sim = lambda named, iters, seed, **kw: {n: {"Err": "", "Dps": 1.0} for n in named}
+        screen = opt.run_screen(g, vec)
+        self.assertNotIn(worn, screen[12])
+        self.assertIn(worn, opt.unscreened[12])
+        self.assertNotIn(worn, opt.cands_for(12, g, vec, 4))
+        g.items[13] = None                              # the climb gave the other slot another trinket
+        self.assertIn(worn, opt.cands_for(12, g, vec, 4))
+
     def test_upgrades_text(self):
         from scryer.modules.sim import api
         text = api.upgrades("preset", "tps", slots=["finger1"], source="Scholomance", top_n=3,
@@ -1049,7 +1080,7 @@ class CharacterTest(TempRoot):
         # Other gear arguments pass through.
         self.assertEqual(api.character_setup("preset", "ret_paladin"), ("ret_paladin", None, None, None))
 
-    def test_hunter_spec_from_the_talents(self):
+    def test_spec_from_the_talents(self):
         from scryer.modules.sim import api
         self.put(_export("Ada Quill", [], cls="hunter", spec="survival", race="Orc"))
         self.assertEqual(api.character_setup("character:ada quill")[:2], ("sv_hunter", "RaceOrc"))
@@ -1064,6 +1095,9 @@ class CharacterTest(TempRoot):
             api.character_setup("character:mal dusk")
         # Named outright, the gear sims on the preset's talents.
         self.assertEqual(api.character_setup("character:mal dusk", spec="aff_warlock")[2], None)
+        self.put(_export("Io Wane", [], cls="priest", spec="shadow", race="Troll", talents=MIND_FLAY_TALENTS))
+        self.assertEqual(api.character_setup("character:io wane")[:3],
+                         ("shadow_priest", "RaceTroll", MIND_FLAY_TALENTS))
         self.put(_export("Bo Fletch", [], cls="hunter", spec="beast_mastery", race="Orc"))
         with self.assertRaisesRegex(ValueError, "no local sim spec for beast_mastery hunter"):
             api.character_setup("character:bo fletch")

@@ -221,7 +221,8 @@ over `sv_hunter.siml`. Upstream has no `defaults.siml` for the warlock:
 `config/presets/warlock.siml` holds the reaction time and channel clip delay the
 site starts a warlock with, and upstream's `builds/aff_wrack.build.json` states
 the rest except the encounter, which is the site's default fight.
-`config/presets/prot_paladin.siml` uses prot's `defaults.siml` unchanged.
+`config/presets/prot_paladin.siml` and `config/presets/shadow_priest.siml` use
+their spec's `defaults.siml` unchanged; the priest's holds a written-out APL.
 Regenerate them, from `config/presets/`, with:
 
 ```
@@ -230,6 +231,7 @@ scryer sim preset ret_paladin.siml > ret_paladin.json
 scryer sim preset sv_hunter.siml > sv_hunter.json
 scryer sim preset sv_hunter.siml mm_hunter.siml > mm_hunter.json
 scryer sim preset warlock.siml ui/specs/warlock/dps/builds/aff_wrack.build.json > aff_warlock.json
+scryer sim preset shadow_priest.siml > shadow_priest.json
 ```
 
 Go's JSON output varies its whitespace from run to run, so compare a
@@ -283,6 +285,7 @@ and not plate only for a class without plate); `sim_compare` and `close-calls` d
 | `sv_hunter` | `sv_hunter.siml` (Survival melee weave, default APL, no pet) | two-hander | `hunter_v1` | `dps` | trinkets, two-hander, ranged | `t05` (Beastmaster), on |
 | `mm_hunter` | `sv_hunter.siml` + `mm_hunter.siml` (Marksmanship turret, raptor) | two-hander, for its stats | `hunter_v1` | `dps` | trinkets, two-hander, ranged | `t05` (Beastmaster), on |
 | `aff_warlock` | `warlock.siml` + upstream's `aff_wrack.build.json` (Affliction, Wrack) | two-hander, or one-hander and held item | `warlock_v1` | `dps` | trinkets, main hand, off hand, wand | `t05` (Deathmist), on |
+| `shadow_priest` | priest `defaults.siml` (Shadowform, Mind Flay) | two-hander, or one-hander and held item | `priest_v1` | `dps` | trinkets, main hand, off hand, wand | `t05` (Virtuous, the damage pieces), on |
 
 A set toggle leaves a set in or out of the items the optimizer and
 `sim_compare`'s `top_n` consider: `sets={"t05": "off"}` on the MCP tools,
@@ -490,7 +493,9 @@ random streams, and which of those causes it is not isolated.
    seed; with mixed hands, weapons are simmed in a set of their own kind (a
    two-hander alone, a one-hander or off-hand item beside the EP-best other). Procs, on-use effects and weapon damage do not show up in EP. A slot
    whose pair is screened (`trinket2`, `finger2`, `off_hand`) climbs over the
-   pair's screen, for the items that fit it.
+   pair's screen, for the items that fit it. An item that clashes with the first
+   seed's other slots, such as its other unique trinket, cannot be screened: the
+   climb tries it wherever it fits by then.
 5. Climb: per seed, in parallel, slot by slot in a shuffled order. Every
    candidate swap is simmed with one seed, and the best one that beats the
    current score by 0.05% is kept. Armor slots try the top EP candidates;
@@ -679,13 +684,13 @@ data_root, with an invented rules profile and invented characters.
 
 ## Limits
 
-- Five specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
-  `mm_hunter`, `aff_warlock`).
+- Six specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
+  `mm_hunter`, `aff_warlock`, `shadow_priest`).
   Others need a preset JSON (`scryer sim preset`) and a spec file in `config/specs/`.
 - A one-slot swap does not move between a two-hander and a one-hander with an
   off hand: placing a two-hander beside an off-hand item, or an off-hand item
   beside a two-hander, is refused. `sim_optimize` does weigh one against the
-  other for a spec that takes both (`aff_warlock`), and `sim_upgrades` tries a
+  other for a spec that takes both (`aff_warlock`, `shadow_priest`), and `sim_upgrades` tries a
   two-hander over a worn pair.
 - `ret_paladin` sims the Unsealed Wrath build only. The Holy Shock build
   (`builds/holy_shock.siml` upstream) uses another APL and an item-swap set,
@@ -712,6 +717,20 @@ data_root, with an invented rules profile and invented characters.
   spec: the rotation fills with Wrack, and SM/Ruin talents sim 357 DPS on it
   against 958. `spec="aff_warlock"` then sims its gear on the preset's talents.
   Stamina and fire damage weigh 0 for the build and are not measured.
+- `shadow_priest` sims upstream's Shadow setup only: Shadow Word: Pain,
+  Devouring Plague, Mind Blast and Shadow Word: Death over Mind Flay in
+  Shadowform. Holy and Discipline have no preset, and neither does Smite. A
+  Shadow character without Mind Flay is not matched to the spec: the preset's
+  talents less Mind Flay sim 611 DPS against 1029. Without Shadowform they sim
+  720, which the sim runs as it stands.
+- `shadow_priest`'s haste weight is slightly negative (-0.14 ±0.05 of a spell
+  damage at +10 rating on the preset gear; the site publishes -0.09). It is a
+  slope, not a rule: +40 rating gains 6.5 DPS there. Its hit weight falls with
+  the hit already worn: 1.06 on upstream's pre-raid gear, 0.60 on the preset's.
+- `shadow_priest`'s weights on upstream's pre-raid gear match the site's
+  published Shadow EP within 0.15 for every stat but spell penetration (3.21
+  against 2.49). Upstream changed how spell penetration works after publishing
+  those; whether that is the whole difference is not measured.
 - EP counts no weapon or bow damage: the main hand and ranged slots are
   screened by full sims, and `sim_job_result`'s excluded list, which is by EP,
   understates weapons.
