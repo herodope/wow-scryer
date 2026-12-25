@@ -120,14 +120,15 @@ def build(config_path: Path | None = None) -> tuple[MCPServer, context_mod.Conte
         from scryer.modules.extract import capture
         check = functools.partial(capture.auto, ctx.config)
 
-    def add(name, fn, description, *, read_only=True, always_load=False, title=None):
+    def add(name, fn, description, *, read_only=True, always_load=False, title=None,
+            open_world=False, destructive=False):
         if check is not None:
             fn = with_notice(fn, check)
         server.tool(
             name=name, title=title, description=description,
             annotations=ToolAnnotations(read_only_hint=read_only,
-                                        destructive_hint=None if read_only else False,
-                                        open_world_hint=False),
+                                        destructive_hint=None if read_only else destructive,
+                                        open_world_hint=open_world),
             meta=ALWAYS_LOAD if always_load else None,
         )(fn)
 
@@ -153,7 +154,8 @@ def build(config_path: Path | None = None) -> tuple[MCPServer, context_mod.Conte
 
     for t in registry_mod.collect_tools(ctx.registry, ctx):
         add(t.name, t.fn, t.description, read_only=t.read_only,
-            always_load=t.always_load, title=t.title)
+            always_load=t.always_load, title=t.title,
+            open_world=t.open_world, destructive=t.destructive)
     return server, ctx
 
 

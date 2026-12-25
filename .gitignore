@@ -3,7 +3,7 @@
 /scryer-data/
 scryer.toml
 ui-source/
-logs/
+/logs/
 
 # Extracted client data and third-party clones.
 out/

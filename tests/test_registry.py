@@ -156,6 +156,16 @@ class CollectTools(unittest.TestCase):
         self.assertEqual([t.name for t in tools], ["good_tool"])
         self.assertTrue(tools[0].read_only)
 
+    def test_annotations(self):
+        host = registry.ToolHost("m")
+        host.tool("a", "reads")(lambda: {})
+        host.tool("b", "calls out and deletes", read_only=False, open_world=True,
+                  destructive=True)(lambda: {})
+        self.assertEqual([(t.open_world, t.destructive) for t in host.tools],
+                         [(False, False), (True, True)])
+        with self.assertRaises(ValueError):
+            host.tool("c", "contradiction", destructive=True)
+
     def test_manifest_mismatch_invalidates_and_blocks_dependants(self):
         module(self.ext, "liar", tools=["declared"], code=TOOL_CODE.format(tool="other"))
         module(self.ext, "dep", requires=["liar"], code="def register(host):\n    pass\n")

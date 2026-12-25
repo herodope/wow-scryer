@@ -241,6 +241,8 @@ class ToolDef:
     read_only: bool
     always_load: bool
     title: str | None = None
+    open_world: bool = False
+    destructive: bool = False
 
 
 class ToolHost:
@@ -252,10 +254,16 @@ class ToolHost:
         self.tools: list[ToolDef] = []
 
     def tool(self, name: str, description: str, *, read_only: bool = True,
-             always_load: bool = False, title: str | None = None):
+             always_load: bool = False, title: str | None = None,
+             open_world: bool = False, destructive: bool = False):
+        """open_world: the tool calls a service outside this computer.
+        destructive: it deletes or overwrites what the user stored."""
+        if read_only and destructive:
+            raise ValueError(f"{name}: a read-only tool cannot be destructive")
+
         def deco(fn):
             self.tools.append(ToolDef(self.module, name, fn, description,
-                                      read_only, always_load, title))
+                                      read_only, always_load, title, open_world, destructive))
             return fn
         return deco
 

@@ -1,0 +1,9 @@
+name = "logs"
+version = "0.0.1"
+status = "parked"
+description = "Combat logs: the user's own WoWCombatLog files read locally, and Warcraft Logs reports through its v2 API with the user's own API client"
+requires = ["data"]
+tools = []
+skills = []
+binaries = []
+long_running = false
