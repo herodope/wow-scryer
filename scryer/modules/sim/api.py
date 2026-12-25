@@ -45,10 +45,12 @@ def _spec_def(spec):
 
 
 def default_rules(spec=None):
-    """The rules profile last used for this spec, else the spec's default_rules.
+    """The rules profile last used for this spec, else the spec's default_rules,
+    else the last profile that suits the spec's class.
 
     Remembered per spec: profiles carry spec constraints (a tank profile can be
-    plate only), so one spec's choice must not carry over to another.
+    plate only), so one spec's choice must not carry over to another. A profile
+    suits a class that can be its race and, when it is plate only, wear plate.
     """
     spec = spec or DEFAULT_SPEC
     profiles = list_profiles()
@@ -60,7 +62,25 @@ def default_rules(spec=None):
     dflt = _spec_def(spec).get("default_rules")
     if dflt in profiles:
         return dflt
-    return profiles[-1]
+    for name in reversed(profiles):
+        if _suits(name, spec):
+            return name
+    raise RulesError(f"no rules profile suits {spec} (have: {', '.join(profiles)}). Make one: scryer "
+                     f"sim rules new {dflt or spec} --from {'|'.join(templates())} --race <proto race>; "
+                     f"races for the class: {', '.join(tables.races_for(spec))}")
+
+
+def _suits(name, spec):
+    try:
+        r = Rules(name)
+    except (RulesError, ValueError):
+        return False
+    try:
+        caps = tables.class_caps(spec)
+    except (RuntimeError, OSError):
+        return True         # no built sim to read the tables from
+    return r.race in caps["races"] and not (r.data.get("armor_slots_plate_only")
+                                            and 4 not in caps["armor"])
 
 
 def default_metric(spec=None):
@@ -217,7 +237,10 @@ def status():
 
 
 def _spec_line(spec, sd):
-    rules = default_rules(spec) if list_profiles() else "none"
+    try:
+        rules = default_rules(spec)
+    except RulesError:
+        rules = "none"
     sets = f", sets {specs.toggles_text(specs.toggles(sd), sd)}" if sd["toggles"] else ""
     return f"{spec} (rules {rules}, metric {default_metric(spec)}{sets})"
 

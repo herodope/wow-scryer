@@ -18,8 +18,7 @@ package main
 //
 // stdout: JSON lines {"Progress": {...}} while it runs, then one {"Result": {...}}.
 //
-// Known differences from the site's Batch: the site swaps a Dense sharpening stone or weightstone to fit each lane's
-// weapon (adjustCandidateImbues); this harness runs each lane's consumables as its job gives them.
+// As in the site's Batch, a Dense sharpening stone or weightstone becomes the one each lane's weapon takes (fitStones).
 
 import (
 	"encoding/json"

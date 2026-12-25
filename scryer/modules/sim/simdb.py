@@ -69,6 +69,12 @@ class SimDB:
         db's limitQuantity; 1 when the db does not state it."""
         return (self.item(iid) or {}).get("limitQuantity") or 1
 
+    def set_size(self, set_id):
+        """How many pieces of an item set can be worn: one per item type, since a
+        set can hold several versions of a piece (Wildstalker Armor: 10 items,
+        6 pieces)."""
+        return len({i["type"] for i in self.sets.get(set_id, [])})
+
     def unique(self, iid):
         return bool((self.item(iid) or {}).get("unique"))
 

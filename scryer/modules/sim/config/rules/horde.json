@@ -1,7 +1,10 @@
 {
   "description": "Horde template: every item a Horde character can get, except Alliance items and the sim db's unsourced epics. Add exclusions for what you will not farm (raid zones, reputations, crafts).",
   "faction": "horde",
-  "exclude_enemy_patterns": ["Marshal", "Knight-", "Lieutenant Commander", "Master Sergeant", "Sergeant Major", "Corporal's", "Private's", "Commander's", "Sentinel's", "Silverwing", "Stormpike", "Highlander's", "Arathor", "Chevalier", "Luminous", "of the Alliance"],
+  "exclude_enemy_patterns": ["Marshal", "Knight-", "Lieutenant Commander", "Master Sergeant", "Sergeant Major", "Corporal's", "Private's", "Commander's", "Sentinel's", "Silverwing", "Stormpike", "Highlander's", "Arathor", "Chevalier", "Luminous", "of the Alliance",
+    "Premier Beasthide ", "Premier Chainmail ", "Premier Dreadweave ", "Premier Dreamhide ", "Premier Flatmail ",
+    "Premier Leather ", "Premier Linkmail ", "Premier Lunarhide ", "Premier Mooncloth ", "Premier Plate ",
+    "Premier Scalemail ", "Premier Silk ", "Premier Voidcloth "],
   "exclude_world_boe_epics": {"max_unsourced_id": 300000},
   "allow_unknown_source": true
 }

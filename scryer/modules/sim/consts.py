@@ -42,12 +42,12 @@ STAT_NAMES = {
 STAT_INDEX = {v.lower(): k for k, v in STAT_NAMES.items()}
 STAT_HP, STAT_ARMOR, STAT_DEF = 29, 27, 22
 
-# Stats measured by stat_weights, with the bonus added per measurement. The
+# Stats a spec file can weigh, with the bonus the two-seed method adds. The
 # deltas are large enough to clear paired-sim noise and small enough to stay
 # local (a weight is the slope at the gear it was measured on).
 WEIGHT_DELTAS = {0: 30, 1: 30, 2: 30, 3: 30, 5: 30, 9: 30, 13: 30, 14: 60,
-                 17: 10, 18: 14, 21: 10, 22: 10, 23: 10, 24: 30, 25: 12,
-                 26: 15, 27: 300, 31: 10}
+                 15: 60, 17: 10, 18: 14, 19: 10, 20: 100, 21: 10, 22: 10, 23: 10,
+                 24: 30, 25: 12, 26: 15, 27: 300, 31: 10, 37: 10}
 
 METRICS = ("Dps", "Tps", "Dtps", "Tmi")
 LOWER_BETTER = {"Dtps", "Tmi"}

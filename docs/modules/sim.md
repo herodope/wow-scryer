@@ -188,20 +188,28 @@ wins. A new spec needs that JSON plus a spec file (see [Specs](#specs)).
 
 bisrun reads a base request strictly: a field the sim renamed or retyped since
 the JSON was made stops the run with an error naming the file, instead of being
-dropped. After moving `SIM_PIN`, regenerate both presets.
+dropped. After moving `SIM_PIN`, regenerate every preset.
+
+A job's Dense sharpening stone or weightstone becomes the one each hand's
+weapon takes, as in upstream's Batch: the sim gives a stone its weapon does not
+take no effect. Measured on the hunter preset with a staff: 4.0 DPS.
 
 The sim runs APL rotations only. A `defaults.siml` with a `simple:` rotation
-(ret's) gets `TypeSimple`, which the site expands into an APL in TypeScript
+(ret's and the hunter's) gets `TypeSimple`, which the site expands into an APL in TypeScript
 and `preset` warns about. `config/presets/ret_paladin.siml` uses ret's
 `defaults.siml` and `apls/default.apl.siml` with `type apl`. For the default
 build (Unsealed Wrath, Retribution Aura, Crusader assigned) the site's
 expansion is that APL with its variables unchanged and no cooldown rows.
+`config/presets/sv_hunter.siml` does the same with the hunter's files: for the
+default toggles (weave, pull range 25, Aimed, Multi and Arcane Shot) the
+expansion is `apls/default.apl.siml` with its variables unchanged.
 `config/presets/prot_paladin.siml` uses prot's `defaults.siml` unchanged.
-Regenerate both, from `config/presets/`, with:
+Regenerate them, from `config/presets/`, with:
 
 ```
 scryer sim preset prot_paladin.siml > prot_paladin.json
 scryer sim preset ret_paladin.siml > ret_paladin.json
+scryer sim preset sv_hunter.siml > sv_hunter.json
 ```
 
 Go's JSON output varies its whitespace from run to run, so compare a
@@ -241,24 +249,26 @@ it. `sim_compare` with `owned` (CLI `--owned`) tries that character's stored
 bag and bank items for the slot. Item arguments take names or ids from the
 sim's database. Outputs are short markdown tables.
 
-Every tool takes `spec` (`prot_paladin` by default, or `ret_paladin`); the
+Every tool takes `spec` (`prot_paladin` by default; the table lists them); the
 CLI takes `--spec`, `--rules` and `--race` after the subcommand. The rules
 profile defaults to the last one used for that spec, else the spec's
-`default_rules`; `sim_compare` and `close-calls` default to the spec's
+`default_rules`, else a profile that suits the class (a race the class can be,
+and not plate only for a class without plate); `sim_compare` and `close-calls` default to the spec's
 `default_metric`.
 
 | Spec | Preset | Hands | Default rules | Default metric | Screened slots | Set toggles |
 |---|---|---|---|---|---|---|
 | `prot_paladin` | prot `defaults.siml` | one-hander and shield | `prot_v3` | `tps` | trinkets, main hand, shield, libram | `t05` (Soulforge), on |
 | `ret_paladin` | `ret_paladin.siml` (Unsealed Wrath build, default APL) | two-hander | `ret_v1` | `dps` | trinkets, two-hander, libram | `t05` (Soulforge), on |
+| `sv_hunter` | `sv_hunter.siml` (Survival melee weave, default APL, no pet) | two-hander | `hunter_v1` | `dps` | trinkets, two-hander, ranged | `t05` (Beastmaster), on |
 
 A set toggle leaves a set in or out of the items the optimizer and
 `sim_compare`'s `top_n` consider: `sets={"t05": "off"}` on the MCP tools,
 `--sets t05=off` on the CLI. Unset toggles keep the spec's default.
 
 The default rules names are only defaults: a profile of that name exists only
-if the user made one. With no profile at all, the tools say so and name the
-folder.
+if the user made one. With no profile at all, or none that suits the class, the
+tools say so and how to make one.
 
 - `sim_gear` runs to a Target ±: blocks of 100 iterations until the 95 %
   interval of `metric` (default: the spec's) is at most `target` percent of
@@ -321,9 +331,8 @@ differences to the baseline, so a row carries every metric's Δ.
   lowered for very many rows), a 1,000-iteration floor, settle z 3.0
   (`BulkRankingSettleZ`). TMI and DTPS vary so much per iteration that a 0.1 %
   target is rarely reached: their rankings usually stop at the cap and say so.
-- **Imbues.** The site swaps a dense sharpening stone or weightstone to fit
-  each lane's weapon; bisrun runs each lane's consumables as the preset gives
-  them (the shipped presets use weapon oils).
+- **Imbues.** A dense sharpening stone or weightstone is swapped to fit each
+  lane's weapon, as on the site; other imbues stay as the preset gives them.
 
 Measured on a 12-thread desktop (prot preset, trinket slot, five
 alternatives, Target ±0.1 %): TPS ranked to the baseline about 4 s (current
@@ -445,7 +454,8 @@ random streams, and which of those causes it is not isolated.
    fixed count per stat on DTPS or TMI.
 2. Seeds: EP-greedy, or the given start set with disallowed slots refilled;
    plus one seed per forced set of the spec file: each `seed_sets` entry whose
-   pieces the rules all allow (the PvP 6pc sets), and per set toggle its
+   pieces the rules all allow (the PvP 6pc sets; one version of each piece is
+   enough), and per set toggle its
    `on_pieces` while on (tank pieces for `dtps`/`tmi`, the others for
    `tps`/`dps`: Soulforge 8pc) or its `off_seed_sets` while off (Lightforge).
    Over a start set, forced pieces replace its slots, so the seed can reach a
@@ -536,8 +546,8 @@ off-hand weapon only for a dual-wield spec (shields and held items aside); a
 ranged item by ranged weapon type; armor up to the class's heaviest type, so
 an item the sim's db gives no armor type fits every class. Items with a class
 allowlist fit only those classes. The spec file's hands narrow this: prot
-fills a one-hander and a shield, ret a two-hander, so polearms are in ret's
-pool. "Plate only" stays a rules choice (`armor_slots_plate_only`): upstream
+fills a one-hander and a shield, ret and the hunter a two-hander, so polearms
+are in their pools. "Plate only" stays a rules choice (`armor_slots_plate_only`): upstream
 lets paladins wear every armor type.
 
 The pool cache key holds a hash of the spec's `[pool]` choices and its
@@ -564,9 +574,14 @@ A template excludes the enemy faction's items by name
 (`exclude_enemy_patterns`; `exclude_alliance_patterns` is read the same way)
 and the sim db's unsourced epics, and allows everything else; add the
 exclusions you want (raid zones, reputations, crafts, random suffixes). The
-patterns are substrings: at a7ab36f9 the horde list matches 506 items, 23 of
-them without a PvP source (crafted Sentinel's plate among them), and the
-alliance list 490, 11 without one (such as Boar Champion's Belt). Remove a
+patterns are substrings, or match the start of the name with a leading `^`
+(`^Champion's` leaves the Alliance rank Knight-Champion's alone): at a7ab36f9
+the horde list matches 610 items, 26 of them without a PvP source (crafted
+Sentinel's plate among them), and the alliance list 593, 9 without one (such as
+Champion's Legplates). The sim db marks no
+faction on Premier rank gear; the `Premier <material>` patterns come from the
+sets' names (Champion's and Warlord's are Horde, Lieutenant Commander's and
+Field Marshal's Alliance). Remove a
 pattern to keep such items.
 
 The sim's item database lists no source for some items, including new raid
@@ -606,7 +621,7 @@ stamp.
 - **Repeatability.** Measured: the same command with the same bisrun build,
   rules and seeds gives identical numbers on repeated runs.
 - **GearStats** includes base stats and imbues; item stat vectors subtract the
-  empty-gear baseline. Every main hand carries the preset's weapon oil.
+  empty-gear baseline. Every main hand carries the preset's weapon oil or stone.
 - **Enchant effectIds** can serve several slots under different names; names
   are chosen by slot.
 - **`limitCategory` is not enforced by the sim**, including an item paired
@@ -636,14 +651,22 @@ data_root, with an invented rules profile and invented characters.
 
 ## Limits
 
-- Two specs are configured (`prot_paladin`, `ret_paladin`). Others need a
-  preset JSON (`scryer sim preset`) and a spec file in `config/specs/`.
+- Three specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`).
+  Others need a preset JSON (`scryer sim preset`) and a spec file in `config/specs/`.
 - A one-slot swap does not move between a two-hander and a one-hander with an
   off hand: placing a two-hander beside an off-hand item, or an off-hand item
   beside a two-hander, is refused.
 - `ret_paladin` sims the Unsealed Wrath build only. The Holy Shock build
   (`builds/holy_shock.siml` upstream) uses another APL and an item-swap set,
   and has no preset.
+- `sv_hunter` sims the melee weave with no pet (Lone Wolf) and weaves with
+  whatever is in the main hand. Upstream's other hunter builds (Beast Mastery,
+  Marksmanship, Survival at range, dual-wield melee) use other APLs, pets and
+  consumables and have no preset; a character of those trees has no local
+  spec.
+- EP counts no weapon or bow damage: the main hand and ranged slots are
+  screened by full sims, and `sim_job_result`'s excluded list, which is by EP,
+  understates weapons.
 - The sim db marks Signet of the Soulless Rider (284102) neither unique nor
   limit-category, so the optimizer can put it in both ring slots.
 - The climb changes one slot at a time; forced-set seeds are how it reaches

@@ -1,0 +1,53 @@
+# Survival Hunter, the melee weave build (a two-hander swung between shots, no
+# pet out: Lone Wolf). Only choices live here: what the class can equip, its
+# races and whether the spec dual wields come from the sim's own tables (bisrun
+# tables). Slot names as in prot_paladin.toml.
+
+label = "Survival Hunter (melee weave)"
+preset = "sv_hunter.json"
+preset_source = "sv_hunter.siml"
+character = { class = "hunter", spec = "survival" }
+default_rules = "hunter_v1"
+default_metric = "dps"
+
+[pool]
+phase = 1
+max_req_level = 60
+min_quality = 2
+min_ilvl = 45
+main_hand = ["two_hand"]
+off_hand = []
+
+[weights]
+# The stats the site weighs for the spec (spec.ts epStats). Weapon and bow damage
+# are not in EP: the main hand and the ranged slot are screened by full sims.
+stats = ["Str", "Agi", "Int", "Spirit", "AP", "RAP", "ArPen", "Hit", "Crit", "Haste", "Exp",
+         "PhysDmg", "MP5"]
+unit = { tps = "Agi", dps = "Agi" }
+
+[enchants]
+head = [1508, 2543]
+legs = [1508, 2543]
+neck = [904, 856]
+back = [7667]
+chest = [1891]
+wrist = [7656, 1885]
+hands = [8206, 931, 8207]
+feet = [911, 1887, 8737]
+main_hand = [2646, 1900, 1896, 8215]
+ranged = [664, 8720]
+
+[optimizer]
+screen_slots = ["trinket1", "main_hand", "ranged"]
+close_call_slots = ["neck", "back", "finger1", "finger2", "trinket1", "trinket2", "main_hand", "ranged"]
+seed_sets = { wildstalker = 2101, pvp6_warlord = 396, pvp6_field_marshal = 395, pvp6_champion = 361, pvp6_lt_commander = 362 }
+climb_set_ids = [1669, 2101, 395, 396, 361, 362, 186]
+
+[toggles.t05]
+label = "T0.5"
+set_id = 1669                       # Beastmaster Armor
+default = "on"
+off_seed_sets = { beaststalker = 186 }
+on_pieces.dps = ["Beastmaster's Cap", "Beastmaster's Mantle", "Beastmaster's Tunic",
+                 "Beastmaster's Bindings", "Beastmaster's Gauntlets", "Beastmaster's Belt",
+                 "Beastmaster's Pants", "Beastmaster's Treads"]

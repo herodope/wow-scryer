@@ -29,6 +29,9 @@ REAL = paths.SimPaths(Path(_real)) if _real else None
 HAVE_DB = bool(REAL and REAL.db_json.is_file())
 HAVE_SIM = bool(HAVE_DB and REAL.bisrun.is_file())
 
+BOW = 280020            # the hunter preset's bow
+PREMIER_CHAIN_HEAD = 272491     # hunters only, mail
+STAFF = 13161            # Trindlehaven Staff
 ACA = 272437            # Adaptive Combat Assistant: not unique, limit category 707
 WEAKNESS = 272438       # Weakness Analyzer: limit category 707
 HOTS = 13164            # Heart of the Scale: unique
@@ -163,6 +166,17 @@ class SpecFileTest(unittest.TestCase):
         self.assertEqual(sd["pool"]["main_hand"], ["one_hand"])
         self.assertEqual(sd["weights"]["unit"], {"Tps": 5, "Dps": 5, "Tmi": 2})
 
+    def test_hunter_weighs_its_own_stats(self):
+        from scryer.modules.sim.consts import STAT_NAMES, WEIGHT_DELTAS
+        sd = harness.load_specs()["sv_hunter"]
+        names = [STAT_NAMES[s] for s in sd["weights"]["stats"]]
+        self.assertTrue({"RAP", "ArPen", "Haste", "PhysDmg"} <= set(names), names)
+        self.assertNotIn("SP", names)
+        self.assertEqual(sd["weights"]["unit"], {"Tps": 1, "Dps": 1})       # Agility
+        self.assertTrue(set(sd["weights"]["stats"]) <= set(WEIGHT_DELTAS))
+        self.assertEqual(sd["enchant_options"][16], [664, 8720])            # scopes
+        self.assertEqual(sd["screen_slots"], [12, 14, 16])
+
     def test_bad_values_are_refused(self):
         from scryer.modules.sim import specs
         raw = {"label": "X", "preset": "x.json", "default_metric": "dps",
@@ -213,6 +227,10 @@ class RulesTemplateTest(unittest.TestCase):
         from scryer.modules.sim.rules import Rules, RulesError
         old = Rules("x", {"faction": "horde", "race": "RaceOrc", "exclude_alliance_patterns": ["Marshal"]})
         self.assertTrue(old._enemy_name("Marshal's Plate Boots"))
+        start = Rules("x", {"faction": "alliance", "race": "RaceHuman",
+                            "exclude_enemy_patterns": ["^Champion's"]})
+        self.assertTrue(start._enemy_name("Champion's Plate Helm"))
+        self.assertFalse(start._enemy_name("Knight-Champion's Plate Boots"))
         with self.assertRaisesRegex(RulesError, "exclude_enemy_patterns only"):
             Rules("x", {"faction": "horde", "race": "RaceOrc", "exclude_alliance_patterns": [],
                         "exclude_enemy_patterns": []})
@@ -379,6 +397,29 @@ class SimDBTest(TempRoot):
         self.assertNotIn("Deliana", self.db.sources(GREATHELM, "horde"))
         self.assertIn("Deliana", self.db.sources(GREATHELM, "alliance"))
 
+    def test_templates_split_rank_sets_by_faction(self):
+        # The db marks no faction on Premier rank gear: the templates go by name, for every class.
+        from scryer.modules.sim.rules import Rules
+        prefix = {"horde": ("Champion's ", "Warlord's "),
+                  "alliance": ("Lieutenant Commander's ", "Field Marshal's ")}
+        rules = {f: Rules(f, {**json.loads((paths.RULES_TEMPLATES_DIR / f"{f}.json").read_text(
+            encoding="utf-8")), "race": "RaceHuman"}) for f in prefix}
+        seen = {f: 0 for f in prefix}
+        for it in self.db.items.values():
+            for f, pre in prefix.items():
+                if it["name"].startswith("Premier ") and (it.get("setName") or "").startswith(pre):
+                    seen[f] += 1
+                    enemy = "alliance" if f == "horde" else "horde"
+                    self.assertTrue(rules[enemy]._enemy_name(it["name"]), (enemy, it["name"]))
+                    self.assertFalse(rules[f]._enemy_name(it["name"]), (f, it["name"]))
+        self.assertTrue(all(n > 100 for n in seen.values()), seen)
+
+    def test_set_size_counts_a_piece_once(self):
+        self.assertEqual(len(self.db.sets[2101]), 10)      # Wildstalker: two versions of four pieces
+        self.assertEqual(self.db.set_size(2101), 6)
+        self.assertEqual(self.db.set_size(2085), len(self.db.sets[2085]))
+        self.assertEqual(self.db.set_size(0), 0)
+
     def test_resolve(self):
         self.assertEqual(self.db.resolve("Heart of the Scale"), HOTS)
         self.assertEqual(self.db.resolve(str(HOTS)), HOTS)
@@ -497,6 +538,8 @@ class TablesTest(TempRoot):
         self.assertEqual((p["className"], p["spec"], p["dualWield"]),
                          ("ClassPaladin", "SpecProtectionPaladin", False))
         self.assertEqual(self.t.player("ret_paladin")["spec"], "SpecRetributionPaladin")
+        p = self.t.player("sv_hunter")
+        self.assertEqual((p["className"], p["spec"], p["dualWield"]), ("ClassHunter", "SpecHunter", True))
 
     def test_slots_follow_the_class_and_the_spec_hands(self):
         fits = lambda iid, spec: self.t.slots_for(self.db.item(iid), spec)  # noqa: E731
@@ -506,6 +549,32 @@ class TablesTest(TempRoot):
         self.assertEqual(fits(SHIELD, "ret_paladin"), [])
         self.assertEqual(fits(LIBRAM, "ret_paladin"), [16])
         self.assertEqual(fits(HOTS, "prot_paladin"), [12, 13])
+        self.assertEqual(fits(BLIGHT, "sv_hunter"), [14])
+        self.assertEqual(fits(BOW, "sv_hunter"), [16])
+        self.assertEqual(fits(BOW, "ret_paladin"), [])
+        self.assertEqual(fits(22332, "sv_hunter"), [])         # the weave build holds a two-hander
+        self.assertEqual(fits(LIBRAM, "sv_hunter"), [])
+        self.assertEqual(fits(PREMIER_CHAIN_HEAD, "sv_hunter"), [0])
+        self.assertEqual(fits(226976, "sv_hunter"), [])        # plate
+
+    def test_default_rules_suit_the_class(self):
+        from scryer.modules.sim import api
+        from scryer.modules.sim.rules import RulesError
+
+        def put(name, **keys):
+            (self.p.rules / f"{name}.json").write_text(
+                json.dumps({"faction": "horde", "race": "RaceOrc", **keys}), encoding="utf-8")
+
+        self.assertEqual(api.default_rules("ret_paladin"), "test_rules")
+        # An Undead profile fits no hunter, a plate-only one no class without plate.
+        put("z_plate", armor_slots_plate_only=True)
+        with self.assertRaisesRegex(RulesError, "no rules profile suits sv_hunter.*rules new hunter_v1"):
+            api.default_rules("sv_hunter")
+        self.assertIn("sv_hunter (rules none", api._spec_line("sv_hunter", harness.load_specs()["sv_hunter"]))
+        put("a_orc")
+        self.assertEqual(api.default_rules("sv_hunter"), "a_orc")
+        put("hunter_v1")
+        self.assertEqual(api.default_rules("sv_hunter"), "hunter_v1")
 
     def test_race_must_fit_the_class(self):
         self.t.check_race("prot_paladin", "RaceUndead")
@@ -558,6 +627,21 @@ class HarnessTest(TempRoot):
         old.write_text(json.dumps(data), encoding="utf-8")
         with self.assertRaisesRegex(harness.SimError, "regenerate it with scryer sim preset"):
             harness.one({"name": "x", "statsOnly": True}, old)
+
+    def test_a_stone_fits_the_weapon(self):
+        # The hunter preset's sharpening stone becomes a weightstone on a staff.
+        from scryer.modules.sim.gear import Gear
+        base = harness.preset_path("sv_hunter")
+        player = json.loads(base.read_text(encoding="utf-8"))["raid"]["parties"][0]["players"][0]
+        staff = Gear.from_preset(base).with_slot(14, (STAFF, 0))
+        dps = {}
+        for name, imbue in (("sharp", 12404), ("blunt", 12643), ("none", 0)):
+            o = harness.one(staff.job("x", iterations=200, seed=77,
+                                      consumables={**player["consumables"], "mhImbueId": imbue}), base)
+            self.assertEqual(o["Err"], "")
+            dps[name] = o["Dps"]
+        self.assertEqual(dps["sharp"], dps["blunt"])
+        self.assertGreater(dps["sharp"], dps["none"])
 
     def test_bad_job_reports_error(self):
         o = harness.one({"name": "x", "tschool": "Nope", "statsOnly": True},
@@ -829,6 +913,14 @@ class CharacterTest(TempRoot):
         self.assertEqual(api.character_setup("character:ser vale", race="RaceHuman")[1], "RaceHuman")
         # Other gear arguments pass through.
         self.assertEqual(api.character_setup("preset", "ret_paladin"), ("ret_paladin", None, None, None))
+
+    def test_hunter_spec_from_the_talents(self):
+        from scryer.modules.sim import api
+        self.put(_export("Ada Quill", [], cls="hunter", spec="survival", race="Orc"))
+        self.assertEqual(api.character_setup("character:ada quill")[:2], ("sv_hunter", "RaceOrc"))
+        self.put(_export("Bo Fletch", [], cls="hunter", spec="beast_mastery", race="Orc"))
+        with self.assertRaisesRegex(ValueError, "no local sim spec for beast_mastery hunter"):
+            api.character_setup("character:bo fletch")
 
     def test_unsupported_class_and_spec(self):
         from scryer.modules.sim import api

@@ -31,6 +31,8 @@
 //     also carries the preset's weapon oil.
 //   - limitCategory is not enforced: the sim equips two items of one limit category. Callers enforce it.
 //   - ItemSpec.enchant is an enchant effectId; one effectId can serve several slots.
+//
+// One thing it does correct: a job's Dense sharpening stone or weightstone becomes the one its weapon takes (fitStones).
 package main
 
 import (
@@ -330,6 +332,7 @@ func build(j Job, o *Out) (*proto.RaidSimRequest, error) {
 		}
 		p.Consumables = c
 	}
+	fitStones(p)
 	if len(j.Bonus) > 0 {
 		st := make([]float64, len(proto.Stat_name))
 		if p.BonusStats != nil {
@@ -380,6 +383,34 @@ func build(j Job, o *Out) (*proto.RaidSimRequest, error) {
 	ps := cs.RaidStats.Parties[0].Players[0]
 	o.Final, o.Gear, o.Sets = ps.FinalStats.Stats, ps.GearStats.Stats, ps.Sets
 	return req, nil
+}
+
+// fitStones swaps the Dense sharpening stone and weightstone to the one each hand's weapon takes, none when neither
+// fits, as upstream's Batch lanes do (sim/core/bulk/weapons.go adjustCandidateImbues, unexported). The sim drops a
+// stone its weapon does not take, so without this a staff or mace would sim with no stone. Other imbues stay.
+func fitStones(p *proto.Player) {
+	c := p.GetConsumables()
+	if c == nil {
+		return
+	}
+	c.MhImbueId = stoneFor(c.MhImbueId, p.Equipment.Items[proto.ItemSlot_ItemSlotMainHand])
+	c.OhImbueId = stoneFor(c.OhImbueId, p.Equipment.Items[proto.ItemSlot_ItemSlotOffHand])
+}
+
+func stoneFor(imbue int32, weapon *proto.ItemSpec) int32 {
+	if imbue != core.DenseSharpeningStoneID && imbue != core.DenseWeightstoneID {
+		return imbue
+	}
+	item := core.GetItemByID(weapon.GetId())
+	switch {
+	case item == nil:
+		return 0
+	case slices.Contains(core.SharpWeaponTypes, item.WeaponType):
+		return core.DenseSharpeningStoneID
+	case slices.Contains(core.BluntWeaponTypes, item.WeaponType):
+		return core.DenseWeightstoneID
+	}
+	return 0
 }
 
 func precisionMetric(name string) (proto.PrecisionMetric, error) {

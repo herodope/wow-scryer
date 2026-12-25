@@ -278,7 +278,7 @@ class Optimizer:
             seeds["ep"] = self.epgreedy(vec)
         for name, sid in (sd.get("seed_sets") or {}).items():
             pieces = self.set_pieces(sid)
-            total = len(db().sets.get(sid, []))
+            total = db().set_size(sid)
             if pieces and len(pieces) == total:
                 seeds[name] = self.with_pieces(start, pieces, vec)
             else:

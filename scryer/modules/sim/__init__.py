@@ -59,8 +59,8 @@ def _next_step(msg: str) -> str | None:
         return ("Tell the user the sim is not built here: they run `scryer sim build "
                 "--setup-toolchains` once (downloads Go and protoc into the data folder, then "
                 "builds; about 800 MB and a minute or two), then retry.")
-    if "No rules profiles" in msg:
-        return ("Tell the user no rules profile exists yet: they run `scryer sim rules new <name> "
+    if "No rules profiles" in msg or "no rules profile suits" in msg:
+        return ("Tell the user no rules profile fits yet: they run `scryer sim rules new <name> "
                 "--from horde|alliance --race <race>`, then add the exclusions they want. Ask "
                 "which items they accept rather than guessing.")
     if "character" in msg.lower() and ("snapshot" in msg or "no character" in msg):
@@ -116,7 +116,8 @@ def register(host):
         "stat, default 0.1, as the site) is met on the asked metrics among TPS and DPS, capped at "
         "iterations per side (default 40000); iterations alone runs that fixed count per stat. "
         "metrics: any of tps, dps, dtps, tmi (DTPS and TMI come from the same runs). Normalised "
-        "Sta=1 for TMI and SP=1 for TPS/DPS (the spec file's units); DTPS per point. targets: list "
+        "to the spec's unit stat (paladins Sta=1 for TMI, SP=1 for TPS/DPS; hunters Agi=1); DTPS "
+        "per point. targets: list "
         "of target counts, e.g. [1,3,5,7] for AoE weights (uses the trash62 encounter when any "
         "count > 1). method='two-seed': the older finite-difference method (iterations "
         "default 8000 × 2 seeds). Weights are local to the gear measured on."))

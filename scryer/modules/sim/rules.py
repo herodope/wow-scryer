@@ -22,7 +22,8 @@ Keys (all optional except faction and race):
   exclude_name_patterns      items whose name contains any are excluded.
   exclude_enemy_patterns     same, for enemy-faction PvP and rep names
                              (factionRestriction is often unset in db.json);
-                             the templates hold a list per faction.
+                             the templates hold a list per faction. A leading ^
+                             matches the start of the name only.
                              exclude_alliance_patterns is read the same way.
   exclude_premier_epic_pvp   {name_prefix, min_ilvl}.
   exclude_epic_bg_rep        epics from BG vendors / sources / name prefixes.
@@ -131,7 +132,8 @@ class Rules:
             raise RulesError(f"{name}: give exclude_enemy_patterns only (exclude_alliance_patterns "
                              "is its older name)")
         pats = next((r[k] for k in ENEMY_KEYS if k in r), None) or []
-        self._enemy_rx = re.compile("|".join(map(re.escape, pats))) if pats else None
+        self._enemy_rx = re.compile("|".join(
+            "^" + re.escape(p[1:]) if p.startswith("^") else re.escape(p) for p in pats)) if pats else None
         self._quest_items = None
 
     def describe(self):

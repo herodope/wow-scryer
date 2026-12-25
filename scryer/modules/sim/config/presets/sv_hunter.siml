@@ -1,0 +1,16 @@
+siml 1
+spec hunter
+// Source of sv_hunter.json: the spec's defaults (the Survival melee weave build)
+// with its default APL as the rotation. defaults.siml holds a simple: rotation,
+// which the site expands in TypeScript (spec.ts simpleRotation) and the sim does
+// not run. For the default toggles (weave, pull range 25, Aimed, Multi and
+// Arcane Shot) that expansion is apls/default.apl.siml with its variables
+// unchanged.
+//   scryer sim preset sv_hunter.siml > sv_hunter.json
+// The paths below resolve from data_root/sim/build/presets/, where that
+// command runs this file.
+use "../../vendor/forever/ui/specs/hunter/dps/defaults.siml"
+use "../../vendor/forever/ui/specs/hunter/dps/apls/default.apl.siml"
+
+apl:
+  type apl
