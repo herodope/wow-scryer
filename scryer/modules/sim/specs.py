@@ -7,7 +7,8 @@ stats and units, the enchant shortlist, the optimizer's screen and seed sets,
 and its set toggles. Keys are documented in config/specs/prot_paladin.toml.
 
 load() returns {spec: dict} with slots as indices:
-  label, preset, preset_source, character, default_rules, default_metric,
+  label, preset, preset_source, character {class, spec, talent {name, tree,
+  index}: a point the rotation needs}, default_rules, default_metric,
   pool {phase, max_req_level, min_quality, min_ilvl, main_hand, off_hand},
   weights {stats: [stat index], unit: {Metric: stat index}},
   enchant_options {slot: [effectId]}, screen_slots, close_call_slots,
@@ -56,6 +57,10 @@ def parse(key, raw):
         bad = set(pool.get(hand) or []) - kinds
         if bad:
             raise SpecError(f"{w}: pool.{hand} takes {', '.join(sorted(kinds))}; got {', '.join(sorted(bad))}")
+    need = (raw.get("character") or {}).get("talent")
+    if need is not None and not (need.get("name") and all(
+            isinstance(need.get(k), int) and need[k] > 0 for k in ("tree", "index"))):
+        raise SpecError(f"{w}: character.talent takes name, tree and index (both from 1)")
     sd.update(preset_source=raw.get("preset_source"), character=raw.get("character") or {},
               default_rules=raw.get("default_rules"),
               pool={**pool, "main_hand": list(pool.get("main_hand") or []),

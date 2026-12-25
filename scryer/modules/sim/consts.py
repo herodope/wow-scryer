@@ -26,7 +26,12 @@ ITEM_TYPE_SLOTS = {1: [0], 2: [1], 3: [2], 4: [3], 5: [4], 6: [5], 7: [6],
 # on (one effectId can serve several slots under different names).
 SLOT_ENCHANT_TYPE = {0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7, 7: 8, 8: 9,
                      9: 10, 10: 11, 11: 11, 14: 13, 15: 13, 16: 14}
-ENCHANT_TYPE_SHIELD = 2   # enchants[].enchantType for shield enchants
+# enchants[].enchantType (proto.EnchantType): what a weapon enchant is limited to.
+ENCHANT_TYPE_TWO_HAND, ENCHANT_TYPE_SHIELD, ENCHANT_TYPE_STAFF, ENCHANT_TYPE_OFF_HAND = 1, 2, 4, 5
+# items[].handType (proto.HandType) and weaponType (proto.WeaponType).
+HAND_MAIN, HAND_ONE, HAND_OFF, HAND_TWO = 1, 2, 3, 4
+WT_OFF_HAND, WT_SHIELD, WT_STAFF = 5, 7, 8
+RANGED_SCOPED = {1, 2, 3}  # proto.RangedWeaponType a scope fits: bow, crossbow, gun
 
 # proto.Stat
 STAT_NAMES = {
@@ -45,7 +50,7 @@ STAT_HP, STAT_ARMOR, STAT_DEF = 29, 27, 22
 # Stats a spec file can weigh, with the bonus the two-seed method adds. The
 # deltas are large enough to clear paired-sim noise and small enough to stay
 # local (a weight is the slope at the gear it was measured on).
-WEIGHT_DELTAS = {0: 30, 1: 30, 2: 30, 3: 30, 5: 30, 9: 30, 13: 30, 14: 60,
+WEIGHT_DELTAS = {0: 30, 1: 30, 2: 30, 3: 30, 5: 30, 7: 30, 9: 30, 11: 30, 12: 10, 13: 30, 14: 60,
                  15: 60, 17: 10, 18: 14, 19: 10, 20: 100, 21: 10, 22: 10, 23: 10,
                  24: 30, 25: 12, 26: 15, 27: 300, 31: 10, 37: 10}
 

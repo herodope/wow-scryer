@@ -171,7 +171,8 @@ def upgrade_candidates(ctx, gear, tog, slots=None, source=None, ep_vec=None):
     (BulkSettings.single_change) places them. A two-hander in the main hand
     leaves the off hand empty; under a worn two-hander an off-hand or one-hand
     item makes no set; a set that breaks a unique or limit-category rule is
-    left out. The slot keeps its enchant. A random-suffix item takes its best
+    left out. The slot keeps its enchant, except that a two-hander over a worn
+    one-hander takes the spec's first two-hand enchant. A random-suffix item takes its best
     suffix by EP: ep_vec is the EP vector, or a function that makes it, called
     only when some item has more than one suffix. slots: slot indices to place in (default all); source: a
     text the item's source must contain (zone, boss, vendor), case ignored.
@@ -214,6 +215,8 @@ def upgrade_candidates(ctx, gear, tog, slots=None, source=None, ep_vec=None):
                 continue
             g = gear.copy()
             g.items = items
+            if s == 14 and gear.items[14] and not two_worn and _two_hand(c["id"]) and gear.ench.get(14):
+                ctx.other_hands(g)
             sets.append({"key": key, "slot": s, "gear": g})
     return sets, len(best)
 

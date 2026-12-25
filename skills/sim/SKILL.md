@@ -69,7 +69,7 @@ this trinket"), start from the character, not the preset:
 ## Specs
 
 - Pass `spec=` on **every** call about a spec other than the default
-  (`prot_paladin`; also `ret_paladin`, `sv_hunter` and `mm_hunter`), results aside. Without it a tool sims the default spec,
+  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter` and `aff_warlock`), results aside. Without it a tool sims the default spec,
   and its gear, rules and results do not carry over.
 - `preset` gear is the spec's upstream default set. It ignores the rules, so
   do not compare it with an optimized set as if the optimized set were worse.
@@ -89,6 +89,11 @@ this trinket"), start from the character, not the preset:
   Mastery is not configured.
 - `mm_hunter`'s Intellect, Spirit and MP5 weights depend on the mana the raid
   gives (Judgement of Wisdom above all): say so when quoting them.
+- `aff_warlock` is the Affliction Wrack build only; SM/Ruin, Demonology and
+  Destruction are not configured. A warlock without the Wrack talent is refused:
+  passing `spec="aff_warlock"` sims its gear on the preset's Wrack talents, so
+  say that. To weigh a staff against a one-hander and off hand use
+  `sim_optimize`; `sim_compare` refuses that swap.
 
 ## Metrics
 

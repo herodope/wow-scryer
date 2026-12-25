@@ -19,7 +19,9 @@ import hashlib
 import json
 from functools import lru_cache
 
-from .consts import ENCHANT_TYPE_SHIELD, SLOT_ENCHANT_TYPE
+from .consts import (ENCHANT_TYPE_OFF_HAND, ENCHANT_TYPE_SHIELD, ENCHANT_TYPE_STAFF,
+                     ENCHANT_TYPE_TWO_HAND, HAND_TWO, RANGED_SCOPED, SLOT_ENCHANT_TYPE,
+                     WT_OFF_HAND, WT_SHIELD, WT_STAFF)
 from .paths import current
 
 FACTION_CODE = {"alliance": 1, "horde": 2}
@@ -120,6 +122,30 @@ class SimDB:
                 continue
             return e["name"]
         return cands[0]["name"] if cands else f"enchant {effect_id}"
+
+    def enchant_fits(self, effect_id, slot, iid):
+        """Whether an enchant can sit on the item in this slot, by upstream's rule
+        (sim/core/itemfit EnchantFits): two-hand and staff enchants, shield and
+        off-hand enchants on those items only, scopes on bows, crossbows and guns.
+        One effectId can be several enchants; any of them fitting will do."""
+        it = self.item(iid) or {}
+        wt, ranged = it.get("weaponType", 0), it.get("rangedWeaponType", 0)
+        for e in self.enchants.get(int(effect_id), []):
+            if SLOT_ENCHANT_TYPE.get(slot) not in [e.get("type"), *(e.get("extraTypes") or [])]:
+                continue
+            kind = e.get("enchantType", 0)
+            if kind == ENCHANT_TYPE_TWO_HAND and it.get("handType") != HAND_TWO:
+                continue
+            if kind == ENCHANT_TYPE_STAFF and wt != WT_STAFF:
+                continue
+            if (kind == ENCHANT_TYPE_SHIELD) != (wt == WT_SHIELD):
+                continue
+            if (kind == ENCHANT_TYPE_OFF_HAND) != (wt == WT_OFF_HAND):
+                continue
+            if slot == 16 and ranged not in RANGED_SCOPED:
+                continue
+            return True
+        return False
 
     # --- sources -------------------------------------------------------------
 

@@ -193,6 +193,9 @@ setup's, whole message by whole message (gear, talents, rotation, consumables,
 each buff group), and race, professions, buffs, debuffs and encounter it leaves
 out stay the setup's. The spec options are one message, so an option the build
 leaves out is unset, not the setup's. A build with its own encounter is refused.
+A build is a `.siml` file or one of the site's `.build.json` files, which may be
+named by its path in the sim checkout. `in_front_of_target` comes from a JSON
+build and not from a `.siml` one, as on the site.
 siml itself cannot do this: two `use` files that both hold a section are an
 error.
 
@@ -214,7 +217,10 @@ expansion is that APL with its variables unchanged and no cooldown rows.
 default toggles (weave, pull range 25, Aimed, Multi and Arcane Shot) the
 expansion is `apls/default.apl.siml` with its variables unchanged.
 `config/presets/mm_hunter.siml` is upstream's `builds/mm.siml`, a build, laid
-over `sv_hunter.siml`.
+over `sv_hunter.siml`. Upstream has no `defaults.siml` for the warlock:
+`config/presets/warlock.siml` holds the reaction time and channel clip delay the
+site starts a warlock with, and upstream's `builds/aff_wrack.build.json` states
+the rest except the encounter, which is the site's default fight.
 `config/presets/prot_paladin.siml` uses prot's `defaults.siml` unchanged.
 Regenerate them, from `config/presets/`, with:
 
@@ -223,6 +229,7 @@ scryer sim preset prot_paladin.siml > prot_paladin.json
 scryer sim preset ret_paladin.siml > ret_paladin.json
 scryer sim preset sv_hunter.siml > sv_hunter.json
 scryer sim preset sv_hunter.siml mm_hunter.siml > mm_hunter.json
+scryer sim preset warlock.siml ui/specs/warlock/dps/builds/aff_wrack.build.json > aff_warlock.json
 ```
 
 Go's JSON output varies its whitespace from run to run, so compare a
@@ -275,6 +282,7 @@ and not plate only for a class without plate); `sim_compare` and `close-calls` d
 | `ret_paladin` | `ret_paladin.siml` (Unsealed Wrath build, default APL) | two-hander | `ret_v1` | `dps` | trinkets, two-hander, libram | `t05` (Soulforge), on |
 | `sv_hunter` | `sv_hunter.siml` (Survival melee weave, default APL, no pet) | two-hander | `hunter_v1` | `dps` | trinkets, two-hander, ranged | `t05` (Beastmaster), on |
 | `mm_hunter` | `sv_hunter.siml` + `mm_hunter.siml` (Marksmanship turret, raptor) | two-hander, for its stats | `hunter_v1` | `dps` | trinkets, two-hander, ranged | `t05` (Beastmaster), on |
+| `aff_warlock` | `warlock.siml` + upstream's `aff_wrack.build.json` (Affliction, Wrack) | two-hander, or one-hander and held item | `warlock_v1` | `dps` | trinkets, main hand, off hand, wand | `t05` (Deathmist), on |
 
 A set toggle leaves a set in or out of the items the optimizer and
 `sim_compare`'s `top_n` consider: `sets={"t05": "off"}` on the MCP tools,
@@ -367,7 +375,9 @@ rules profile allows instead of one source's loot:
   rings and trinkets in either slot, a two-hander in the main hand with the off
   hand left empty. Under a worn two-hander an off-hand or one-hand item makes
   no candidate. A placement that breaks a unique or limit-category rule is
-  left out; the slot keeps its enchant. A random-suffix item takes its best
+  left out; the slot keeps its enchant, except that a two-hander over a worn
+  one-hander takes the spec's first two-hand enchant (a one-hand enchant fits
+  it too but is worth less). A random-suffix item takes its best
   suffix by EP (the sim's stat weights at the set, `quick`'s settings), run
   only when a candidate has more than one suffix.
 - **Filters.** `slots` limits the slots placed in; `source` keeps items whose
@@ -477,14 +487,18 @@ random streams, and which of those causes it is not isolated.
 3. With a toggle on and no `seed_from`, the newest non-stale sim result with
    the same spec, rules and objective and every toggle off is the start set.
 4. Screen: every allowed item of the spec's screen slots simmed in the first
-   seed. Procs, on-use effects and weapon damage do not show up in EP. A slot
+   seed; with mixed hands, weapons are simmed in a set of their own kind (a
+   two-hander alone, a one-hander or off-hand item beside the EP-best other). Procs, on-use effects and weapon damage do not show up in EP. A slot
    whose pair is screened (`trinket2`, `finger2`, `off_hand`) climbs over the
    pair's screen, for the items that fit it.
 5. Climb: per seed, in parallel, slot by slot in a shuffled order. Every
    candidate swap is simmed with one seed, and the best one that beats the
    current score by 0.05% is kept. Armor slots try the top EP candidates;
    screened slots try the top screen results; configured set pieces are always
-   tried.
+   tried. A spec whose main hand takes both kinds also tries the other kind
+   there: the top two-handers with the off hand emptied, or the top three
+   one-handers with each of the top three off-hand items. The new weapons carry
+   the spec's first enchant that fits them (`enchant_fits`, upstream's rule).
 6. Rank: the climbed sets (seeds that climbed to the same set share a row)
    are ranked against the starting gear (the `seed_from` set, else the
    preset's) on the Batch ranking, every set a shown row, to the budget's
@@ -545,7 +559,7 @@ tables`), read from the class and spec of the spec's preset.
 
 | Key | Holds |
 |---|---|
-| `label`, `preset`, `preset_source`, `character` | name, preset JSON, the `.siml` it is made from (or a list: a setup, then the build laid over it), the exporter's class and spec |
+| `label`, `preset`, `preset_source`, `character` | name, preset JSON, the `.siml` it is made from (or a list: a setup, then the build laid over it), the exporter's class and spec and, optionally, a `talent` (`name`, `tree`, `index`) the rotation needs: a character without it is not matched |
 | `default_rules`, `default_metric` | defaults when a call names none |
 | `[pool]` | `phase`, `max_req_level`, `min_quality`, `min_ilvl`; `main_hand` (`one_hand`, `two_hand`) and `off_hand` (`shield`, `held`, `one_hand`) |
 | `[weights]` | `stats` measured by `sim_weights` and for EP; `unit`, the stat each metric is normalised to and its EP divides by |
@@ -665,12 +679,14 @@ data_root, with an invented rules profile and invented characters.
 
 ## Limits
 
-- Four specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
-  `mm_hunter`).
+- Five specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
+  `mm_hunter`, `aff_warlock`).
   Others need a preset JSON (`scryer sim preset`) and a spec file in `config/specs/`.
 - A one-slot swap does not move between a two-hander and a one-hander with an
   off hand: placing a two-hander beside an off-hand item, or an off-hand item
-  beside a two-hander, is refused.
+  beside a two-hander, is refused. `sim_optimize` does weigh one against the
+  other for a spec that takes both (`aff_warlock`), and `sim_upgrades` tries a
+  two-hander over a worn pair.
 - `ret_paladin` sims the Unsealed Wrath build only. The Holy Shock build
   (`builds/holy_shock.siml` upstream) uses another APL and an item-swap set,
   and has no preset.
@@ -689,6 +705,13 @@ data_root, with an invented rules profile and invented characters.
   the site's published Turret EP (0.81 and 0.66), which upstream measured
   before the turret downranked Aimed Shot on low mana and carried a mana oil;
   with that APL and no oil they are 0.75 and 0.59.
+- `aff_warlock` sims upstream's Wrack build only: Wrack channelled over
+  Corruption, Bane of Agony and Siphon Life, a succubus out. Upstream's other
+  warlock builds (SM/Ruin, both Demonology builds, Destruction) have no preset,
+  and an Affliction character without the Wrack talent is not matched to the
+  spec: the rotation fills with Wrack, and SM/Ruin talents sim 357 DPS on it
+  against 958. `spec="aff_warlock"` then sims its gear on the preset's talents.
+  Stamina and fire damage weigh 0 for the build and are not measured.
 - EP counts no weapon or bow damage: the main hand and ranged slots are
   screened by full sims, and `sim_job_result`'s excluded list, which is by EP,
   understates weapons.

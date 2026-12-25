@@ -116,7 +116,7 @@ def register(host):
         "stat, default 0.1, as the site) is met on the asked metrics among TPS and DPS, capped at "
         "iterations per side (default 40000); iterations alone runs that fixed count per stat. "
         "metrics: any of tps, dps, dtps, tmi (DTPS and TMI come from the same runs). Normalised "
-        "to the spec's unit stat (paladins Sta=1 for TMI, SP=1 for TPS/DPS; hunters Agi=1); DTPS "
+        "to the spec's unit stat (paladins Sta=1 for TMI, SP=1 for TPS/DPS; hunters Agi=1; warlocks SP=1); DTPS "
         "per point. targets: list "
         "of target counts, e.g. [1,3,5,7] for AoE weights (uses the trash62 encounter when any "
         "count > 1). method='two-seed': the older finite-difference method (iterations "
@@ -259,7 +259,8 @@ def add_cli(sub, ctx):
                                     "preset holds (stdout)")
     q.add_argument("siml", type=Path)
     q.add_argument("build", type=Path, nargs="?",
-                   help="a build laid over the setup, as loading it on the site does")
+                   help="a build laid over the setup, as loading it on the site does: "
+                        ".siml, or a .build.json (a path in the sim checkout will do)")
     add("status", "what is built, rules profiles, specs, recent jobs")
     q = add("sim", "sim one gear set")
     q.add_argument("--gear", default="preset")
@@ -485,9 +486,11 @@ def _preset(*simls: Path | None) -> int:
     d.mkdir(parents=True, exist_ok=True)
     names = []
     for siml in filter(None, simls):
-        src = Path(siml)
-        if not src.is_file():
-            src = paths.PRESETS_DIR / siml
+        src = next((x for x in (Path(siml), paths.PRESETS_DIR / siml, p.checkout / siml)
+                    if x.is_file()), None)
+        if src is None:
+            raise SystemExit(f"no such file: {siml} (looked here, in config/presets/ and in "
+                             "the sim checkout)")
         shutil.copyfile(src, d / src.name)
         names.append(src.name)
     r = subprocess.run([str(p.bisrun), "preset", *names], cwd=d, capture_output=True,

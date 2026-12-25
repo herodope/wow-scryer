@@ -1,0 +1,53 @@
+# Affliction Warlock, upstream's Wrack build (Corruption, Bane of Agony and
+# Siphon Life ticking faster under a Wrack channel; a succubus out). Only choices
+# live here: what the class can equip, its races and whether the spec dual wields
+# come from the sim's own tables (bisrun tables). Slot names as in
+# prot_paladin.toml.
+
+label = "Affliction Warlock (Wrack)"
+preset = "aff_warlock.json"
+# What upstream's warlock builds leave out, then the build (a path in the sim checkout).
+preset_source = ["warlock.siml", "ui/specs/warlock/dps/builds/aff_wrack.build.json"]
+# The rotation fills with Wrack; without it the build sims at about a third.
+character = { class = "warlock", spec = "affliction", talent = { name = "Wrack", tree = 1, index = 17 } }
+default_rules = "warlock_v1"
+default_metric = "dps"
+
+[pool]
+phase = 1
+max_req_level = 60
+min_quality = 2
+min_ilvl = 45
+main_hand = ["one_hand", "two_hand"]    # a staff, or a one-hander and a held item
+off_hand = ["held"]
+
+[weights]
+# The stats the site weighs for the spec (spec.ts epStats) less Stamina and fire
+# damage, which measure 0 for this build.
+stats = ["Int", "Spirit", "SP", "ShadowSP", "SpellPen", "Hit", "Crit", "Haste", "MP5"]
+unit = { tps = "SP", dps = "SP" }
+
+[enchants]
+head = [2544, 2543, 1509]
+legs = [2544, 2543, 1509]
+neck = [8218]
+chest = [8492, 1891, 1893]
+wrist = [7665, 1901]
+hands = [8492, 931]
+feet = [8492, 8737]
+main_hand = [7662, 2504, 8211, 2568]    # the first that fits is the default: two-hand, then one-hand
+off_hand = [7659, 7661]
+
+[optimizer]
+screen_slots = ["trinket1", "main_hand", "off_hand", "ranged"]
+close_call_slots = ["neck", "back", "finger1", "finger2", "trinket1", "trinket2", "main_hand", "off_hand", "ranged"]
+seed_sets = { demonheart = 2100, pvp6_warlord = 391, pvp6_field_marshal = 392, pvp6_champion = 345, pvp6_lt_commander = 346 }
+climb_set_ids = [1681, 2100, 391, 392, 345, 346, 183, 122, 81]
+
+[toggles.t05]
+label = "T0.5"
+set_id = 1681                       # Deathmist Raiment
+default = "on"
+off_seed_sets = { dreadmist = 183 }
+on_pieces.dps = ["Deathmist Mask", "Deathmist Mantle", "Deathmist Robe", "Deathmist Bracers",
+                 "Deathmist Wraps", "Deathmist Belt", "Deathmist Leggings", "Deathmist Sandals"]

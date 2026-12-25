@@ -1,0 +1,9 @@
+siml 1
+spec warlock
+// What upstream's warlock builds leave out, for laying them over: the site's
+// shared reaction time and the spec's channel clip delay (presets.ts
+// OtherDefaults). Upstream has no defaults.siml for the warlock. Everything else
+// a build states itself; the encounter is the site's default fight.
+settings:
+  reaction_time 150ms 350ms
+  channel_clip_delay 100ms 250ms

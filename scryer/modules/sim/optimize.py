@@ -10,7 +10,8 @@ Steps, each simmed with one seed for every candidate (common random numbers):
      first seed, because procs and on-use effects do not show up in EP.
   4. Climb: per seed, slot by slot in a shuffled order, sim every candidate
      swap and keep the best one that beats the current score by 0.05%. Seeds
-     climb in parallel.
+     climb in parallel. A spec that takes both a two-hander and a one-hander
+     with an off hand also tries the other kind at the main hand, as a pair.
   5. Rank the climbed sets against the starting gear on the sim's own Batch
      ranking (every distinct set shown, to the budget's Target ±): the first
      row wins (dtps_min_hp: the best objective score of the ranked means).
@@ -93,6 +94,12 @@ class Limits:
         return out
 
 
+def mixed_hands(sd):
+    """Whether the spec fills its hands either way: a two-hander, or a one-hander
+    with something in the off hand."""
+    return {"one_hand", "two_hand"} <= set(sd["pool"]["main_hand"]) and bool(sd["pool"]["off_hand"])
+
+
 def _two_hand(iid):
     return (db().item(iid) or {}).get("handType") == tables.HAND_TWO
 
@@ -112,6 +119,7 @@ class Context:
         self.pool = pool.load(spec, log)
         self.bykey = {(c["id"], c["suffix"]): c for c in self.pool}
         self.limits = Limits(rules)
+        self.mixed = mixed_hands(self.sd)
 
     def toggles(self, given=None):
         """{name: on} for the spec's set toggles: defaults, then given."""
@@ -167,9 +175,33 @@ class Context:
                 "q": it.get("quality", 0), "ilvl": db().ilvl(key[0]), "src": [],
                 "setId": it.get("setId"), "armorType": it.get("armorType"), "st": []}
 
+    def ench_options(self, g):
+        """{slot: [effectId]}: the spec's enchant options that fit g's items."""
+        out = {}
+        for s, v in self.sd.get("enchant_options", {}).items():
+            it = g.items[int(s)]
+            fit = [e for e in v if it and db().enchant_fits(e, int(s), it[0])]
+            if fit:
+                out[int(s)] = fit
+        return out
+
     def default_ench(self, g):
-        opts = self.sd.get("enchant_options", {})
-        return {int(s): v[0] for s, v in opts.items() if g.items[int(s)]}
+        return {s: v[0] for s, v in self.ench_options(g).items()}
+
+    def other_hands(self, g):
+        """g, whose hands changed kind, with the spec's first fitting weapon
+        enchants: a one-hand enchant also fits a two-hander but is worth less."""
+        g.ench = {s: e for s, e in g.ench.items() if s not in (14, 15)}
+        return self.fit_ench(g)
+
+    def fit_ench(self, g):
+        """g with every weapon enchant its item cannot take replaced by the
+        spec's first that fits, and empty slots given theirs."""
+        g.ench = {s: e for s, e in g.ench.items()
+                  if s not in (14, 15) or (g.items[s] and db().enchant_fits(e, s, g.items[s][0]))}
+        for s, e in self.default_ench(g).items():
+            g.ench.setdefault(s, e)
+        return g
 
 
 class Optimizer:
@@ -210,9 +242,33 @@ class Optimizer:
 
     # --- seeds -----------------------------------------------------------------
 
+    def fill(self, g, s, vec, two=None):
+        """Put the EP-best allowed item that fits into slot s of g; its EP, or None.
+        two: only two-handers (True) or only other items (False)."""
+        for c in sorted(self.allowed_in(s), key=lambda c: -W.ep(c, vec)):
+            if two is not None and _two_hand(c["id"]) != two:
+                continue
+            if self.ctx.fits(g.items, s, c["id"]):
+                g.items[s] = (c["id"], c["suffix"])
+                return W.ep(c, vec)
+        return None
+
+    def hands(self, g, vec, two):
+        """(g with the EP-best two-hander, or one-hander and off hand, and fitting
+        enchants; their EP), or None when the rules allow no such main hand."""
+        g = g.copy()
+        g.items[14] = g.items[15] = None
+        ep = self.fill(g, 14, vec, two)
+        if ep is None:
+            return None
+        if not two:
+            ep += self.fill(g, 15, vec) or 0
+        return self.ctx.other_hands(g), ep
+
     def epgreedy(self, vec, forced=None):
         """EP-best allowed item per slot around the forced {slot: key} items,
-        which go in first so no pick breaks a limit with a forced item."""
+        which go in first so no pick breaks a limit with a forced item. A spec
+        with mixed hands takes the two-hander or the pair, whichever has more EP."""
         forced = forced or {}
         g = Gear()
         for s, k in forced.items():
@@ -220,11 +276,13 @@ class Optimizer:
         for s in range(len(SLOTS)):
             if s in forced:
                 continue
-            ranked = sorted(self.allowed_in(s), key=lambda c: -W.ep(c, vec))
-            for c in ranked:
-                if self.ctx.fits(g.items, s, c["id"]):
-                    g.items[s] = (c["id"], c["suffix"])
-                    break
+            if s in (14, 15) and self.ctx.mixed and not {14, 15} & set(forced):
+                if s == 14:
+                    ways = [h for h in (self.hands(g, vec, True), self.hands(g, vec, False)) if h]
+                    if ways:
+                        g.items = max(ways, key=lambda h: h[1])[0].items
+                continue
+            self.fill(g, s, vec)
         g.ench = self.ctx.default_ench(g)
         return g
 
@@ -235,9 +293,7 @@ class Optimizer:
         keep = {s: it for s, it in enumerate(self.ctx.limits.trim(items)) if it}
         out = self.epgreedy(vec, keep)
         out.ench = {s: e for s, e in g.ench.items() if out.items[s]} or out.ench
-        for s, e in self.ctx.default_ench(out).items():
-            out.ench.setdefault(s, e)
-        return out
+        return self.ctx.fit_ench(out)
 
     def set_pieces(self, set_id, names=None):
         """{slot: key} for a set's allowed pieces; with names, those pieces only.
@@ -303,13 +359,21 @@ class Optimizer:
         """Sim every allowed candidate of the screen slots in g. {slot: {key: out}}."""
         slots = self.ctx.sd.get("screen_slots", [])
         named, meta = {}, {}
+        two = pair = None
+        if self.ctx.mixed:
+            # Weapons are screened in a set of their own kind: a two-hander with no
+            # off hand, a one-hander or an off-hand item beside the EP-best other.
+            two, pair = [h and h[0] for h in (self.hands(g, vec, t) for t in (True, False))]
         for s in slots:
             for _, c in self.best_suffix_by_id(s, vec).values():
                 key = (c["id"], c["suffix"])
-                if not self.ctx.fits(g.items, s, c["id"]):
+                b = g
+                if self.ctx.mixed and s in (14, 15):
+                    b = two if _two_hand(c["id"]) else pair
+                if not b or not self.ctx.fits(b.items, s, c["id"]):
                     continue
                 n = f"s{s}|{key[0]}|{key[1]}"
-                named[n] = g.with_slot(s, key)
+                named[n] = b.with_slot(s, key)
                 meta[n] = (s, key)
         self.log(f"screen: {len(named)} candidates in slots "
                  f"{', '.join(SLOTS[s] for s in slots)} at {self.b['screen_iters']} iterations")
@@ -332,6 +396,9 @@ class Optimizer:
             scr = {k: o for k, o in self.screen[PAIRED[s]].items() if s in self.ctx.cand(k)["slots"]}
         if scr:
             keys = sorted(scr, key=lambda k: -self.obj.score(scr[k]))
+            if self.ctx.mixed and s == 14 and g.items[14]:
+                worn = _two_hand(g.items[14][0])     # the other kind goes in as a pair (hand_swaps)
+                keys = [k for k in keys if _two_hand(k[0]) == worn]
             out = [self.ctx.cand(k) for k in keys][: self.b["screen_top"]]
         else:
             out = ranked[:n_armor]
@@ -349,6 +416,31 @@ class Optimizer:
             res.append(key)
         return res
 
+    def hand_swaps(self, g, vec):
+        """The sets that change g's hands to the other kind: the best two-handers
+        with no off hand, or the best one-handers with the best off-hand items."""
+        if not self.ctx.mixed or not g.items[14]:
+            return []
+        to_two = not _two_hand(g.items[14][0])
+        bare = g.copy()
+        bare.items[14] = bare.items[15] = None
+
+        def best(s, n, two=None):
+            scr = self.screen.get(s) or {}
+            keys = sorted(scr, key=lambda k: -self.obj.score(scr[k])) if scr else [
+                (c["id"], c["suffix"]) for _, c in
+                sorted(self.best_suffix_by_id(s, vec).values(), key=lambda t: -t[0])]
+            return [k for k in keys if two is None or _two_hand(k[0]) == two][:n]
+
+        out = []
+        for mh in best(14, self.b["screen_top"] if to_two else 3, to_two):
+            for oh in [None] if to_two else best(15, 3):
+                t = bare.with_slot(14, mh)
+                t.items[15] = oh
+                if self.ctx.limits.over([it[0] for it in t.items if it]) is None:
+                    out.append(self.ctx.other_hands(t))
+        return out
+
     def climb(self, g, vec, label, passes, iters, seed=SEED_CLIMB):
         g = g.copy()
         cur = self.obj.score(self.sim({"b": g}, iters, seed)["b"])
@@ -357,22 +449,25 @@ class Optimizer:
             order = list(range(len(SLOTS)))
             random.Random(p).shuffle(order)
             for s in order:
-                cs = self.cands_for(s, g, vec, self.b["armor_cands"])
-                if not cs:
+                named = {f"{k[0]}|{k[1]}": g.with_slot(s, k)
+                         for k in self.cands_for(s, g, vec, self.b["armor_cands"])}
+                if s == 14:
+                    named.update((f"hands{i}", t) for i, t in enumerate(self.hand_swaps(g, vec)))
+                if not named:
                     continue
-                named = {f"{k[0]}|{k[1]}": g.with_slot(s, k) for k in cs}
                 r = self.sim(named, iters, seed)
-                bestk, bests = None, cur
-                for k in cs:
-                    sc = self.obj.score(r[f"{k[0]}|{k[1]}"])
+                best, bests = None, cur
+                for n, t in named.items():
+                    sc = self.obj.score(r[n])
                     if sc > bests + abs(cur) * IMPROVE:
-                        bestk, bests = k, sc
-                if bestk:
+                        best, bests = t, sc
+                if best:
+                    new = db().name(best.items[s][0])
+                    if s == 14 and best.items[15] != g.items[15]:
+                        new += f", off hand {best.item_label(15)}"
                     self.log(f"  [{label}] p{p} {SLOTS[s]}: {g.item_label(s)} -> "
-                             f"{db().name(bestk[0])}  {cur:.2f} -> {bests:.2f}")
-                    g.items[s] = bestk
-                    for k2, v in self.ctx.default_ench(g).items():
-                        g.ench.setdefault(k2, v)
+                             f"{new}  {cur:.2f} -> {bests:.2f}")
+                    g = self.ctx.fit_ench(best.copy())
                     cur, improved = bests, True
             if not improved:
                 break
@@ -381,7 +476,7 @@ class Optimizer:
     # --- enchants ------------------------------------------------------------------
 
     def ench_pass(self, g, rounds=2):
-        opts = {int(s): v for s, v in self.ctx.sd.get("enchant_options", {}).items() if g.items[int(s)]}
+        opts = self.ctx.ench_options(g)
         ench = dict(g.ench)
         for s, v in opts.items():
             ench.setdefault(s, v[0])
@@ -452,6 +547,10 @@ class Optimizer:
 
     # --- excluded report ---------------------------------------------------------
 
+    def worn_ep(self, g, s, vec):
+        c = self.ctx.cand(g.items[s]) if g.items[s] else {}
+        return W.ep(c, vec) if c.get("st") else 0
+
     def excluded_above(self, g, vec, limit=15):
         """Items the rules excluded that outrank the chosen item by EP, per slot."""
         rows = []
@@ -459,7 +558,8 @@ class Optimizer:
         for s in range(len(SLOTS)):
             if not g.items[s]:
                 continue
-            chosen = W.ep(self.ctx.cand(g.items[s]), vec) if self.ctx.cand(g.items[s]).get("st") else 0
+            chosen = self.worn_ep(g, s, vec)
+            off = self.worn_ep(g, 15, vec) if s == 14 else 0
             per = []
             for c in self.ctx.pool:
                 if s not in c["slots"] or c["id"] in seen:
@@ -467,7 +567,8 @@ class Optimizer:
                 why = self.ctx.reason(c, self.toggles)
                 if why is None or why == "random suffix":
                     continue
-                gain = W.ep(c, vec) - chosen
+                # A two-hander replaces the worn pair, so it has to beat both.
+                gain = W.ep(c, vec) - chosen - (off if _two_hand(c["id"]) else 0)
                 if gain > 0:
                     per.append((gain, c, why))
             per.sort(key=lambda t: -t[0])

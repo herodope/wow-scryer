@@ -16,13 +16,12 @@ import subprocess
 import tomllib
 
 from . import harness
-from .consts import ITEM_TYPE_SLOTS
+from .consts import (HAND_MAIN, HAND_OFF, HAND_ONE, HAND_TWO, ITEM_TYPE_SLOTS, WT_OFF_HAND,
+                     WT_SHIELD)
 from .paths import CONFIG_DIR, PRESETS_DIR, current
 
 # proto enums used here
 ITEM_WEAPON, ITEM_RANGED = 13, 14
-HAND_MAIN, HAND_ONE, HAND_OFF, HAND_TWO = 1, 2, 3, 4
-WT_OFF_HAND, WT_SHIELD = 5, 7
 FINGER_TRINKET = (11, 12)
 
 _cache = {}

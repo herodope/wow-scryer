@@ -26,7 +26,8 @@
 // The base request is RaidSimRequest protojson, the format upstream's `wowsimcli sim --infile` reads, read strictly.
 // `preset` builds that JSON from a full .siml setup the way the site's individual sim does, without the potions and
 // conjured items the site adds for its APL; a setup whose encounter names no target gets the site's default fight. A
-// second .siml is a build, laid over the first setup the way loading it on the site does (layBuild).
+// second file, .siml or the site's .build.json, is a build, laid over the first setup the way loading it on the site
+// does (layBuild).
 //
 // Known behaviour of the sim this harness does not correct:
 //   - ComputeStats GearStats includes base stats plus imbues. Callers subtract an empty-gear baseline; a main hand
@@ -46,6 +47,7 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/wowsims/forever/sim"
@@ -121,7 +123,7 @@ var (
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "preset" {
 		if len(os.Args) != 3 && len(os.Args) != 4 {
-			fail("usage: bisrun preset <defaults.siml> [<build.siml>]")
+			fail("usage: bisrun preset <defaults.siml> [<build.siml | build.json>]")
 		}
 		preset(os.Args[2], os.Args[3:]...)
 		return
@@ -584,7 +586,22 @@ func tables(presets []string) {
 	fmt.Println(string(b))
 }
 
+// A setup or build file: .siml, or the site's settings JSON (.json), read as the site reads it, unknown fields ignored.
 func readSetup(path string) *proto.IndividualSimSettings {
+	if isJSON(path) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			fail(err.Error())
+		}
+		s := &proto.IndividualSimSettings{}
+		if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(data, s); err != nil {
+			fail(path + ": " + err.Error())
+		}
+		if s.GetPlayer() == nil {
+			fail(path + " holds no player")
+		}
+		return s
+	}
 	f, err := siml.ReadFile(path)
 	if err != nil {
 		fail(err.Error())
@@ -598,9 +615,9 @@ func readSetup(path string) *proto.IndividualSimSettings {
 // layBuild puts a build over a setup as the site does when a build is loaded (ui/app/preset_utils.ts
 // makePresetSettingsHelper, ui/features/settings/model/apply_build.ts applyBuild): what the build states replaces the
 // setup's, whole message by whole message. The spec options are one message, so an option the build leaves out goes
-// back to its zero value instead of keeping the setup's. In front of the target or behind stays the setup's, as the
-// site drops it from a .siml build.
-func layBuild(s, build *proto.IndividualSimSettings) error {
+// back to its zero value instead of keeping the setup's. In front of the target or behind stays the setup's for a
+// .siml build, which the site drops it from, and comes from a JSON build.
+func layBuild(s, build *proto.IndividualSimSettings, fromJSON bool) error {
 	p, b := s.Player, build.Player
 	from, err := core.PlayerProtoToSpecSafe(b)
 	if err != nil {
@@ -641,6 +658,9 @@ func layBuild(s, build *proto.IndividualSimSettings) error {
 	}
 	p.Spec = b.Spec
 	p.DistanceFromTarget = b.DistanceFromTarget
+	if fromJSON {
+		p.InFrontOfTarget = b.InFrontOfTarget
+	}
 	if b.ReactionTimeMs != 0 {
 		p.ReactionTimeMs, p.ReactionTimeMaxMs = b.ReactionTimeMs, b.ReactionTimeMaxMs
 	}
@@ -659,11 +679,13 @@ func layBuild(s, build *proto.IndividualSimSettings) error {
 	return nil
 }
 
+func isJSON(path string) bool { return strings.HasSuffix(strings.ToLower(path), ".json") }
+
 func preset(path string, builds ...string) {
 	sim.RegisterAll()
 	s := readSetup(path)
 	for _, b := range builds {
-		if err := layBuild(s, readSetup(b)); err != nil {
+		if err := layBuild(s, readSetup(b), isJSON(b)); err != nil {
 			fail(b + ": " + err.Error())
 		}
 	}

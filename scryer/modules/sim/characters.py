@@ -48,17 +48,34 @@ def race(p):
 
 
 def sim_spec(p):
-    """The spec whose spec file's "character" entry matches the profile's class and spec."""
+    """The spec whose spec file's "character" entry matches the profile's class and
+    spec, and whose needed talent the profile has (when it stores talents)."""
     for key, sd in harness.load_specs().items():
         ch = sd.get("character") or {}
-        if ch.get("class") == p.get("class") and ch.get("spec") == p.get("spec"):
+        if ch.get("class") == p.get("class") and ch.get("spec") == p.get("spec") \
+                and has_talent(p.get("talents"), ch.get("talent")):
             return key
     return None
 
 
+def has_talent(talents, need):
+    """Whether a talent string holds a point in need {tree, index}, both from 1.
+    True when either is missing."""
+    if not talents or not need:
+        return True
+    trees = str(talents).split("-")
+    tree = trees[need["tree"] - 1] if len(trees) >= need["tree"] else ""
+    return tree[need["index"] - 1:need["index"]] not in ("", "0")
+
+
+def _needs(sd):
+    t = (sd.get("character") or {}).get("talent")
+    return f" with {t['name']}" if t else ""
+
+
 def configured():
     return ", ".join(f"{k} ({(sd.get('character') or {}).get('spec')} "
-                     f"{(sd.get('character') or {}).get('class')})"
+                     f"{(sd.get('character') or {}).get('class')}{_needs(sd)})"
                      for k, sd in harness.load_specs().items())
 
 
