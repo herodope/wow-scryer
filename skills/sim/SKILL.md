@@ -69,7 +69,7 @@ this trinket"), start from the character, not the preset:
 ## Specs
 
 - Pass `spec=` on **every** call about a spec other than the default
-  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock` and `shadow_priest`), results aside. Without it a tool sims the default spec,
+  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest` and `enh_shaman`), results aside. Without it a tool sims the default spec,
   and its gear, rules and results do not carry over.
 - `preset` gear is the spec's upstream default set. It ignores the rules, so
   do not compare it with an optimized set as if the optimized set were worse.
@@ -98,6 +98,11 @@ this trinket"), start from the character, not the preset:
   configured), and needs the Mind Flay talent as the warlock needs Wrack. Spell
   penetration is its best stat per point and haste is worth about nothing: quote
   the measured weights, not Classic's.
+- `enh_shaman` is a two-hander with Windfury Weapon: shamans cannot dual wield in
+  Forever, and a one-hander with a shield or held item sims far behind. Spell
+  damage, spell penetration and Intellect count for it. Elemental and Restoration
+  are not configured. Its hit weight on the preset gear is 0 because that gear is
+  at the cap: never read it as "hit is worthless" for gear below it.
 
 ## Metrics
 

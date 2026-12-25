@@ -199,6 +199,38 @@ class SpecFileTest(unittest.TestCase):
         self.assertFalse({"Str", "AP", "Exp"} & names, names)
         self.assertEqual(sd["character"], {"class": "hunter", "spec": "marksman"})
 
+    def test_enhancement_swings_a_two_hander(self):
+        from scryer.modules.sim.consts import STAT_NAMES, WEIGHT_DELTAS
+        sd = harness.load_specs()["enh_shaman"]
+        names = {STAT_NAMES[s] for s in sd["weights"]["stats"]}
+        self.assertTrue({"AP", "Str", "SP", "NatureSP", "FireSP", "SpellPen", "Hit", "Exp"} <= names, names)
+        self.assertTrue(set(sd["weights"]["stats"]) <= set(WEIGHT_DELTAS))
+        self.assertEqual(sd["weights"]["unit"], {"Tps": 14, "Dps": 14})     # attack power
+        self.assertEqual(sd["character"], {"class": "shaman", "spec": "enhancement"})
+        # Upstream ships the Pummeler swap set switched off.
+        req = json.loads(harness.preset_path("enh_shaman").read_text(encoding="utf-8"))
+        self.assertNotIn("enableItemSwap", req["raid"]["parties"][0]["players"][0])
+
+    def test_a_capped_rating_is_weighed_below_the_cap(self):
+        from scryer.modules.sim import weights as W
+        r = {"w": {"AP": {"Dps": 0.25}, "Hit": {"Dps": 0.1}, "Exp": {"Dps": 1.3}}}
+        asked = []
+
+        def measure_at(stats, bonus):
+            asked.append((list(stats), bonus))
+            over = bonus["17"] > -80                    # 40 off still leaves this gear at the hit cap
+            return {"w": {"Hit": {"Dps": 0.0 if over else 1.5}, "Exp": {"Dps": 1.4}},
+                    "samples": {"Hit": 0 if over else 500, "Exp": 500}}
+        w, raised = W.below_caps(r, [14, 17, 21], "Dps", measure_at)
+        self.assertEqual(asked, [([17, 21], {"17": -40, "21": -40}), ([17], {"17": -80})])
+        self.assertEqual((w["Hit"]["Dps"], w["Exp"]["Dps"], w["AP"]["Dps"]), (1.5, 1.3, 0.25))
+        self.assertEqual(raised, ["Hit"])               # expertise is worth about the same there
+        self.assertEqual(r["w"]["Hit"]["Dps"], 0.1)     # the gear's own weight stays
+        # Nothing worth more below, or no such stat weighed: no second vector.
+        r["w"]["Hit"]["Dps"] = 1.4
+        self.assertEqual(W.below_caps(r, [14, 17, 21], "Dps", measure_at), (None, []))
+        self.assertEqual(W.below_caps(r, [14], "Dps", measure_at), (None, []))
+
     def test_casters_mix_hands(self):
         from scryer.modules.sim.optimize import mixed_hands
         self.assertEqual(sorted(k for k, sd in harness.load_specs().items() if mixed_hands(sd)),
@@ -703,7 +735,7 @@ class HarnessTest(TempRoot):
         with tempfile.TemporaryDirectory() as tmp:
             build = Path(tmp) / "build" / "presets"
             shutil.copytree(paths.PRESETS_DIR, build)
-            for cls in ("paladin", "hunter", "warlock", "priest"):
+            for cls in ("paladin", "hunter", "warlock", "priest", "shaman"):
                 part = Path("ui") / "specs" / cls
                 shutil.copytree(REAL.checkout / part, Path(tmp) / "vendor" / "forever" / part)
             for spec, sd in harness.load_specs().items():
@@ -949,6 +981,22 @@ class HarnessTest(TempRoot):
         g.items[13] = None                              # the climb gave the other slot another trinket
         self.assertIn(worn, opt.cands_for(12, g, vec, 4))
 
+    def test_the_climb_tries_hit_below_the_cap(self):
+        from scryer.modules.sim import api
+        from scryer.modules.sim.optimize import Optimizer
+        ctx = api.context("enh_shaman", "test_rules", race="RaceOrc", log=lambda m: None)
+        opt = Optimizer(ctx, parse("dps"), ctx.toggles(None), log=lambda m: None)
+        vec = [0.0] * 39
+        vec[14] = 1.0                                   # attack power; hit measured at the cap
+        g = opt.epgreedy(vec)
+        before = opt.cands_for(2, g, vec, 4)
+        opt.low_vec = [*vec]
+        opt.low_vec[17] = 50.0
+        after = opt.cands_for(2, g, vec, 4)
+        hit = lambda keys: max((ctx.cand(k)["st"][17] for k in keys), default=0)
+        self.assertTrue(set(before) <= set(after))
+        self.assertGreater(hit(after), hit(before))
+
     def test_upgrades_text(self):
         from scryer.modules.sim import api
         text = api.upgrades("preset", "tps", slots=["finger1"], source="Scholomance", top_n=3,
@@ -1095,6 +1143,8 @@ class CharacterTest(TempRoot):
             api.character_setup("character:mal dusk")
         # Named outright, the gear sims on the preset's talents.
         self.assertEqual(api.character_setup("character:mal dusk", spec="aff_warlock")[2], None)
+        self.put(_export("Ko Stormhide", [], cls="shaman", spec="enhancement", race="Tauren"))
+        self.assertEqual(api.character_setup("character:ko stormhide")[:2], ("enh_shaman", "RaceTauren"))
         self.put(_export("Io Wane", [], cls="priest", spec="shadow", race="Troll", talents=MIND_FLAY_TALENTS))
         self.assertEqual(api.character_setup("character:io wane")[:3],
                          ("shadow_priest", "RaceTroll", MIND_FLAY_TALENTS))

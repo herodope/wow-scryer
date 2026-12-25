@@ -221,8 +221,9 @@ over `sv_hunter.siml`. Upstream has no `defaults.siml` for the warlock:
 `config/presets/warlock.siml` holds the reaction time and channel clip delay the
 site starts a warlock with, and upstream's `builds/aff_wrack.build.json` states
 the rest except the encounter, which is the site's default fight.
-`config/presets/prot_paladin.siml` and `config/presets/shadow_priest.siml` use
-their spec's `defaults.siml` unchanged; the priest's holds a written-out APL.
+`config/presets/prot_paladin.siml`, `config/presets/shadow_priest.siml` and
+`config/presets/enh_shaman.siml` use their spec's `defaults.siml` unchanged; the
+priest's and the shaman's hold a written-out APL.
 Regenerate them, from `config/presets/`, with:
 
 ```
@@ -232,6 +233,7 @@ scryer sim preset sv_hunter.siml > sv_hunter.json
 scryer sim preset sv_hunter.siml mm_hunter.siml > mm_hunter.json
 scryer sim preset warlock.siml ui/specs/warlock/dps/builds/aff_wrack.build.json > aff_warlock.json
 scryer sim preset shadow_priest.siml > shadow_priest.json
+scryer sim preset enh_shaman.siml > enh_shaman.json
 ```
 
 Go's JSON output varies its whitespace from run to run, so compare a
@@ -286,6 +288,7 @@ and not plate only for a class without plate); `sim_compare` and `close-calls` d
 | `mm_hunter` | `sv_hunter.siml` + `mm_hunter.siml` (Marksmanship turret, raptor) | two-hander, for its stats | `hunter_v1` | `dps` | trinkets, two-hander, ranged | `t05` (Beastmaster), on |
 | `aff_warlock` | `warlock.siml` + upstream's `aff_wrack.build.json` (Affliction, Wrack) | two-hander, or one-hander and held item | `warlock_v1` | `dps` | trinkets, main hand, off hand, wand | `t05` (Deathmist), on |
 | `shadow_priest` | priest `defaults.siml` (Shadowform, Mind Flay) | two-hander, or one-hander and held item | `priest_v1` | `dps` | trinkets, main hand, off hand, wand | `t05` (Virtuous, the damage pieces), on |
+| `enh_shaman` | shaman enhancement `defaults.siml` (Windfury Weapon, Stormstrike, Maelstrom Weapon) | two-hander | `shaman_v1` | `dps` | trinkets, two-hander, totem | `t05` (The Five Thunders, the melee pieces), on |
 
 A set toggle leaves a set in or out of the items the optimizer and
 `sim_compare`'s `top_n` consider: `sets={"t05": "off"}` on the MCP tools,
@@ -453,6 +456,20 @@ point over both sides.
   `top_n` and close-calls use these weights too, on the objective's metric: to
   an EP ± on TPS or DPS, a fixed count per stat on DTPS or TMI (`weight_target`
   and `weight_iters` of the budget; `quick`'s for the candidate lists).
+- **Hit and expertise caps.** A finished set sits at or past the hit cap, where
+  hit weighs next to nothing: 0 for `enh_shaman` on its preset gear, 0.03 of an
+  Agility for `mm_hunter`, 0.47 of a spell damage for `ret_paladin`. The
+  optimizer builds from other items, below the cap, so it measures both ratings
+  again with 40 rating taken off (80, then 160, while that is still at the cap;
+  `CAP_STEPS`). A rating worth 1.25 times as much there (`CAP_RAISE`) gives the
+  climb a second candidate list per unscreened slot. Hit past the cap still has
+  to win its sim, so sets stop at it. Quick optimizes, without and with the
+  second list: `enh_shaman` 1033.3 and 1055.8 DPS, `ret_paladin` 928.0 and 946.2,
+  `mm_hunter` 1011.2 and 1024.6, `sv_hunter` 1076.1 and 1080.2 (±0.5 each);
+  `shadow_priest` and `prot_paladin` (TPS) the same, for 6 to 45 s more.
+  `sim_compare`'s `top_n` and close-calls do not do this: on gear at the cap
+  their EP lists can leave out a hit item that would replace a worn one, which
+  `sim_upgrades`, simming every item, does not.
 
 Measured on a 12-thread desktop, prot preset, 18 stats:
 
@@ -498,7 +515,8 @@ random streams, and which of those causes it is not isolated.
    climb tries it wherever it fits by then.
 5. Climb: per seed, in parallel, slot by slot in a shuffled order. Every
    candidate swap is simmed with one seed, and the best one that beats the
-   current score by 0.05% is kept. Armor slots try the top EP candidates;
+   current score by 0.05% is kept. Armor slots try the top EP candidates, and as
+   many again by EP below the hit and expertise caps (see Stat weights);
    screened slots try the top screen results; configured set pieces are always
    tried. A spec whose main hand takes both kinds also tries the other kind
    there: the top two-handers with the off hand emptied, or the top three
@@ -684,8 +702,8 @@ data_root, with an invented rules profile and invented characters.
 
 ## Limits
 
-- Six specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
-  `mm_hunter`, `aff_warlock`, `shadow_priest`).
+- Seven specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
+  `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`).
   Others need a preset JSON (`scryer sim preset`) and a spec file in `config/specs/`.
 - A one-slot swap does not move between a two-hander and a one-hander with an
   off hand: placing a two-hander beside an off-hand item, or an off-hand item
@@ -731,6 +749,21 @@ data_root, with an invented rules profile and invented characters.
   published Shadow EP within 0.15 for every stat but spell penetration (3.21
   against 2.49). Upstream changed how spell penetration works after publishing
   those; whether that is the whole difference is not measured.
+- `enh_shaman` sims upstream's Enhancement setup only: a two-hander with Windfury
+  Weapon and a Shadow Oil, Stormstrike, Lightning Bolt at five Maelstrom Weapon
+  stacks, shocks and Fire Nova. Elemental and Restoration have no preset.
+  Upstream's setup carries a Manual Crowd Pummeler swap set, switched off.
+- `enh_shaman`'s pool holds two-handers only. The sim's table lets no shaman dual
+  wield, and on a pre-raid set the best one-hander with a shield or held item sims
+  73 DPS below the best two-hander.
+- `enh_shaman`'s hit weight is 0 on the preset gear and on upstream's pre-raid
+  gear, both at the hit cap. Below it 10 rating is worth 15 to 18 DPS, 6 to 7
+  attack power per point. On the pre-raid gear Strength, Agility, Intellect,
+  armor penetration and expertise match the site's published EP within 0.2; spell
+  damage (1.97 against 1.38), spell penetration (4.57 against 3.09), haste (3.67
+  against 2.52) and crit (3.21 against 2.91) are higher, and
+  Spirit (0.03 against 0.28) is lower. The site measured its
+  EP on an earlier default build; the cause of each difference is not isolated.
 - EP counts no weapon or bow damage: the main hand and ranged slots are
   screened by full sims, and `sim_job_result`'s excluded list, which is by EP,
   understates weapons.

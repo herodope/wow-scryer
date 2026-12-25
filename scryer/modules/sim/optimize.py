@@ -219,6 +219,7 @@ class Optimizer:
         self.screen = {}
         self.unscreened = {}
         self.W = None
+        self.low_vec = None     # EP below the hit and expertise caps, where that differs
 
     def log(self, msg):
         with self._lock:
@@ -413,6 +414,9 @@ class Optimizer:
             out = [self.ctx.cand(k) for k in keys[: self.b["screen_top"]] + rest]
         else:
             out = ranked[:n_armor]
+            if self.low_vec:
+                low = sorted(self.best_suffix_by_id(s, self.low_vec).values(), key=lambda t: -t[0])
+                out += [c for _, c in low[:n_armor] if c not in out]
         climb_sets = set(self.ctx.sd.get("climb_set_ids") or [])
         for _, c in best.values():
             if c.get("setId") in climb_sets and c not in out:
@@ -600,13 +604,25 @@ class Optimizer:
         m = self.obj.metric
         self.log(f"weights: measuring at {'the seed set' if start is not None else 'the preset gear'}, "
                  f"{W.ep_how(m, b['weight_target'], b['weight_iters'])}")
-        r = W.for_ep(wgear, self.ctx.base, self.ctx.race, self.ctx.sd["weights"]["stats"], m,
-                     self.ctx.sd["weights"]["unit"], target=b["weight_target"],
-                     iterations=b["weight_iters"], talents=self.ctx.talents, seed=SEED_WEIGHTS)
+        stats = self.ctx.sd["weights"]["stats"]
+
+        def weigh(stats, bonus=None):
+            # Below a cap the weight only picks candidates, so a third of the precision does.
+            return W.for_ep(wgear, self.ctx.base, self.ctx.race, stats, m, self.ctx.sd["weights"]["unit"],
+                            target=b["weight_target"] * (3 if bonus else 1), iterations=b["weight_iters"],
+                            talents=self.ctx.talents, seed=SEED_WEIGHTS,
+                            extra={"bonus": bonus} if bonus else None)
+
+        r = weigh(stats)
         self.W = r["w"]
         self.log(f"weights: {r['seconds']:g} s, {min(r['samples'].values())}-"
                  f"{max(r['samples'].values())} paired iterations per stat")
         vec = W.ep_vector(self.W, self.obj.metric)
+        low, raised = W.below_caps(r, stats, m, weigh)
+        if low:
+            self.low_vec = W.ep_vector(low, m)
+            self.log(f"weights: {', '.join(raised)} worth more below that gear's cap; unscreened slots "
+                     "also try the best items by EP there")
 
         self.progress("seeds")
         seeds = self.seeds(vec, start, start_label)

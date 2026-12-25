@@ -1,0 +1,9 @@
+siml 1
+spec enhancement_shaman
+// Source of enh_shaman.json: the spec's defaults, unchanged. They hold a
+// written-out APL (no simple: rotation), so the sim runs it as it stands, and
+// an item swap set (Manual Crowd Pummeler, used on the pull).
+//   scryer sim preset enh_shaman.siml > enh_shaman.json
+// The path below resolves from data_root/sim/build/presets/, where that
+// command runs this file.
+use "../../vendor/forever/ui/specs/shaman/enhancement/defaults.siml"

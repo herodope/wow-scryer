@@ -1,0 +1,54 @@
+# Enhancement Shaman, upstream's default setup (a two-hander with Windfury
+# Weapon; Stormstrike, instant Lightning Bolts from Maelstrom Weapon and
+# shocks). Only choices live here: what the class can equip, its races and
+# whether the spec dual wields (it does not) come from the sim's own tables
+# (bisrun tables). Slot names as in prot_paladin.toml.
+
+label = "Enhancement Shaman"
+preset = "enh_shaman.json"
+preset_source = "enh_shaman.siml"       # upstream defaults.siml, which holds its APL
+character = { class = "shaman", spec = "enhancement" }
+default_rules = "shaman_v1"
+default_metric = "dps"
+
+[pool]
+phase = 1
+max_req_level = 60
+min_quality = 2
+min_ilvl = 45
+main_hand = ["two_hand"]
+off_hand = []
+
+[weights]
+# The stats the site weighs for the spec (spec.ts epStats), with physical damage
+# and MP5. Weapon damage is not in EP: the main hand is screened by full sims.
+stats = ["Str", "Agi", "Int", "Spirit", "AP", "ArPen", "Hit", "Crit", "Haste", "Exp",
+         "SP", "FireSP", "NatureSP", "SpellPen", "PhysDmg", "MP5"]
+unit = { tps = "AP", dps = "AP" }
+
+[enchants]
+head = [2543, 1506, 1508, 2544]
+legs = [2543, 1506, 1508, 2544]
+neck = [856, 904, 8218]
+back = [7667]
+chest = [1891, 8492]
+wrist = [7665, 1885, 7656]
+hands = [2563, 8206, 8492, 931]
+feet = [8737, 1887, 8492]
+main_hand = [7662, 1900, 2646, 8215, 1896, 8211]
+
+[optimizer]
+screen_slots = ["trinket1", "main_hand", "ranged"]
+close_call_slots = ["neck", "back", "finger1", "finger2", "trinket1", "trinket2", "main_hand", "ranged"]
+seed_sets = { spiritcaller = 2110, pvp6_warlord = 386, pvp6_field_marshal = 2089, pvp6_champion = 301, pvp6_lt_commander = 2088 }
+climb_set_ids = [1679, 2110, 386, 2089, 301, 2088, 187]
+
+[toggles.t05]
+label = "T0.5"
+set_id = 1679                       # The Five Thunders
+default = "on"
+off_seed_sets = { elements = 187 }
+# The melee third of the 24 pieces; the others are for casting and healing.
+on_pieces.dps = ["Face of The Five Thunders", "Spaulders of The Five Thunders", "Chain of The Five Thunders",
+                 "Bands of The Five Thunders", "Fists of The Five Thunders", "Girdle of The Five Thunders",
+                 "Legplates of The Five Thunders", "Treads of The Five Thunders"]

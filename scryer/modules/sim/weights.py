@@ -28,7 +28,8 @@ health, is the metric that values Stamina.
 """
 
 from . import harness
-from .consts import (DEFAULT_EP_CI, DEFAULT_TARGET, EP_TARGET_METRICS, LOWER_BETTER, METRICS,
+from .consts import (CAP_RAISE, CAP_STEPS, CAPPED_STATS, DEFAULT_EP_CI, DEFAULT_TARGET,
+                     EP_TARGET_METRICS, LOWER_BETTER, METRICS,
                      SEED_STRIDE, SEED_WEIGHTS, STAT_INDEX, STAT_NAMES, WEIGHT_DELTAS,
                      WEIGHTS_MAX_MULT)
 
@@ -135,6 +136,34 @@ def for_ep(gear, base, race, stats, metric, units=None, *, target, iterations, e
                         seed=seed, base_metric=metric)
     return upstream(gear, base, race, stats, STAT_INDEX["sp"], iterations=iterations, extra=extra,
                     talents=talents, seed=seed, base_metric=metric)
+
+
+def below_caps(r, stats, metric, measure_at):
+    """(weights, names): r's weights with each rating that has a cap (hit,
+    expertise) at its worth below the cap where that is clearly more, and the
+    names of those ratings; (None, []) when there are none.
+
+    measure_at(stats, bonus): for_ep's result for those stats with bonus
+    {stat index: amount} on the gear. A finished set sits at or past the caps,
+    so the weights at it call the ratings nearly worthless, while a set built
+    from other items starts below them."""
+    sign = -1 if metric in LOWER_BETTER else 1
+    left = [s for s in CAPPED_STATS if s in stats]
+    w, raised = dict(r["w"]), []
+    for step in CAP_STEPS:
+        if not left:
+            break
+        low = measure_at(left, {str(s): -step for s in left})
+        for s in list(left):
+            n = STAT_NAMES[s]
+            if not low["samples"][n]:
+                continue                                # still at the cap: take more off
+            left.remove(s)
+            at, below = (sign * x["w"][n][metric] for x in (r, low))
+            if below > max(at, 0) * CAP_RAISE:
+                w[n] = low["w"][n]
+                raised.append(n)
+    return (w, raised) if raised else (None, [])
 
 
 def ep_how(metric, target, iterations):

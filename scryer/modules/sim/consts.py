@@ -50,9 +50,16 @@ STAT_HP, STAT_ARMOR, STAT_DEF = 29, 27, 22
 # Stats a spec file can weigh, with the bonus the two-seed method adds. The
 # deltas are large enough to clear paired-sim noise and small enough to stay
 # local (a weight is the slope at the gear it was measured on).
-WEIGHT_DELTAS = {0: 30, 1: 30, 2: 30, 3: 30, 5: 30, 7: 30, 9: 30, 11: 30, 12: 10, 13: 30, 14: 60,
+WEIGHT_DELTAS = {0: 30, 1: 30, 2: 30, 3: 30, 5: 30, 7: 30, 9: 30, 10: 30, 11: 30, 12: 10, 13: 30, 14: 60,
                  15: 60, 17: 10, 18: 14, 19: 10, 20: 100, 21: 10, 22: 10, 23: 10,
                  24: 30, 25: 12, 26: 15, 27: 300, 31: 10, 37: 10}
+
+# Ratings that stop counting at a cap, how much of one to take off, in turn,
+# until its weight below the cap shows, and how many times the weight at the gear
+# that has to be to count as more (weights.below_caps).
+CAPPED_STATS = (17, 21)
+CAP_STEPS = (40, 80, 160)
+CAP_RAISE = 1.25
 
 METRICS = ("Dps", "Tps", "Dtps", "Tmi")
 LOWER_BETTER = {"Dtps", "Tmi"}
