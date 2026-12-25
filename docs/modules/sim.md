@@ -186,6 +186,16 @@ block value 54), 180 s with 5 s variation, execute phases at 20% and 35%, in
 Hyjal Summit with its area types; what the setup's own encounter section sets
 wins. A new spec needs that JSON plus a spec file (see [Specs](#specs)).
 
+`preset` takes a build as a second file and lays it over the first setup the
+way the site does when a build is loaded (`ui/app/preset_utils.ts`
+`makePresetSettingsHelper`, `applyBuild`): what the build states replaces the
+setup's, whole message by whole message (gear, talents, rotation, consumables,
+each buff group), and race, professions, buffs, debuffs and encounter it leaves
+out stay the setup's. The spec options are one message, so an option the build
+leaves out is unset, not the setup's. A build with its own encounter is refused.
+siml itself cannot do this: two `use` files that both hold a section are an
+error.
+
 bisrun reads a base request strictly: a field the sim renamed or retyped since
 the JSON was made stops the run with an error naming the file, instead of being
 dropped. After moving `SIM_PIN`, regenerate every preset.
@@ -203,6 +213,8 @@ expansion is that APL with its variables unchanged and no cooldown rows.
 `config/presets/sv_hunter.siml` does the same with the hunter's files: for the
 default toggles (weave, pull range 25, Aimed, Multi and Arcane Shot) the
 expansion is `apls/default.apl.siml` with its variables unchanged.
+`config/presets/mm_hunter.siml` is upstream's `builds/mm.siml`, a build, laid
+over `sv_hunter.siml`.
 `config/presets/prot_paladin.siml` uses prot's `defaults.siml` unchanged.
 Regenerate them, from `config/presets/`, with:
 
@@ -210,12 +222,13 @@ Regenerate them, from `config/presets/`, with:
 scryer sim preset prot_paladin.siml > prot_paladin.json
 scryer sim preset ret_paladin.siml > ret_paladin.json
 scryer sim preset sv_hunter.siml > sv_hunter.json
+scryer sim preset sv_hunter.siml mm_hunter.siml > mm_hunter.json
 ```
 
 Go's JSON output varies its whitespace from run to run, so compare a
 regenerated preset by content, not bytes.
 
-`scryer sim preset` runs `bisrun preset` on a copy of the file in
+`scryer sim preset` runs `bisrun preset` on copies of the files in
 `data_root/sim/build/presets/`, where its `use "../../vendor/forever/..."`
 lines name the checkout. A bare file name is looked up in `config/presets/`.
 
@@ -261,6 +274,7 @@ and not plate only for a class without plate); `sim_compare` and `close-calls` d
 | `prot_paladin` | prot `defaults.siml` | one-hander and shield | `prot_v3` | `tps` | trinkets, main hand, shield, libram | `t05` (Soulforge), on |
 | `ret_paladin` | `ret_paladin.siml` (Unsealed Wrath build, default APL) | two-hander | `ret_v1` | `dps` | trinkets, two-hander, libram | `t05` (Soulforge), on |
 | `sv_hunter` | `sv_hunter.siml` (Survival melee weave, default APL, no pet) | two-hander | `hunter_v1` | `dps` | trinkets, two-hander, ranged | `t05` (Beastmaster), on |
+| `mm_hunter` | `sv_hunter.siml` + `mm_hunter.siml` (Marksmanship turret, raptor) | two-hander, for its stats | `hunter_v1` | `dps` | trinkets, two-hander, ranged | `t05` (Beastmaster), on |
 
 A set toggle leaves a set in or out of the items the optimizer and
 `sim_compare`'s `top_n` consider: `sets={"t05": "off"}` on the MCP tools,
@@ -531,7 +545,7 @@ tables`), read from the class and spec of the spec's preset.
 
 | Key | Holds |
 |---|---|
-| `label`, `preset`, `preset_source`, `character` | name, preset JSON, the `.siml` it is made from, the exporter's class and spec |
+| `label`, `preset`, `preset_source`, `character` | name, preset JSON, the `.siml` it is made from (or a list: a setup, then the build laid over it), the exporter's class and spec |
 | `default_rules`, `default_metric` | defaults when a call names none |
 | `[pool]` | `phase`, `max_req_level`, `min_quality`, `min_ilvl`; `main_hand` (`one_hand`, `two_hand`) and `off_hand` (`shield`, `held`, `one_hand`) |
 | `[weights]` | `stats` measured by `sim_weights` and for EP; `unit`, the stat each metric is normalised to and its EP divides by |
@@ -546,7 +560,7 @@ off-hand weapon only for a dual-wield spec (shields and held items aside); a
 ranged item by ranged weapon type; armor up to the class's heaviest type, so
 an item the sim's db gives no armor type fits every class. Items with a class
 allowlist fit only those classes. The spec file's hands narrow this: prot
-fills a one-hander and a shield, ret and the hunter a two-hander, so polearms
+fills a one-hander and a shield, ret and the hunters a two-hander, so polearms
 are in their pools. "Plate only" stays a rules choice (`armor_slots_plate_only`): upstream
 lets paladins wear every armor type.
 
@@ -651,7 +665,8 @@ data_root, with an invented rules profile and invented characters.
 
 ## Limits
 
-- Three specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`).
+- Four specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
+  `mm_hunter`).
   Others need a preset JSON (`scryer sim preset`) and a spec file in `config/specs/`.
 - A one-slot swap does not move between a two-hander and a one-hander with an
   off hand: placing a two-hander beside an off-hand item, or an off-hand item
@@ -660,10 +675,20 @@ data_root, with an invented rules profile and invented characters.
   (`builds/holy_shock.siml` upstream) uses another APL and an item-swap set,
   and has no preset.
 - `sv_hunter` sims the melee weave with no pet (Lone Wolf) and weaves with
-  whatever is in the main hand. Upstream's other hunter builds (Beast Mastery,
-  Marksmanship, Survival at range, dual-wield melee) use other APLs, pets and
-  consumables and have no preset; a character of those trees has no local
-  spec.
+  whatever is in the main hand. `mm_hunter` sims the turret: every shot from
+  12 yards, never a melee swing, with a raptor out. Upstream's other hunter
+  builds (Beast Mastery, Survival at range, dual-wield melee) use other APLs,
+  pets and consumables and have no preset; a Beast Mastery character has no
+  local spec, and a Survival one sims as the weave.
+- `mm_hunter`'s pool holds two-handers only, as upstream's turret sets do. On
+  the preset gear the best one-hander pair (both with Agility) sims 8 DPS below
+  Legionite Glaive, the preset's two-hander.
+- `mm_hunter`'s weights for Intellect, Spirit and MP5 follow how short of mana
+  the setup runs. On the preset gear Intellect is 0.50 and MP5 0.22 of an
+  Agility; without Judgement of Wisdom they are 0.86 and 1.14. They sit below
+  the site's published Turret EP (0.81 and 0.66), which upstream measured
+  before the turret downranked Aimed Shot on low mana and carried a mana oil;
+  with that APL and no oil they are 0.75 and 0.59.
 - EP counts no weapon or bow damage: the main hand and ranged slots are
   screened by full sims, and `sim_job_result`'s excluded list, which is by EP,
   understates weapons.

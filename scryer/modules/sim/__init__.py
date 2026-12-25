@@ -258,6 +258,8 @@ def add_cli(sub, ctx):
     q = s.add_parser("preset", help="a full .siml setup as the RaidSimRequest JSON a spec "
                                     "preset holds (stdout)")
     q.add_argument("siml", type=Path)
+    q.add_argument("build", type=Path, nargs="?",
+                   help="a build laid over the setup, as loading it on the site does")
     add("status", "what is built, rules profiles, specs, recent jobs")
     q = add("sim", "sim one gear set")
     q.add_argument("--gear", default="preset")
@@ -401,7 +403,7 @@ def _run(a) -> int:
     if c == "build":
         return _build(a)
     if c == "preset":
-        return _preset(a.siml)
+        return _preset(a.siml, a.build)
     if c == "rules":
         if a.action == "new":
             if not (a.name and a.template and a.race):
@@ -472,19 +474,23 @@ def _build(a) -> int:
     return 0
 
 
-def _preset(siml: Path) -> int:
-    """bisrun preset on a copy of the .siml in data_root/sim/build/presets/, so its
-    `use "../../vendor/forever/..."` lines name the checkout."""
+def _preset(*simls: Path | None) -> int:
+    """bisrun preset on copies of the .siml files (a setup, and a build laid over
+    it) in data_root/sim/build/presets/, so their `use "../../vendor/forever/..."`
+    lines name the checkout."""
     from . import harness
     harness.require_built()
     p = paths.current()
-    src = Path(siml)
-    if not src.is_file():
-        src = paths.PRESETS_DIR / siml
     d = p.root / "build" / "presets"
     d.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(src, d / src.name)
-    r = subprocess.run([str(p.bisrun), "preset", src.name], cwd=d, capture_output=True,
+    names = []
+    for siml in filter(None, simls):
+        src = Path(siml)
+        if not src.is_file():
+            src = paths.PRESETS_DIR / siml
+        shutil.copyfile(src, d / src.name)
+        names.append(src.name)
+    r = subprocess.run([str(p.bisrun), "preset", *names], cwd=d, capture_output=True,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     sys.stderr.write(r.stderr.decode("utf-8", "replace"))
     sys.stdout.buffer.write(r.stdout)

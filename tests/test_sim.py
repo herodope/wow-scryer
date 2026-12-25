@@ -10,6 +10,8 @@ the temporary folder. Characters, GUIDs and rules profiles are invented.
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 import tempfile
 import time
 import unittest
@@ -46,6 +48,12 @@ ARTISAN = (273914, 273913, 273912)  # Justice Epaulets, Gloves, Legplates: limit
 TEST_RULES = {"faction": "horde", "race": "RaceUndead", "exclude_limit_categories": [710],
               "exclude_quest_ids": [8413, 8422, 8425], "exclude_item_ids": [BAND, ELEMENTAL_FOCUS],
               "exclude_random_suffix": True, "allow_unknown_source": True}
+
+
+def _sources(sd):
+    """The .siml files a spec's preset is made from: a setup, or a setup and a build."""
+    src = sd["preset_source"]
+    return [src] if isinstance(src, str) else src
 
 
 class _Paths(paths.SimPaths):
@@ -152,7 +160,8 @@ class PathsTest(unittest.TestCase):
     def test_specs_name_shipped_presets(self):
         for spec, sd in harness.load_specs().items():
             self.assertTrue((paths.PRESETS_DIR / sd["preset"]).is_file(), spec)
-            self.assertTrue((paths.PRESETS_DIR / sd["preset_source"]).is_file(), spec)
+            for name in _sources(sd):
+                self.assertTrue((paths.PRESETS_DIR / name).is_file(), spec)
 
 
 class SpecFileTest(unittest.TestCase):
@@ -176,6 +185,14 @@ class SpecFileTest(unittest.TestCase):
         self.assertTrue(set(sd["weights"]["stats"]) <= set(WEIGHT_DELTAS))
         self.assertEqual(sd["enchant_options"][16], [664, 8720])            # scopes
         self.assertEqual(sd["screen_slots"], [12, 14, 16])
+
+    def test_turret_hunter_weighs_no_melee_stats(self):
+        from scryer.modules.sim.consts import STAT_NAMES
+        sd = harness.load_specs()["mm_hunter"]
+        names = {STAT_NAMES[s] for s in sd["weights"]["stats"]}
+        self.assertTrue({"Agi", "RAP", "Int", "MP5"} <= names, names)
+        self.assertFalse({"Str", "AP", "Exp"} & names, names)
+        self.assertEqual(sd["character"], {"class": "hunter", "spec": "marksman"})
 
     def test_bad_values_are_refused(self):
         from scryer.modules.sim import specs
@@ -628,6 +645,15 @@ class HarnessTest(TempRoot):
         with self.assertRaisesRegex(harness.SimError, "regenerate it with scryer sim preset"):
             harness.one({"name": "x", "statsOnly": True}, old)
 
+    def test_compare_with_nothing_to_sim(self):
+        from scryer.modules.sim import analysis, api
+        from scryer.modules.sim.gear import Gear
+        ctx = api.context("prot_paladin", "test_rules")
+        g = Gear.from_preset(harness.preset_path("prot_paladin"))
+        r = analysis.compare(ctx, g, 1, [g.items[1]], parse("tps"), iterations=100)
+        self.assertEqual(r["rows"], [])
+        self.assertEqual([x["why"] for x in r["skipped"]], ["already worn in neck"])
+
     def test_a_stone_fits_the_weapon(self):
         # The hunter preset's sharpening stone becomes a weightstone on a staff.
         from scryer.modules.sim.gear import Gear
@@ -642,6 +668,34 @@ class HarnessTest(TempRoot):
             dps[name] = o["Dps"]
         self.assertEqual(dps["sharp"], dps["blunt"])
         self.assertGreater(dps["sharp"], dps["none"])
+
+    def test_presets_match_their_sources(self):
+        # Regenerated from copies of upstream's spec files laid out as in data_root.
+        with tempfile.TemporaryDirectory() as tmp:
+            build = Path(tmp) / "build" / "presets"
+            shutil.copytree(paths.PRESETS_DIR, build)
+            for cls in ("paladin", "hunter"):
+                part = Path("ui") / "specs" / cls
+                shutil.copytree(REAL.checkout / part, Path(tmp) / "vendor" / "forever" / part)
+            for spec, sd in harness.load_specs().items():
+                r = subprocess.run([str(REAL.bisrun), "preset", *_sources(sd)], cwd=build,
+                                   capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                shipped = (paths.PRESETS_DIR / sd["preset"]).read_text(encoding="utf-8")
+                self.assertEqual(json.loads(r.stdout), json.loads(shipped), spec)
+
+    def test_a_build_replaces_only_what_it_states(self):
+        def player(spec):
+            req = json.loads(harness.preset_path(spec).read_text(encoding="utf-8"))
+            return req, req["raid"]["parties"][0]["players"][0]
+        (sv, a), (mm, b) = player("sv_hunter"), player("mm_hunter")
+        for k in ("race", "profession1", "profession2", "buffs", "channelClipDelayMaxMs"):
+            self.assertEqual(a[k], b[k], k)
+        self.assertEqual(sv["encounter"], mm["encounter"])
+        self.assertEqual(sv["raid"]["debuffs"], mm["raid"]["debuffs"])
+        opts = b["hunter"]["options"]["classOptions"]
+        self.assertEqual(opts["petType"], "Raptor")
+        self.assertNotIn("petAttackSpeed", opts)        # the setup's, which the build leaves out
 
     def test_bad_job_reports_error(self):
         o = harness.one({"name": "x", "tschool": "Nope", "statsOnly": True},
@@ -918,6 +972,8 @@ class CharacterTest(TempRoot):
         from scryer.modules.sim import api
         self.put(_export("Ada Quill", [], cls="hunter", spec="survival", race="Orc"))
         self.assertEqual(api.character_setup("character:ada quill")[:2], ("sv_hunter", "RaceOrc"))
+        self.put(_export("Cy Longshot", [], cls="hunter", spec="marksman", race="Orc"))
+        self.assertEqual(api.character_setup("character:cy longshot")[:2], ("mm_hunter", "RaceOrc"))
         self.put(_export("Bo Fletch", [], cls="hunter", spec="beast_mastery", race="Orc"))
         with self.assertRaisesRegex(ValueError, "no local sim spec for beast_mastery hunter"):
             api.character_setup("character:bo fletch")

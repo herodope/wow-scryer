@@ -1,0 +1,54 @@
+# Marksmanship Hunter, the turret build (shoots from range with a raptor out and
+# never swings its melee weapon, which is worn for its stats). Only choices live
+# here: what the class can equip, its races and whether the spec dual wields
+# come from the sim's own tables (bisrun tables). Slot names as in
+# prot_paladin.toml.
+
+label = "Marksmanship Hunter (turret)"
+preset = "mm_hunter.json"
+preset_source = ["sv_hunter.siml", "mm_hunter.siml"]    # the spec's defaults, then the build laid over them
+character = { class = "hunter", spec = "marksman" }
+default_rules = "hunter_v1"
+default_metric = "dps"
+
+[pool]
+phase = 1
+max_req_level = 60
+min_quality = 2
+min_ilvl = 45
+main_hand = ["two_hand"]                # as upstream's turret sets
+off_hand = []
+
+[weights]
+# The stats the site weighs for the turret (presets.ts TurretEpWeights) and
+# PhysDmg. Strength, melee attack power and expertise do nothing for shots. Bow
+# damage is not in EP: the ranged slot is screened by full sims.
+stats = ["Agi", "Int", "Spirit", "RAP", "ArPen", "Hit", "Crit", "Haste", "PhysDmg", "MP5"]
+unit = { tps = "Agi", dps = "Agi" }
+
+[enchants]
+head = [1508, 2543]
+legs = [1508, 2543]
+neck = [904]
+back = [7667]
+chest = [1891, 1893]
+wrist = [7656, 1901]
+hands = [8206, 931]
+feet = [911, 1887, 8737]
+main_hand = [2646, 1904]
+ranged = [664, 8720]
+
+[optimizer]
+screen_slots = ["trinket1", "main_hand", "ranged"]
+close_call_slots = ["neck", "back", "finger1", "finger2", "trinket1", "trinket2", "main_hand", "ranged"]
+seed_sets = { wildstalker = 2101, pvp6_warlord = 396, pvp6_field_marshal = 395, pvp6_champion = 361, pvp6_lt_commander = 362 }
+climb_set_ids = [1669, 2101, 395, 396, 361, 362, 186]
+
+[toggles.t05]
+label = "T0.5"
+set_id = 1669                       # Beastmaster Armor
+default = "on"
+off_seed_sets = { beaststalker = 186 }
+on_pieces.dps = ["Beastmaster's Cap", "Beastmaster's Mantle", "Beastmaster's Tunic",
+                 "Beastmaster's Bindings", "Beastmaster's Gauntlets", "Beastmaster's Belt",
+                 "Beastmaster's Pants", "Beastmaster's Treads"]

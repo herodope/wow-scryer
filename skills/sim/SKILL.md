@@ -69,7 +69,7 @@ this trinket"), start from the character, not the preset:
 ## Specs
 
 - Pass `spec=` on **every** call about a spec other than the default
-  (`prot_paladin`; also `ret_paladin` and `sv_hunter`), results aside. Without it a tool sims the default spec,
+  (`prot_paladin`; also `ret_paladin`, `sv_hunter` and `mm_hunter`), results aside. Without it a tool sims the default spec,
   and its gear, rules and results do not carry over.
 - `preset` gear is the spec's upstream default set. It ignores the rules, so
   do not compare it with an optimized set as if the optimized set were worse.
@@ -83,8 +83,12 @@ this trinket"), start from the character, not the preset:
 - What a spec can equip comes from the sim's own class tables (paladins
   wield polearms and may wear any armor type); "plate only" is a rules choice.
 - `sv_hunter` is the Survival melee weave only: a two-hander, no pet, the
-  weave rotation. Say so when the user plays at range, dual wields or uses a
-  pet; Beast Mastery and Marksmanship are not configured.
+  weave rotation. `mm_hunter` is the Marksmanship turret only: every shot from
+  range, a raptor out, the two-hander worn for its stats. Say so when the user
+  plays another way (Survival at range, dual wield, another pet); Beast
+  Mastery is not configured.
+- `mm_hunter`'s Intellect, Spirit and MP5 weights depend on the mana the raid
+  gives (Judgement of Wisdom above all): say so when quoting them.
 
 ## Metrics
 

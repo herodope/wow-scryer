@@ -141,7 +141,9 @@ def bulk(request, base, workers=None, on_progress=None):
     MaxIterations, TargetErrorPct, ObservedErrorPct and Seconds. on_progress(p)
     hears each progress line. Raises SimError when the ranking fails.
     """
-    return _request("bulk", request, base, workers, on_progress)
+    r = _request("bulk", request, base, workers, on_progress)
+    r["Rows"] = r["Rows"] or []         # null when no candidate was simmed
+    return r
 
 
 def weights(request, base, on_progress=None):

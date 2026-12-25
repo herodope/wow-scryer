@@ -128,6 +128,8 @@ def compare(ctx, gear, slot, alts, objective, target=DEFAULT_TARGET, iterations=
     for key in alts:
         key = tuple(key)
         if key == gear.items[slot]:
+            skipped.append({"id": key[0], "name": db().name(key[0]),
+                            "why": f"already worn in {SLOTS[slot]}"})
             continue
         why = ctx.limits.placing(gear.items, slot, key[0])
         if why:

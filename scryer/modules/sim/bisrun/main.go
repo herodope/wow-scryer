@@ -8,6 +8,7 @@
 //	bisrun bulk -base config/presets/prot_paladin.json [-workers N] < bulk.json
 //	bisrun weights -base config/presets/prot_paladin.json < weights.json
 //	bisrun preset vendor/forever/ui/specs/paladin/protection/defaults.siml > prot_paladin.json
+//	bisrun preset sv_hunter.siml mm_hunter.siml > mm_hunter.json
 //	bisrun tables [preset.json ...] > tables.json
 //
 // A job with targetErrorPct runs Target ± (SimOptions.precision): blocks until the named metric's 95 % ± is at most
@@ -24,7 +25,8 @@
 //
 // The base request is RaidSimRequest protojson, the format upstream's `wowsimcli sim --infile` reads, read strictly.
 // `preset` builds that JSON from a full .siml setup the way the site's individual sim does, without the potions and
-// conjured items the site adds for its APL; a setup whose encounter names no target gets the site's default fight.
+// conjured items the site adds for its APL; a setup whose encounter names no target gets the site's default fight. A
+// second .siml is a build, laid over the first setup the way loading it on the site does (layBuild).
 //
 // Known behaviour of the sim this harness does not correct:
 //   - ComputeStats GearStats includes base stats plus imbues. Callers subtract an empty-gear baseline; a main hand
@@ -118,10 +120,10 @@ var (
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "preset" {
-		if len(os.Args) != 3 {
-			fail("usage: bisrun preset <defaults.siml>")
+		if len(os.Args) != 3 && len(os.Args) != 4 {
+			fail("usage: bisrun preset <defaults.siml> [<build.siml>]")
 		}
-		preset(os.Args[2])
+		preset(os.Args[2], os.Args[3:]...)
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "tables" {
@@ -582,15 +584,88 @@ func tables(presets []string) {
 	fmt.Println(string(b))
 }
 
-func preset(path string) {
-	sim.RegisterAll()
+func readSetup(path string) *proto.IndividualSimSettings {
 	f, err := siml.ReadFile(path)
 	if err != nil {
 		fail(err.Error())
 	}
-	s := f.Settings
-	if s.GetPlayer() == nil {
+	if f.Settings.GetPlayer() == nil {
 		fail(path + " holds no player")
+	}
+	return f.Settings
+}
+
+// layBuild puts a build over a setup as the site does when a build is loaded (ui/app/preset_utils.ts
+// makePresetSettingsHelper, ui/features/settings/model/apply_build.ts applyBuild): what the build states replaces the
+// setup's, whole message by whole message. The spec options are one message, so an option the build leaves out goes
+// back to its zero value instead of keeping the setup's. In front of the target or behind stays the setup's, as the
+// site drops it from a .siml build.
+func layBuild(s, build *proto.IndividualSimSettings) error {
+	p, b := s.Player, build.Player
+	from, err := core.PlayerProtoToSpecSafe(b)
+	if err != nil {
+		return err
+	}
+	if to, err := core.PlayerProtoToSpecSafe(p); err != nil {
+		return err
+	} else if to != from {
+		return fmt.Errorf("the build is for %s, the setup for %s", from, to)
+	}
+	if build.Encounter != nil {
+		return errors.New("the build states an encounter, which preset does not lay over a setup")
+	}
+	if b.Equipment != nil {
+		p.Equipment = b.Equipment
+	}
+	p.EnableItemSwap, p.ItemSwap = b.EnableItemSwap, b.ItemSwap
+	if b.TalentsString != "" {
+		p.TalentsString = b.TalentsString
+	}
+	if b.Rotation != nil {
+		p.Rotation = b.Rotation
+	}
+	if b.Consumables != nil {
+		p.Consumables = b.Consumables
+	}
+	if b.Buffs != nil {
+		p.Buffs = b.Buffs
+	}
+	if b.Race != proto.Race_RaceUnknown {
+		p.Race = b.Race
+	}
+	if b.Profession1 != proto.Profession_ProfessionUnknown {
+		p.Profession1 = b.Profession1
+	}
+	if b.Profession2 != proto.Profession_ProfessionUnknown {
+		p.Profession2 = b.Profession2
+	}
+	p.Spec = b.Spec
+	p.DistanceFromTarget = b.DistanceFromTarget
+	if b.ReactionTimeMs != 0 {
+		p.ReactionTimeMs, p.ReactionTimeMaxMs = b.ReactionTimeMs, b.ReactionTimeMaxMs
+	}
+	if b.ChannelClipDelayMs != 0 || b.ChannelClipDelayMaxMs != 0 {
+		p.ChannelClipDelayMs, p.ChannelClipDelayMaxMs = b.ChannelClipDelayMs, b.ChannelClipDelayMaxMs
+	}
+	if build.RaidBuffs != nil {
+		s.RaidBuffs = build.RaidBuffs
+	}
+	if build.PartyBuffs != nil {
+		s.PartyBuffs = build.PartyBuffs
+	}
+	if build.Debuffs != nil {
+		s.Debuffs = build.Debuffs
+	}
+	return nil
+}
+
+func preset(path string, builds ...string) {
+	sim.RegisterAll()
+	s := readSetup(path)
+	for _, b := range builds {
+		if err := layBuild(s, readSetup(b)); err != nil {
+			fail(b + ": " + err.Error())
+		}
 	}
 	player := googleProto.Clone(s.GetPlayer()).(*proto.Player)
 	if player.Rotation == nil || player.Rotation.Type != proto.APLRotation_TypeAPL {

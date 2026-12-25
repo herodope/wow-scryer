@@ -1,0 +1,12 @@
+siml 1
+spec hunter
+// Source of mm_hunter.json: upstream's Marksmanship build (the turret: it shoots
+// from range and never swings its two-hander, with a raptor). The build leaves
+// out the race, professions, buffs, debuffs and encounter, so it is laid over
+// the spec's defaults (sv_hunter.siml), as loading it on the site does. The pet
+// carries no attack-speed passive: the site takes the build's spec options as
+// they stand, and the build names none.
+//   scryer sim preset sv_hunter.siml mm_hunter.siml > mm_hunter.json
+// The path below resolves from data_root/sim/build/presets/, where that
+// command runs this file.
+use "../../vendor/forever/ui/specs/hunter/dps/builds/mm.siml"
