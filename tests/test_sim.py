@@ -35,6 +35,7 @@ WRACK_TALENTS = "25500020135201351-0050203001-05"
 MIND_FLAY_TALENTS = "00530200103-3-50042201251312051"
 FURY_TALENTS = "30303213102-050530035122100231"
 FURY_2H_TALENTS = "30303213032-050500350122110231"
+DEATH_MARK_TALENTS = "005320012-320002-025210231321101151"
 DALREND = (12940, 12939)    # Dal'Rend's Arms: a main-hand and an off-hand sword
 PERSUADER = 22384       # a one-hander, unique
 FLURRY_AXE = 871        # a one-hander, not unique
@@ -230,6 +231,34 @@ class SpecFileTest(unittest.TestCase):
         req = json.loads(harness.preset_path("fury_warrior").read_text(encoding="utf-8"))
         c = req["raid"]["parties"][0]["players"][0]["consumables"]
         self.assertEqual(c["mhImbueId"], c["ohImbueId"])
+
+    def test_subtlety_wields_a_weapon_in_each_hand(self):
+        from scryer.modules.sim.characters import has_talent
+        sd = harness.load_specs()["sub_rogue"]
+        self.assertEqual((sd["pool"]["main_hand"], sd["pool"]["off_hand"]), (["one_hand"], ["one_hand"]))
+        self.assertTrue({14, 15} <= set(sd["screen_slots"]))
+        self.assertEqual(sd["enchant_options"][14], sd["enchant_options"][15])
+        self.assertEqual(sd["weights"]["unit"], {"Tps": 14, "Dps": 14})     # attack power
+        need = sd["character"]["talent"]
+        self.assertTrue(has_talent(DEATH_MARK_TALENTS, need))
+        self.assertFalse(has_talent(DEATH_MARK_TALENTS[:-1] + "0", need))
+        p = json.loads(harness.preset_path("sub_rogue").read_text(encoding="utf-8"))["raid"]["parties"][0]["players"][0]
+        self.assertEqual(p["talentsString"], DEATH_MARK_TALENTS)
+        # A stone and a poison on each hand, the poisons in the build's order.
+        c = p["consumables"]
+        self.assertEqual(c["mhImbueId"], c["ohImbueId"])
+        self.assertEqual((c["mhWeaponImbueId"], c["ohWeaponImbueId"]), (8985, 8928))    # Deadly, Instant
+        # The build's toggles are the rotation file's own defaults.
+        flags = {v["name"]: v["value"].get("const", {}).get("val") for v in p["rotation"]["valueVariables"]}
+        for name in ("Use Slice and Dice", "Use Backstab", "Use Expose Armor", "Start In Stealth"):
+            self.assertEqual(flags[name], "false", name)
+
+    def test_every_toggle_seeds_its_set(self):
+        # Without on_pieces for the metric a set is only met one piece at a time.
+        for spec, sd in harness.load_specs().items():
+            for name, tog in sd["toggles"].items():
+                variant = "tank" if sd["default_metric"] in ("dtps", "tmi") else "dps"
+                self.assertEqual(len(tog["on_pieces"].get(variant) or []), 8, f"{spec} {name}")
 
     def test_a_capped_rating_is_weighed_below_the_cap(self):
         from scryer.modules.sim import weights as W
@@ -662,6 +691,9 @@ class TablesTest(TempRoot):
         self.assertEqual([fits(i, "fury_warrior") for i in DALREND], [[14], [15]])
         self.assertEqual(fits(BLIGHT, "fury_warrior"), [])     # two-handed
         self.assertEqual(fits(SHIELD, "fury_warrior"), [])
+        self.assertEqual([fits(i, "sub_rogue") for i in DALREND], [[14], [15]])
+        self.assertEqual(fits(BLIGHT, "sub_rogue"), [])        # two-handed
+        self.assertEqual(fits(226976, "sub_rogue"), [])        # plate
 
     def test_default_rules_suit_the_class(self):
         from scryer.modules.sim import api
@@ -769,7 +801,7 @@ class HarnessTest(TempRoot):
         with tempfile.TemporaryDirectory() as tmp:
             build = Path(tmp) / "build" / "presets"
             shutil.copytree(paths.PRESETS_DIR, build)
-            for cls in ("paladin", "hunter", "warlock", "priest", "shaman", "warrior"):
+            for cls in ("paladin", "hunter", "warlock", "priest", "shaman", "warrior", "rogue"):
                 part = Path("ui") / "specs" / cls
                 shutil.copytree(REAL.checkout / part, Path(tmp) / "vendor" / "forever" / part)
             for spec, sd in harness.load_specs().items():
@@ -1226,6 +1258,13 @@ class CharacterTest(TempRoot):
         self.put(_export("Bram Holt", [], cls="warrior", spec="fury", race="Human", talents=FURY_2H_TALENTS))
         with self.assertRaisesRegex(ValueError, "no local sim spec for fury warrior.*Dual Wield Specialization"):
             api.character_setup("character:bram holt")
+        self.put(_export("Nix Shade", [], cls="rogue", spec="subtlety", race="Undead", talents=DEATH_MARK_TALENTS))
+        self.assertEqual(api.character_setup("character:nix shade")[:3],
+                         ("sub_rogue", "RaceUndead", DEATH_MARK_TALENTS))
+        self.put(_export("Fen Cutter", [], cls="rogue", spec="subtlety", race="Human",
+                         talents=DEATH_MARK_TALENTS[:-1] + "0"))
+        with self.assertRaisesRegex(ValueError, "no local sim spec for subtlety rogue.*Death Mark"):
+            api.character_setup("character:fen cutter")
         self.put(_export("Bo Fletch", [], cls="hunter", spec="beast_mastery", race="Orc"))
         with self.assertRaisesRegex(ValueError, "no local sim spec for beast_mastery hunter"):
             api.character_setup("character:bo fletch")

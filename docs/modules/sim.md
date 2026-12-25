@@ -231,7 +231,12 @@ options, consumables, buffs and debuffs the site starts in, and upstream's
 `bis_fury.gear.json` and `fury.apl.json` go over it. The site starts with a simple
 rotation; for its default toggles (Sunder Help, Overpower, Rend, Stance Dance and
 Hamstring on, Recklessness and the book ranks off) the expansion is
-`fury.apl.json` unchanged. After moving `SIM_PIN`, compare the `.siml` with
+`fury.apl.json` unchanged. The rogue is the same case
+(`ui/specs/rogue/dps/presets.ts`, `spec.ts`): `config/presets/sub_rogue.siml`
+restates upstream's "Subtlety Death Mark" build, with upstream's `hemo.gear.json`
+and `default.apl.json` over it. That build's toggles (Slice and Dice, Backstab,
+Expose Armor, a stealth start and the book ranks all off) leave `default.apl.json`
+unchanged. After moving `SIM_PIN`, compare both `.siml` files with their
 `presets.ts`: a change there does not show in a regenerated preset.
 `config/presets/prot_paladin.siml`, `config/presets/shadow_priest.siml` and
 `config/presets/enh_shaman.siml` use their spec's `defaults.siml` unchanged; the
@@ -247,6 +252,7 @@ scryer sim preset warlock.siml ui/specs/warlock/dps/builds/aff_wrack.build.json 
 scryer sim preset shadow_priest.siml > shadow_priest.json
 scryer sim preset enh_shaman.siml > enh_shaman.json
 scryer sim preset fury_warrior.siml ui/specs/warrior/dps/gear_sets/bis_fury.gear.json ui/specs/warrior/dps/apls/fury.apl.json > fury_warrior.json
+scryer sim preset sub_rogue.siml ui/specs/rogue/dps/gear_sets/hemo/hemo.gear.json ui/specs/rogue/dps/apls/default.apl.json > sub_rogue.json
 ```
 
 Go's JSON output varies its whitespace from run to run, so compare a
@@ -303,6 +309,7 @@ and not plate only for a class without plate); `sim_compare` and `close-calls` d
 | `shadow_priest` | priest `defaults.siml` (Shadowform, Mind Flay) | two-hander, or one-hander and held item | `priest_v1` | `dps` | trinkets, main hand, off hand, wand | `t05` (Virtuous, the damage pieces), on |
 | `enh_shaman` | shaman enhancement `defaults.siml` (Windfury Weapon, Stormstrike, Maelstrom Weapon) | two-hander | `shaman_v1` | `dps` | trinkets, two-hander, totem | `t05` (The Five Thunders, the melee pieces), on |
 | `fury_warrior` | `fury_warrior.siml` + upstream's `bis_fury.gear.json` and `fury.apl.json` (Bloodthirst, dual wield) | a one-hander in each hand | `warrior_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Heroism, the damage pieces), on |
+| `sub_rogue` | `sub_rogue.siml` + upstream's `hemo.gear.json` and `default.apl.json` (Hemorrhage, Death Mark) | a one-hander in each hand | `rogue_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Darkmantle), on |
 
 A set toggle leaves a set in or out of the items the optimizer and
 `sim_compare`'s `top_n` consider: `sets={"t05": "off"}` on the MCP tools,
@@ -612,7 +619,7 @@ ranged item by ranged weapon type; armor up to the class's heaviest type, so
 an item the sim's db gives no armor type fits every class. Items with a class
 allowlist fit only those classes. The spec file's hands narrow this: prot
 fills a one-hander and a shield, ret and the hunters a two-hander, so polearms
-are in their pools, and fury a one-hander in each hand. "Plate only" stays a rules choice (`armor_slots_plate_only`): upstream
+are in their pools, and fury and the rogue a one-hander in each hand. "Plate only" stays a rules choice (`armor_slots_plate_only`): upstream
 lets paladins wear every armor type.
 
 The pool cache key holds a hash of the spec's `[pool]` choices and its
@@ -716,8 +723,9 @@ data_root, with an invented rules profile and invented characters.
 
 ## Limits
 
-- Eight specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
-  `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`).
+- Nine specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
+  `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`,
+  `sub_rogue`).
   Others need a preset JSON (`scryer sim preset`) and a spec file in `config/specs/`.
 - A one-slot swap does not move between a two-hander and a one-hander with an
   off hand: placing a two-hander beside an off-hand item, or an off-hand item
@@ -794,10 +802,33 @@ data_root, with an invented rules profile and invented characters.
   that set within 0.1 for Strength, armor penetration, hit, haste and expertise;
   Agility (1.47 against 1.69) and crit (2.01 against 2.21) are lower. The cause is
   not isolated.
+- `sub_rogue` sims upstream's "Subtlety Death Mark" build only (13/7/31):
+  Hemorrhage and Ghostly Strike for combo points, Garrote out of Ghostly Strike and
+  Vanish, Death Mark and Rupture as the finishers, no Slice and Dice, Eviscerate only as the
+  fight ends, Deadly Poison on the main hand and Instant on the off hand.
+  Upstream's Mutilate, Combat and Hemo Seal Fate builds have no preset. A Subtlety
+  character without Death Mark is not matched to the spec. On this rotation and gear
+  the build sims 1311 DPS as an Undead, its Slice and Dice talents 1306, Hemo Seal
+  Fate's 1189.
+- `sub_rogue` fights from behind the target, and its pool takes every one-hander:
+  Hemorrhage and Ghostly Strike have a higher weapon multiplier with a dagger, which
+  the sim models, and neither needs one. Backstab and Ambush are not in the rotation.
+- `sub_rogue`'s hit keeps its worth past the 8 % cap of special attacks, though less
+  than fury's: on the preset gear 1.1 attack power per point, +40 rating gains 17 DPS
+  and +120 gains 47, after which it stops. 80 rating off costs 54 DPS.
+- `sub_rogue`'s weights match the site's published Subtlety EP for Strength, Agility
+  and, on upstream's pre-raid gear, crit within 0.1. Hit (1.10 against 2.12), haste
+  (0.79 against 1.43), expertise (1.55 against 2.42), armor penetration (0.25 against
+  0.33) and physical damage (5.0 against 6.8) are lower. The site published its
+  EP for an earlier Subtlety build and gear set; the cause of each difference is not
+  isolated.
 - The optimizer changes one weapon at a time. Replayed on a table of 165 simmed
   weapon pairs with weapons left out at random, that missed the best pair by more
   than 1 DPS in 6 of 2,000 cases, by 4.8 at most. It may put two copies of a
   weapon that is not unique in both hands; a character needs both.
+- It also changes one armor piece at a time, so it cannot move a set piece from one
+  slot to another in one step. Against all 256 choices of Darkmantle pieces on a
+  pre-raid `sub_rogue` set, its own was 2.8 DPS (0.2 %) behind the best.
 - EP counts no weapon or bow damage: the main hand and ranged slots are
   screened by full sims, and `sim_job_result`'s excluded list, which is by EP,
   understates weapons.

@@ -69,7 +69,7 @@ this trinket"), start from the character, not the preset:
 ## Specs
 
 - Pass `spec=` on **every** call about a spec other than the default
-  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman` and `fury_warrior`), results aside. Without it a tool sims the default spec,
+  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior` and `sub_rogue`), results aside. Without it a tool sims the default spec,
   and its gear, rules and results do not carry over.
 - `preset` gear is the spec's upstream default set. It ignores the rules, so
   do not compare it with an optimized set as if the optimized set were worse.
@@ -108,6 +108,11 @@ this trinket"), start from the character, not the preset:
   Specialization talent is refused as the warlock without Wrack is. Hit stays worth
   about as much as Strength past the 8 % special cap, because white swings with two
   weapons go on missing: do not tell the user to stop at 8 %.
+- `sub_rogue` is Subtlety with Death Mark and Hemorrhage only: Mutilate, Combat and
+  Hemo Seal Fate are not configured, and a Subtlety rogue without the Death Mark
+  talent is refused as the warlock without Wrack is. It casts no Slice and Dice and
+  no Backstab, so it needs no dagger. Hit keeps some worth past the 8 % special cap,
+  about half of Agility's per point.
 
 ## Metrics
 
