@@ -3,7 +3,19 @@
 Combat logs from two sources: the client's own `WoWCombatLog` files, read
 locally, and Warcraft Logs reports through its v2 API with the user's own API
 client. The module is **parked**: Claude sees none of its tools and it has no
-skill. Its one tool so far, `logs_status`, runs from the command line.
+skill. Its tools run from the command line:
+
+```
+python -m scryer.modules.logs.probe call logs_report "report=<report link>"
+python -m scryer.modules.logs.probe call logs_table "report=<report link>" fights=last type=Healing
+```
+
+| Tool | Answers |
+|---|---|
+| `logs_status` | sign-in state, points left, what is stored |
+| `logs_report` | a report's boss fights, players, pets and NPCs, with their IDs |
+| `logs_table` | one of the site's tables for chosen fights, with the site's own filters |
+| `logs_cache_purge` | deletes the kept answers of one report, or all |
 
 | File | Holds |
 |---|---|
@@ -11,7 +23,12 @@ skill. Its one tool so far, `logs_status`, runs from the command line.
 | `client.py` | the query guard, the client credentials sign-in, one GraphQL request at a time |
 | `credentials.py` | the API client, stored in the Windows Credential Manager |
 | `ledger.py` | points spent this hour and what each query costs, shared by all Claude windows |
-| `status.py` | `logs_status`: sign-in state, points left, stored files |
+| `cache.py` | API answers kept on disk, with a size cap |
+| `access.py` | a tool call's reads (cache, then query) and the error answers |
+| `names.py` | the client data's names next to a report's own |
+| `status.py` | `logs_status`, `logs_cache_purge` |
+| `reports.py` | `logs_report`, and which fights, players and spells a text names |
+| `tables.py` | `logs_table` |
 | `combatlog.py` | which combat logs exist, their format, their encounters |
 | `probe.py` | live checks of the API, run by the user |
 
@@ -62,7 +79,7 @@ client uses it. Measured 2026-12-25 on that address:
   Events, tables, graphs, rankings and player details may change format without
   notice.
 
-Read in the API's schema, not run: a report's `events`, `table` and `graph`
+Read in the API's schema: a report's `events`, `table` and `graph`
 take `filterExpression`, an expression in the site's own query language (its
 Queries > New Expression tab), and separate filters for source, target,
 ability, auras present or absent, kills or wipes, and a death count after
@@ -111,6 +128,7 @@ To store the client and check the live API, from the repo root:
 python -m scryer.modules.logs.probe set-client
 python -m scryer.modules.logs.probe status
 python -m scryer.modules.logs.probe run --report <report link>
+python -m scryer.modules.logs.probe tables --report <report link>
 python -m scryer.modules.logs.probe forget-client
 ```
 
@@ -118,7 +136,69 @@ python -m scryer.modules.logs.probe forget-client
 sends up to five queries and stops at a refused sign-in. It writes `probe.json`
 (rate limit fields, zones, cache headers, points read, how many fights the
 report has and its raid zone) and `schema.json` to `data_root\logs\`.
-`forget-client` deletes both files and the ledger too.
+`tables` reads every table type for one fight (17 queries) and prints what each
+cost and holds. `forget-client` deletes everything stored from the API too.
+
+### Reports and tables
+
+`logs_report` takes a link or a code. A `#fight=` in the link is the default
+fight of `logs_table`; its `fights` argument takes IDs, `kills`, `wipes`,
+`encounters`, `last` (the last boss attempt) or `all`. A boss fight the site
+turned into trash keeps its boss and is marked `counted_as_trash`.
+
+`logs_table` reads the site's 14 table types. Measured 2026-12-25 on one
+report:
+
+- Each table cost 1 point, whatever its size; a report with its fights, players
+  and spells cost 2.01.
+- The per-player, per-spell and per-target views of the same damage add up to
+  the same total.
+- A row's own list of abilities, targets or sources holds at most five, so it
+  need not add up to the row's total. `view=Ability` or `source=` lists all.
+- `hits` includes critical and glancing hits; `hit_kinds` splits them.
+- Spell ID 1 is melee, and negative IDs are melee of another school. They are
+  the site's own IDs: spell 1 of the client data is something else.
+- The site shows `total`. Some rows also carry `totalReduced`, a lower total
+  with no documentation, shown as `total_reduced`. For damage done it was the
+  total without pets and totems, for both players who had it. What it leaves
+  out of healing and damage taken is NOT MEASURED.
+- Rates are the total divided by the table's `totalTime`. One player's total,
+  rate, and hits, casts, crits and misses per spell match the site's page.
+- Over several fights `totalTime` is the sum of their durations.
+- A Dispels row counts a debuff: `begun` times applied, `total` times removed
+  and `completed` times not, with who removed it, from whom and with what.
+- `filter` and `source_auras` (a spell ID) work: one spell's filter gave that
+  spell's total in the unfiltered table.
+
+Interrupts are read as Dispels are; no Interrupts row has been seen, so that is
+NOT MEASURED. The rows of the Resources table are NOT MEASURED either, and such
+a table is refused when it holds any. A table whose rows lack the keys
+Scryer reads is refused too, never shown in part.
+
+Names are the report's own. A spell or boss is marked `name_from: report` when
+the extracted client data lacks it, and `client_name` shows the client's name
+where it differs.
+
+### What is kept
+
+Answers are kept in `data_root\logs\cache.sqlite`, so a repeat costs nothing.
+
+| Answer | Kept |
+|---|---|
+| a report that ended over 2 hours ago | until it is purged or the cap removes it |
+| a report that ended later than that, or has a fight in progress | 5 minutes |
+| a table of finished fights | until it is purged or the cap removes it |
+| a table with a fight in progress | no |
+| anything of a private report | no |
+
+`refresh=true` on `logs_report` reads a report again. When its revision has
+changed, the tables of the old one are deleted; when Warcraft Logs no longer
+gives the report, everything of it is. The cap is `logs_cache_mb` in
+scryer.toml (200 by default, 0 keeps nothing), and the least recently used
+answers go first. `logs_cache_purge` with `all` deletes the file.
+
+Every answer names its report (`source_url`), when it was read, what it cost,
+and `private: true` for a report that is not public.
 
 ### API terms
 
@@ -138,8 +218,9 @@ The rules this module keeps (section numbers are the terms'):
 | 8b | when API access ends, everything stored from it is deleted |
 
 What is sent and stored: queries go to Warcraft Logs with the user's own
-client. Stored on the computer: the API client, the ledger and the two files
-`run` writes. A tool's result goes to the Claude app that called it. Combat logs
+client. Stored on the computer: the API client, the ledger, the kept answers
+and the two files `run` writes. They hold the names of the players in the
+reports read. A tool's result goes to the Claude app that called it. Combat logs
 are read on the user's computer and are not API content.
 
 Scryer is not affiliated with or endorsed by RPGLogs.

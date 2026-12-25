@@ -1,32 +1,18 @@
-"""logs_status: sign-in state, points left this hour, stored files."""
+"""logs_status (sign-in state, points left this hour, stored files) and
+logs_cache_purge."""
 from __future__ import annotations
 
 import time
 from pathlib import Path
 
+from scryer.core.config import DEFAULT_LOGS_CACHE_MB
 from scryer.core.envelope import envelope
+from scryer.modules.logs import access
+from scryer.modules.logs import cache as cache_mod
 from scryer.modules.logs import client as client_mod
-from scryer.modules.logs import credentials, ledger
+from scryer.modules.logs import credentials, ledger, refs
 
-SET_CLIENT = "python -m scryer.modules.logs.probe set-client"
 QUERY = "{ rateLimitData { limitPerHour } }"      # the client adds every field it reads
-SOURCE = f"Warcraft Logs API v2 ({client_mod.API_HOST})"
-
-_clients: dict[tuple[str, str, str], client_mod.Client] = {}     # keeps the token between calls
-
-
-def shared_client(data_root: Path) -> client_mod.Client | None:
-    """The process's client for the stored API client, or None when none is
-    stored. Replacing or deleting the stored one drops it."""
-    stored = credentials.load()
-    key = stored and (*stored, str(data_root))
-    for old in [k for k in _clients if k != key]:
-        del _clients[old]
-    if stored is None:
-        return None
-    if key not in _clients:
-        _clients[key] = client_mod.Client(*stored, ledger=ledger.Ledger(data_root))
-    return _clients[key]
 
 
 def stored_files(data_root: Path) -> dict:
@@ -54,41 +40,34 @@ def points(r: ledger.Reading, now: float) -> dict:
             "read_at": ledger.clock_time(r.taken)}
 
 
-def logs_status(data_root: Path, client: client_mod.Client | None = None) -> dict:
+def logs_status(data_root: Path, client: client_mod.Client | None = None,
+                cache_mb: int = DEFAULT_LOGS_CACHE_MB) -> dict:
     data = {"api_client": "stored", "signed_in": None, "access": "public reports", "live": False,
             "host": client_mod.API_HOST, "source_url": f"https://{client_mod.API_HOST}",
             "private": False, "cached": False, "points_spent": 0}
     notes: list[str] = []
-    next_step = None
+    failed = None
     clock = client.clock if client else time.time
     try:
-        client = client or shared_client(data_root)
+        client = client or access.shared_client(data_root)
         if client is None:
+            raise access.NoClient("no Warcraft Logs API client is stored")
+        result = client.query(QUERY)
+        data |= {"signed_in": True, "points_spent": result.points, "live": result.budget is not None}
+        if result.errors:
+            notes.append("the API reported: " + "; ".join(result.errors))
+        if result.budget is None:
+            data["error"] = "the answer held no rate limit fields"
+    except (access.NoClient, credentials.CredentialError, client_mod.ApiError) as exc:
+        failed, data["error"] = exc, str(exc)
+        if isinstance(exc, access.NoClient):
             data["api_client"] = "none stored"
-            next_step = (f"The user stores their own Warcraft Logs API client with `{SET_CLIENT}` "
-                         "from the Scryer folder. Never ask for the ID or secret in chat.")
-        else:
-            result = client.query(QUERY)
-            data["signed_in"] = True
-            data["points_spent"] = result.points
-            data["live"] = result.budget is not None
-            if result.errors:
-                notes.append("the API reported: " + "; ".join(result.errors))
-            if result.budget is None:
-                data["error"] = "the answer held no rate limit fields"
-    except credentials.CredentialError as exc:
-        data["api_client"], data["error"] = "unreadable", str(exc)
-        next_step = f"The user stores the API client again with `{SET_CLIENT}`."
-    except client_mod.LimitReached as exc:
-        data["error"] = str(exc)
-        next_step = "Send no more queries before the reset; tell the user when it is."
-        if exc.retry_after is not None:
+        elif isinstance(exc, credentials.CredentialError):
+            data["api_client"] = "unreadable"
+        elif isinstance(exc, client_mod.SignInRefused):
+            data["signed_in"] = False
+        elif isinstance(exc, client_mod.LimitReached) and exc.retry_after is not None:
             data["retry_in_s"] = exc.retry_after
-    except client_mod.SignInRefused as exc:
-        data["signed_in"], data["error"] = False, str(exc)
-        next_step = f"The user checks the API client on Warcraft Logs and stores it again with `{SET_CLIENT}`."
-    except client_mod.ApiError as exc:
-        data["error"] = str(exc)
     try:
         reading = ledger.Ledger(data_root).reading()
     except ledger.LedgerError as exc:
@@ -100,6 +79,28 @@ def logs_status(data_root: Path, client: client_mod.Client | None = None) -> dic
             notes.append("the points are from the last answer Scryer had (read_at), not from now")
     else:
         notes.append("points: NOT MEASURED, no answer has been read")
+    try:
+        data["cache"] = cache_mod.Cache(data_root, cache_mb).stats()
+    except cache_mod.CacheError as exc:
+        notes.append(str(exc))
     data["stored"] = stored_files(data_root)
-    return envelope(data, source=SOURCE, verified="measured" if data["live"] else "unverified",
-                    notes=notes, next_step=next_step)
+    return envelope(data, source=access.SOURCE, verified="measured" if data["live"] else "unverified",
+                    notes=notes, next_step=access.next_step(failed) if failed else None)
+
+
+def logs_cache_purge(data_root: Path, scope: str, cache_mb: int = DEFAULT_LOGS_CACHE_MB) -> dict:
+    """scope: 'all', or the link or code of one report."""
+    store = cache_mod.Cache(data_root, cache_mb)
+    try:
+        if scope.strip().lower() == "all":
+            data = {"scope": "all", "bytes_deleted": store.purge_all()}
+        else:
+            code = refs.parse(scope).code
+            data = {"scope": code, "entries_deleted": store.drop_report(code)}
+    except (refs.RefError, cache_mod.CacheError) as exc:
+        return envelope({"error": str(exc)}, source=str(cache_mod.FILE), verified="unverified",
+                        next_step="scope is 'all' or a report link or code."
+                        if isinstance(exc, refs.RefError) else None)
+    return envelope(data, source=str(cache_mod.FILE), verified="measured", notes=[
+        "answers only: the points ledger, the probe's files and the API client stay "
+        "(probe forget-client deletes them all)"])

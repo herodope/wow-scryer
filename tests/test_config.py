@@ -171,5 +171,14 @@ class Load(unittest.TestCase):
         self.assertIn("single quotes", str(cm.exception))
 
 
+class LogsCache(unittest.TestCase):
+    def test_logs_cache_mb(self):
+        self.assertEqual(config.from_dict({}, env={}).logs_cache_mb, config.DEFAULT_LOGS_CACHE_MB)
+        self.assertEqual(config.from_dict({"logs_cache_mb": 0}, env={}).logs_cache_mb, 0)
+        for bad in (-1, True, "200", 1.5):
+            with self.subTest(bad), self.assertRaises(config.ConfigError):
+                config.from_dict({"logs_cache_mb": bad}, env={})
+
+
 if __name__ == "__main__":
     unittest.main()

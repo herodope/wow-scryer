@@ -41,6 +41,10 @@ profile = 'default'
 # Off: captures happen only on `scryer hotfix capture` and `scryer sync`.
 # hotfix_auto_capture = false
 
+# Most megabytes of Warcraft Logs answers to keep in data_root\logs (the logs
+# module, which is parked). 0 keeps none, so every repeat costs points again.
+# logs_cache_mb = 200
+
 # The ## Interface number, once verified in game with
 # /dump select(4, GetBuildInfo()). Default: derived from the client version.
 # interface = 16001

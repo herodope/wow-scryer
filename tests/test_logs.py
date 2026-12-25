@@ -16,7 +16,7 @@ from unittest import mock
 from scryer.core import registry
 from scryer.modules.logs import client as C
 from scryer.modules import logs
-from scryer.modules.logs import combatlog, credentials, ledger, probe, refs, status
+from scryer.modules.logs import access, cache, combatlog, credentials, ledger, names, probe, refs, reports, status, tables
 
 CODE = "aBcDeFgH12345678"
 SECRET, TOKEN = "s3cr3t-value", "t0ken-value"
@@ -29,8 +29,10 @@ class TestModule(unittest.TestCase):
     def test_register(self):
         host = registry.ToolHost("logs", SimpleNamespace(config=None, config_error="no config"))
         logs.register(host)
-        self.assertEqual([(t.name, t.read_only, t.open_world) for t in host.tools],
-                         [("logs_status", True, True)])
+        self.assertEqual([(t.name, t.read_only, t.open_world, t.destructive) for t in host.tools],
+                         [("logs_status", True, True, False), ("logs_report", True, True, False),
+                          ("logs_table", True, True, False),
+                          ("logs_cache_purge", False, False, True)])
         self.assertEqual(host.tools[0].fn()["data"], {"error": "no config"})
 
 
@@ -381,15 +383,436 @@ class TestStatus(unittest.TestCase):
         self.assertEqual(list(self.root.iterdir()), [])
 
     def test_shared_client_follows_the_stored_one(self):
-        self.addCleanup(status._clients.clear)
+        self.addCleanup(access._clients.clear)
         with mock.patch.object(credentials, "load", return_value=("id", SECRET)):
-            first = status.shared_client(self.root)
-            self.assertIs(status.shared_client(self.root), first)
+            first = access.shared_client(self.root)
+            self.assertIs(access.shared_client(self.root), first)
         with mock.patch.object(credentials, "load", return_value=("id", "new")):
-            self.assertIsNot(status.shared_client(self.root), first)
+            self.assertIsNot(access.shared_client(self.root), first)
         with mock.patch.object(credentials, "load", return_value=None):
-            self.assertIsNone(status.shared_client(self.root))
-        self.assertEqual(status._clients, {})
+            self.assertIsNone(access.shared_client(self.root))
+        self.assertEqual(access._clients, {})
+
+
+def fight(ident, name, start, end, **kw):
+    return {"id": ident, "name": name, "encounterID": 0, "originalEncounterID": None, "difficulty": 3,
+            "kill": None, "startTime": start, "endTime": end, "inProgress": False,
+            "completeRaid": False, "size": 10, "bossPercentage": None, "fightPercentage": None,
+            "friendlyPlayers": [1, 2], **kw}
+
+
+def report(age_s=9000.0, **kw):
+    """A report whose last event is age_s before T0."""
+    end = (T0 - age_s) * 1000
+    return {"code": CODE, "title": "Raid", "visibility": "public", "revision": 1,
+            "startTime": end - 3e6, "endTime": end, "archiveStatus": {"isArchived": False, "isAccessible": True},
+            "zone": {"id": 7, "name": "Den"},
+            "fights": [fight(1, "Rats", 0, 9000),
+                       fight(2, "First Boss", 10000, 70000, encounterID=11, kill=False, bossPercentage=40.5,
+                             fightPercentage=40.5),
+                       fight(3, "First Boss", 80000, 170000, encounterID=11, kill=True),
+                       fight(4, "Second Boss", 200000, 230000, originalEncounterID=12, kill=False)],
+            "masterData": {"abilities": [{"gameID": 116, "name": "Frostbolt"}, {"gameID": 205, "name": "Frostbolt"},
+                                         {"gameID": 133, "name": "Fireball"}],
+                           "actors": [
+                {"id": 1, "gameID": 9, "name": "Ann", "type": "Player", "subType": "Mage", "petOwner": None,
+                 "server": "Here"},
+                {"id": 2, "gameID": 8, "name": "Bob", "type": "Player", "subType": "Hunter", "petOwner": None,
+                 "server": None},
+                {"id": 3, "gameID": 77, "name": "Cat", "type": "Pet", "subType": "Pet", "petOwner": 2,
+                 "server": None},
+                {"id": 4, "gameID": 500, "name": "Rat", "type": "NPC", "subType": "NPC", "petOwner": None,
+                 "server": None},
+                {"id": 5, "gameID": 501, "name": "First Boss", "type": "NPC", "subType": "Boss",
+                 "petOwner": None, "server": None}]}, **kw}
+
+
+def report_answer(r, cost=1.01, **extra):
+    return answer({"reportData": {"report": r}, C.BUDGET_ALIAS: budget(1, cost)}, **extra)
+
+
+def table_answer(table, revision=1, visibility="public"):
+    return report_answer({"revision": revision, "visibility": visibility, "table": {"data": table}}, 2)
+
+
+class LogsCase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.now = [T0]
+        self.cfg = SimpleNamespace(data_root=self.root, logs_cache_mb=5)
+        # No client data here: the names are the report's own.
+        p = mock.patch("scryer.modules.logs.names.builds_mod.source",
+                       side_effect=names.builds_mod.BuildError("none"))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def api(self, *responses, cache_mb=5):
+        self.fake = Fake(*responses)
+        return access.Api(self.root, cache_mb, C.Client("id", SECRET, transport=self.fake,
+                                                        clock=lambda: self.now[0]))
+
+    @property
+    def queries(self):
+        return sum(u.endswith("/api/v2/client") for u, _, _ in self.fake.calls)
+
+
+class TestCache(LogsCase):
+    def store(self, cap_mb=5):
+        return cache.Cache(self.root, cap_mb)
+
+    def test_expiry(self):
+        c = self.store()
+        c.put("a", {"x": 1}, T0, report="r", revision=1, ttl=300)
+        c.put("b", [2], T0, report="r", revision=1, ttl=None)
+        self.assertEqual(c.get("a", T0 + 299), cache.Hit({"x": 1}, T0))
+        self.assertIsNone(c.get("a", T0 + 300))
+        self.assertEqual(c.get("b", T0 + 1e9).value, [2])
+
+    def test_least_recently_used_goes_first(self):
+        c = self.store(1)
+        for i, k in enumerate("abc"):
+            c.put(k, os.urandom(200_000).hex(), T0 + i, report=k, revision=1, ttl=None)
+        c.get("a", T0 + 5)
+        for i, k in enumerate("defg"):
+            c.put(k, os.urandom(200_000).hex(), T0 + 6 + i, report=k, revision=1, ttl=None)
+        self.assertIsNone(c.get("b", T0 + 20))
+        self.assertIsNotNone(c.get("g", T0 + 20))
+        self.assertLessEqual(c.stats()["bytes"], c.cap)
+
+    def test_zero_keeps_nothing(self):
+        c = self.store(0)
+        self.assertFalse(c.put("a", 1, T0, report="r", revision=1, ttl=None))
+        self.assertFalse(c.path.exists())
+
+    def test_dropped_report_leaves_no_bytes(self):
+        c = self.store()
+        with mock.patch.object(cache.zlib, "compress", side_effect=lambda b: b):
+            c.put("a", "find-me" * 50, T0, report="r1", revision=1, ttl=None)
+            c.put("b", "other", T0, report="r2", revision=1, ttl=None)
+        self.assertIn(b"find-me", c.path.read_bytes())
+        self.assertEqual(c.drop_report("r1"), 1)
+        self.assertNotIn(b"find-me", c.path.read_bytes())
+        self.assertEqual(c.stats()["entries"], 1)
+
+    def test_key_parts(self):
+        base = cache.key("h", "{ a }", {"x": 1}, 1)
+        self.assertEqual(base, cache.key("h", "{\n a }", {"x": 1}, 1))
+        for other in (("g", "{ a }", {"x": 1}, 1), ("h", "{ b }", {"x": 1}, 1), ("h", "{ a }", {"x": 2}, 1),
+                      ("h", "{ a }", {"x": 1}, 2), ("h", "{ a }", {"x": 1}, 1, "user")):
+            self.assertNotEqual(base, cache.key(*other))
+
+    def test_purge(self):
+        c = self.store()
+        for r in (CODE, "b" * 16):
+            c.put(r, 1, T0, report=r, revision=1, ttl=None)
+        out = status.logs_cache_purge(self.root, f"https://www.warcraftlogs.com/reports/{CODE}")
+        self.assertEqual((out["data"]["entries_deleted"], c.stats()["entries"]), (1, 1))
+        self.assertIn("error", status.logs_cache_purge(self.root, "everything")["data"])
+        self.assertGreater(status.logs_cache_purge(self.root, "all")["data"]["bytes_deleted"], 0)
+        self.assertFalse(c.path.exists())
+        self.assertEqual(status.logs_cache_purge(self.root, "all")["data"]["bytes_deleted"], 0)
+
+
+class TestReport(LogsCase):
+    def report(self, *responses, link=CODE, cache_mb=5, **kw):
+        out = reports.logs_report(self.cfg, link, api=self.api(*responses, cache_mb=cache_mb), **kw)
+        for word in (SECRET, TOKEN):
+            self.assertNotIn(word, json.dumps(out))
+        return out
+
+    def test_report(self):
+        out = self.report(report_answer(report()))
+        d = out["data"]
+        self.assertEqual((d["source_url"], d["private"], d["cached"], d["points_spent"]),
+                         (f"https://forever.warcraftlogs.com/reports/{CODE}", False, False, 1.01))
+        self.assertEqual([(f["id"], f.get("kill"), f["duration_s"]) for f in d["fights"]],
+                         [(2, False, 60), (3, True, 90), (4, False, 30)])
+        self.assertEqual(d["fights"][0]["boss_health_pct"], 40.5)
+        self.assertEqual((d["fights"][2]["encounter_id"], d["fights"][2]["counted_as_trash"]), (12, True))
+        self.assertEqual(d["trash_fights_left_out"], 1)
+        self.assertEqual(d["players"][0], {"id": 1, "name": "Ann", "class": "Mage", "server": "Here"})
+        self.assertEqual(d["pets"], [{"id": 3, "name": "Cat", "owner": "Bob"}])
+        self.assertEqual([n["name"] for n in d["npcs"]], ["First Boss", "Rat"])
+
+    def test_old_report_is_kept(self):
+        self.report(report_answer(report()))
+        self.now[0] += 1e7
+        d = self.report()["data"]
+        self.assertEqual((d["cached"], d["points_spent"], self.queries, len(d["fights"])), (True, 0, 0, 3))
+        self.assertEqual(d["read_at"], ledger.clock_time(T0))
+        d = self.report(report_answer(report()), refresh=True)["data"]
+        self.assertEqual((d["cached"], self.queries), (False, 1))
+
+    def test_live_report_is_kept_for_minutes(self):
+        busy = report()
+        busy["fights"][-1]["inProgress"] = True
+        for r in (report(age_s=60), busy):
+            with self.subTest(r["endTime"]):
+                self.report(report_answer(r), refresh=True)
+                self.now[0] += reports.LIVE_TTL - 1
+                self.assertTrue(self.report()["data"]["cached"])
+                self.now[0] += 1
+                self.assertFalse(self.report(report_answer(r))["data"]["cached"])
+
+    def test_not_kept(self):
+        for r, mb in ((report(visibility="private"), 5), (report(), 0)):
+            with self.subTest(mb):
+                self.report(report_answer(r), cache_mb=mb)
+                self.assertFalse(self.report(report_answer(r), cache_mb=mb)["data"]["cached"])
+
+    def test_unlisted_is_marked(self):
+        out = self.report(report_answer(report(visibility="unlisted")))
+        self.assertTrue(out["data"]["private"])
+        self.assertIn(reports.UNLISTED_NOTE, out["notes"])
+
+    def test_a_report_gone_private_leaves_the_cache(self):
+        self.report(report_answer(report()))
+        out = self.report(report_answer(None, errors=[{"message": "You do not have permission"}]), refresh=True)
+        self.assertIn("permission", out["data"]["error"])
+        self.assertEqual(cache.Cache(self.root, 5).stats()["entries"], 0)
+
+    def test_new_revision_drops_the_old_answers(self):
+        self.report(report_answer(report()))
+        cache.Cache(self.root, 5).put("t", 1, T0, report=CODE, revision=1, ttl=None)
+        self.report(report_answer(report(revision=2)), refresh=True)
+        self.assertIsNone(cache.Cache(self.root, 5).get("t", T0))
+
+    def test_errors(self):
+        self.assertIn("error", self.report(link="nonsense")["data"])
+        self.assertEqual(self.queries, 0)
+        out = self.report(C.Response(429, {"retry-after": "9"}, b""))
+        self.assertEqual(out["data"]["retry_in_s"], 9)
+        with mock.patch.object(credentials, "load", return_value=None):
+            out = reports.logs_report(self.cfg, CODE)
+        self.assertIn("set-client", out["next_step"])
+
+    def test_name_labels(self):
+        n = names.Names(self.cfg)
+        n._con, n.client = True, lambda kind, ident: {116: "Frostbolt", 1: "Old Spell"}.get(ident)
+        for args, want in ((("spell", 116, "Frostbolt (Rank 1)"), {}), (("spell", 1, "Melee"), {}),
+                           (("spell", -32, "Melee"), {}), (("spell", 9, "New"), {"name_from": "report"}),
+                           (("spell", 116, "Icebolt"), {"client_name": "Frostbolt"}),
+                           (("npc", 1, "Rat"), {"client_name": "Old Spell"})):
+            with self.subTest(args):
+                self.assertEqual(n.label(*args), want)
+
+    def test_client_names(self):
+        class Db(names.Names):
+            def __init__(self, cfg):
+                super().__init__(cfg)
+                self._con, self.build = True, "1.2.3.4"
+
+            def client(self, kind, ident):
+                return {("encounter", 11): "First Boss", ("npc", 500): "Big Rat"}.get((kind, ident))
+
+        with mock.patch.object(reports, "Names", Db):
+            d = self.report(report_answer(report()))["data"]
+        self.assertNotIn("name_from", d["fights"][0])
+        self.assertEqual(d["fights"][2]["name_from"], "report")
+        self.assertEqual({n["name"]: n.get("client_name") for n in d["npcs"]},
+                         {"First Boss": None, "Rat": "Big Rat"})
+
+
+class TestPick(unittest.TestCase):
+    def ids(self, text, link=None):
+        return [f["id"] for f in reports.pick_fights(report(), text, link)]
+
+    def test_fights(self):
+        for text, want in (("kills", [3]), ("wipes", [2, 4]), ("encounters", [2, 3, 4]), ("last", [4]),
+                           ("all", [1, 2, 3, 4]), ("3, 1", [1, 3]), (" 2 ", [2])):
+            with self.subTest(text):
+                self.assertEqual(self.ids(text), want)
+        self.assertEqual((self.ids("", 3), self.ids("", "last"), self.ids("2", 3)), ([3], [4], [2]))
+
+    def test_fights_refused(self):
+        for text in ("", "9", "2;3", "boss"):
+            with self.subTest(text), self.assertRaises(access.LogsError):
+                self.ids(text)
+
+    def test_actors_and_abilities(self):
+        r = report()
+        self.assertEqual((reports.actor_id(r, "ann"), reports.actor_id(r, "4")), (1, 4))
+        self.assertEqual((reports.ability_id(r, "fireball"), reports.ability_id(r, "205")), (133, 205))
+        with self.assertRaises(access.LogsError) as cm:
+            reports.ability_id(r, "Frostbolt")
+        self.assertEqual(len(cm.exception.data["matches"]), 2)
+        with self.assertRaises(access.LogsError) as cm:
+            reports.actor_id(r, "boss")
+        self.assertEqual(cm.exception.data["similar"], [{"name": "First Boss", "id": 5}])
+
+
+class TestTables(LogsCase):
+    def fetch(self, *responses, r=None, fights="3", **variables):
+        r = r or report()
+        self.a = self.api(*responses)
+        return tables.fetch(self.a, refs.parse(CODE), r, reports.pick_fights(r, fights),
+                            {**tables.DEFAULTS, **variables})
+
+    def test_kept_by_its_arguments(self):
+        self.assertEqual(self.fetch(table_answer({"entries": [1]})), {"entries": [1]})
+        self.assertEqual(self.fetch(), {"entries": [1]})
+        self.assertEqual(self.a.facts()["points_spent"], 0)
+        self.fetch(table_answer({"entries": [2]}), filter="ability.id = 116")
+        sent = json.loads(self.fake.calls[-1][2])["variables"]
+        self.assertEqual((sent["filter"], sent["fights"]), ("ability.id = 116", [3]))
+
+    def test_not_kept(self):
+        busy = report()
+        busy["fights"][2]["inProgress"] = True
+        self.fetch(table_answer({"entries": []}), r=busy)
+        self.fetch(table_answer({"entries": []}, visibility="private"), type="Casts")
+        self.assertEqual(cache.Cache(self.root, 5).stats()["entries"], 0)
+
+    def test_refused_answers(self):
+        for resp in (table_answer({}, revision=2), report_answer({"revision": 1, "table": [1]}),
+                     report_answer(None), report_answer({"revision": 1, "table": {"data": {}}},
+                                                        errors=[{"message": "bad filter"}])):
+            with self.assertRaises(access.LogsError):
+                self.fetch(resp)
+        self.assertEqual(cache.Cache(self.root, 5).stats()["entries"], 0)
+
+    def table(self, data, kind="DamageDone", **kw):
+        a = self.api(report_answer(report()), table_answer(data))
+        a.cache.purge_all()
+        out = tables.logs_table(self.cfg, CODE, kind, kw.pop("fights", "3"), api=a, **kw)
+        if self.fake.calls:
+            self.sent = json.loads(self.fake.calls[-1][2])["variables"]
+        return out
+
+    ANN = {"name": "Ann", "id": 1, "guid": 9, "type": "Mage", "icon": "Mage-Frost", "itemLevel": 60,
+           "total": 9000, "activeTime": 45000, "gear": [{"id": 1}],
+           "abilities": [{"guid": 116, "name": "Frostbolt (Rank 1)", "total": 5000, "type": 16}],
+           "targets": [{"name": "First Boss", "total": 9000, "type": "Boss"}]}
+    BOB = {"name": "Bob", "id": 2, "guid": 8, "type": "Hunter", "icon": "Hunter", "total": 27000,
+           "totalReduced": 26000, "activeTime": 90000, "abilities": []}
+
+    def test_actor_rows(self):
+        d = self.table({"entries": [self.ANN, self.BOB, {**self.BOB, "id": 3, "total": 0}],
+                        "totalTime": 90000})["data"]
+        self.assertEqual(d["totals"], {"rows": 36000})
+        self.assertEqual([r["name"] for r in d["rows"]], ["Bob", "Ann"])
+        self.assertEqual(d["rows"][0], {"name": "Bob", "id": 2, "type": "Hunter", "total": 27000,
+                                        "per_second": 300.0, "share_pct": 75.0, "total_reduced": 26000,
+                                        "active_pct": 100.0})
+        self.assertEqual(d["rows"][1]["top_abilities"],
+                         [{"name": "Frostbolt (Rank 1)", "spell_id": 116, "total": 5000}])
+        self.assertEqual((d["rows"][1]["spec"], d["points_spent"], d["source_url"][-8:]), ("Frost", 3.01, "#fight=3"))
+
+    def test_counts_have_no_rate(self):
+        d = self.table({"entries": [self.ANN], "totalTime": 90000}, "Casts")["data"]
+        self.assertNotIn("per_second", d["rows"][0])
+
+    def test_spell_rows(self):
+        row = {"name": "Frostbolt (Rank 1)", "guid": 116, "actorName": "Ann", "total": 100, "uses": 4,
+               "hitCount": 3, "critHitCount": 1, "missCount": 1, "uptime": 1500,
+               "missdetails": [{"type": "Resist", "count": 1, "total": 0}],
+               "hitdetails": [{"type": "Hit", "count": 2}, {"type": "Critical Hit", "count": 1}]}
+        d = self.table({"entries": [row], "totalTime": 1000}, view="ability")["data"]
+        self.assertEqual(d["rows"], [{
+            "name": "Frostbolt (Rank 1)", "spell_id": 116, "actor": "Ann", "total": 100, "per_second": 100.0,
+            "share_pct": 100.0, "uses": 4, "hits": 3, "crits": 1, "misses": 1, "miss_kinds": {"Resist": 1},
+            "hit_kinds": {"Hit": 2, "Critical Hit": 1}, "uptime_s": 1.5}])
+        self.assertEqual(self.sent["view"], "Ability")
+
+    def test_auras_deaths_threat(self):
+        aura = {"name": "Chill", "guid": 6136, "totalUptime": 45000, "totalUses": 2, "bands": [{}]}
+        d = self.table({"auras": [aura], "totalTime": 90000}, "debuffs")["data"]
+        self.assertEqual(d["rows"], [{"name": "Chill", "spell_id": 6136, "uptime_pct": 50.0,
+                                      "uptime_s": 45.0, "uses": 2}])
+        self.assertNotIn("totals", d)
+        death = {"name": "Ann", "id": 1, "type": "Mage", "icon": "Mage-Frost", "timestamp": 100500, "fight": 3,
+                 "damage": {"total": 50, "abilities": [], "sources": [{"name": "First Boss", "total": 50}]},
+                 "healing": {"total": 0}, "deathWindow": 2000, "overkill": 7,
+                 "killingBlow": {"name": "Melee", "guid": 1}}
+        d = self.table({"entries": [death]}, "Deaths")["data"]["rows"][0]
+        self.assertEqual((d["at_s"], d["killing_blow"], d["damage_taken"], d["top_sources"]),
+                         (20.5, {"name": "Melee", "spell_id": 1}, 50, [{"name": "First Boss", "total": 50}]))
+        t = {"name": "Ann", "id": 1, "type": "Mage", "totalUptime": 3000,
+             "targets": [{"name": "Rat", "id": 4, "totalUptime": 3000, "bands": []}]}
+        d = self.table({"threat": [t], "totalTime": 9}, "Threat")["data"]["rows"][0]
+        self.assertEqual((d["uptime_s"], d["targets"]), (3.0, [{"name": "Rat", "id": 4, "uptime_s": 3.0}]))
+
+    def test_dispels(self):
+        row = {"name": "Blight", "guid": 9, "spellsBegun": 5, "spellsCompleted": 2, "spellsInterrupted": 3,
+               "missedCasts": [{}], "details": [
+                   {"name": "Ann", "id": 1, "total": 1, "actors": [{"name": "Bob", "total": 1}],
+                    "abilities": [{"name": "Cleanse", "total": 1}]},
+                   {"name": "Bob", "id": 2, "total": 2, "actors": [], "abilities": []}]}
+        out = self.table({"entries": [{"entries": [row]}], "totalTime": 9}, "Dispels")
+        self.assertEqual(out["data"]["rows"], [{
+            "name": "Blight", "spell_id": 9, "total": 3, "begun": 5, "completed": 2, "by": [
+                {"name": "Bob", "id": 2, "total": 2, "with": {}, "on": {}},
+                {"name": "Ann", "id": 1, "total": 1, "with": {"Cleanse": 1}, "on": {"Bob": 1}}]}])
+        self.assertEqual(out["data"]["totals"], {"rows": 3})
+        self.assertIn(tables.STOPPED_NOTE, out["notes"])
+        d = self.table({"entries": [{"entries": []}], "totalTime": 9}, "Interrupts")["data"]
+        self.assertEqual((d["rows"], d.get("error")), ([], None))
+
+    def test_summary(self):
+        ann = {k: self.ANN[k] for k in ("name", "id", "type", "icon", "total")}
+        d = self.table({"totalTime": 90000, "composition": [{**ann, "specs": [{"spec": "Frost", "role": "dps"}]}],
+                        "damageDone": [ann], "healingDone": [], "damageTaken": [{"name": "Melee", "guid": 1, "total": 90}],
+                        "deathEvents": [{**ann, "deathTime": 1000, "ability": {"name": "Melee", "guid": 1}}]},
+                       "Summary")["data"]
+        self.assertEqual((d["players"][0]["role"], d["damage_done"][0]["per_second"]), ("dps", 100.0))
+        self.assertEqual((d["damage_taken_by_ability"][0]["total"], d["deaths"][0]["at_s"]), (90, 1.0))
+
+    def test_unknown_formats_show_no_numbers(self):
+        for kind, data in (("DamageDone", {}), ("DamageDone", {"entries": [{"name": "Ann", "id": 1}]}),
+                           ("DamageDone", {"entries": ["x"]}), ("Buffs", {"auras": [{"name": "A"}]}),
+                           ("Resources", {"resources": [{"name": "Mana"}]}), ("Interrupts", {"entries": [{}]}),
+                           ("Survivability", {"actortotals": [1]}), ("Threat", {"entries": []}),
+                           ("Summary", {"composition": [{"name": "Ann", "specs": 3}]}),
+                           ("Deaths", {"entries": [{"name": "Ann", "timestamp": 1, "fight": 99}]})):
+            with self.subTest(kind=kind, data=data):
+                d = self.table(data, kind)["data"]
+                self.assertIn("not in a format", d["error"])
+                self.assertNotIn("rows", d)
+
+    def test_arguments(self):
+        d = self.table({"entries": [], "totalTime": 1}, source="ann", target="4", ability="fireball",
+                       enemies=True, filter_=" type = 'cast' ", source_auras="1,2", until_deaths=2,
+                       fights="kills")["data"]
+        self.assertEqual((d["rows"], d["totals"]), ([], {}))
+        want = {"side": "Enemies", "source": 1, "target": 4, "ability": 133, "filter": "type = 'cast'",
+                "sourceAuras": "1,2", "deaths": 2}
+        self.assertEqual(d["filters"], want)
+        self.assertEqual({k: self.sent[k] for k in want}, want)
+
+    def test_refused_before_the_table_is_asked_for(self):
+        for kw in ({"fights": ""}, {"source": "Nobody"}, {"view": "sideways"}):
+            with self.subTest(kw):
+                self.assertIn("error", self.table({}, **kw)["data"])
+                self.assertLessEqual(self.queries, 1)
+        a = self.api(report_answer(report(archiveStatus={"isArchived": True, "isAccessible": False})))
+        a.cache.purge_all()
+        self.assertIn("archived", tables.logs_table(self.cfg, CODE, fights="3", api=a)["data"]["error"])
+
+    def test_long_table_is_cut(self):
+        rows = [{**self.ANN, "id": i, "total": i} for i in range(1, 51)]
+        out = self.table({"entries": rows, "totalTime": 1})
+        self.assertEqual((out["truncated"], len(out["data"]["rows"]), out["data"]["rows_in_all"]),
+                         (True, tables.ROWS, {"rows": 50}))
+        self.assertEqual(out["data"]["totals"]["rows"], sum(range(1, 51)))
+        self.assertEqual(len(self.table({"entries": rows, "totalTime": 1}, full=True)["data"]["rows"]), 50)
+
+    def test_probe_reads_every_kind_once(self):
+        n = len(tables.TYPES) + 2
+        api = self.api(report_answer(report()), *[table_answer({"entries": [1], "totalTime": 5})] * n)
+        rows = probe.read_tables(api, refs.parse(CODE), "")
+        self.assertEqual((len(rows), rows[1]["points"], rows[1]["keys"]),
+                         (n + 1, 2, {"entries": "list[1]", "totalTime": "int"}))
+        self.assertEqual(self.queries, n + 1)
+
+    def test_probe_call(self):
+        for bad in (("logs_nothing", []), ("logs_report", ["link=x"]), ("logs_report", ["report"])):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                probe.call(self.cfg, *bad)
+        with mock.patch.object(reports, "logs_report", return_value={}) as f:
+            probe.call(self.cfg, "logs_report", [f"report={CODE}", "trash=true"])
+        f.assert_called_once_with(self.cfg, CODE, True, False, False)
 
 
 class TestCredentials(unittest.TestCase):

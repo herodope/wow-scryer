@@ -1,8 +1,10 @@
 """Live checks of the Warcraft Logs API, run by the user from the repo root.
 
     python -m scryer.modules.logs.probe set-client      store the API client (asks for it)
-    python -m scryer.modules.logs.probe forget-client   delete it, the files `run` wrote and the ledger
+    python -m scryer.modules.logs.probe forget-client   delete it and everything stored from the API
     python -m scryer.modules.logs.probe status          what logs_status returns (one query)
+    python -m scryer.modules.logs.probe call TOOL [name=value ...]   run a logs tool
+    python -m scryer.modules.logs.probe tables --report URL [--fight N]
     python -m scryer.modules.logs.probe run [--host H] [--report URL]
 
 `run` sends up to five small queries and writes data_root/logs/probe.json (the
@@ -11,6 +13,10 @@ how many fights the report has and which raid zone it is of) and data_root/logs/
 arguments and descriptions, which carry the point labels). Neither holds a
 token, a secret or anything else from the report.
 
+`tables` reads each kind of table for one fight (the last boss attempt unless
+--fight names one), prints its cost and top-level keys, and leaves the tables in
+the cache.
+
 The API documentation names www.warcraftlogs.com only, and that is the default
 whatever site a report link is on. --host tries another Warcraft Logs host.
 """
@@ -18,14 +24,20 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import inspect
 import json
 import re
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+from typing import get_type_hints
 
 from scryer.core import config as config_mod
+from scryer.core import registry
+from scryer.modules import logs
+from scryer.modules.logs import access, cache
 from scryer.modules.logs import client as client_mod
-from scryer.modules.logs import credentials, ledger, refs, status
+from scryer.modules.logs import credentials, ledger, refs, reports, status, tables
 
 _REF = "name kind ofType { name kind ofType { name kind ofType { name kind } } }"
 SCHEMA = f"""query {{ __schema {{ queryType {{ name }} mutationType {{ name }}
@@ -98,11 +110,51 @@ def run(client: client_mod.Client, out: Path, report: refs.ReportRef | None) -> 
 
 
 def forget(out: Path) -> list[str]:
-    """Deletes what `run` wrote and the point ledger; the names of the files deleted."""
-    gone = [n for n in (*FILES, ledger.FILE.name) if (out / n).is_file()]
+    """Deletes all that is stored from the API; the names of the files deleted."""
+    gone = [n for n in (*FILES, ledger.FILE.name, cache.FILE.name) if (out / n).is_file()]
     for n in gone:
         (out / n).unlink()
     return gone
+
+
+def call(cfg, tool: str, pairs: list[str]) -> dict:
+    """The answer of a logs tool, its arguments given as name=value."""
+    host = registry.ToolHost("logs", SimpleNamespace(config=cfg))
+    logs.register(host)
+    fns = {t.name: t.fn for t in host.tools}
+    if tool not in fns:
+        raise ValueError(f"no tool {tool!r}; the tools are {', '.join(fns)}")
+    types, args = get_type_hints(fns[tool]), {}
+    for pair in pairs:
+        name, eq, value = pair.partition("=")
+        if not eq or name not in inspect.signature(fns[tool]).parameters:
+            raise ValueError(f"{pair!r} is not name=value for {tool}"
+                             f"{inspect.signature(fns[tool])}")
+        if types[name] is bool:
+            args[name] = value.strip().lower() in ("true", "1", "yes")
+        else:
+            args[name] = types[name](value)
+    return fns[tool](**args)
+
+
+def read_tables(api: access.Api, ref: refs.ReportRef, fight: str) -> list[dict]:
+    """Reads each kind of table once; what each cost and its top-level keys."""
+    report = reports.load(api, ref)
+    fights = reports.pick_fights(report, fight, ref.fight or "last")
+    out = [{"table": "report", "points": api.points}]
+    for kind, view in [(t, "Default") for t in tables.TYPES] + [("DamageDone", "Ability"),
+                                                                 ("DamageDone", "Target")]:
+        before = api.points
+        try:
+            got = tables.fetch(api, ref, report, fights, {**tables.DEFAULTS, "type": kind, "view": view})
+        except access.LogsError as exc:
+            out.append({"table": f"{kind}/{view}", "failed": str(exc)})
+            continue
+        spent = None if api.points is None or before is None else round(api.points - before, 2)
+        out.append({"table": f"{kind}/{view}", "points": spent, "keys": {
+            k: f"{type(v).__name__}[{len(v)}]" if isinstance(v, (list, dict)) else type(v).__name__
+            for k, v in got.items()}})
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -110,7 +162,13 @@ def main(argv: list[str] | None = None) -> int:
                                  description="Live checks of the Warcraft Logs API.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("set-client", help="store the API client in the Windows Credential Manager")
-    sub.add_parser("forget-client", help="delete the stored API client, the probe's files and the ledger")
+    sub.add_parser("forget-client", help="delete the stored API client and everything stored from the API")
+    c = sub.add_parser("call", help="run a logs tool and print its answer")
+    c.add_argument("tool")
+    c.add_argument("args", nargs="*", metavar="name=value")
+    t = sub.add_parser("tables", help="read each kind of table for one fight (about 17 queries)")
+    t.add_argument("--report", required=True, help="a report link or code")
+    t.add_argument("--fight", default="", help="a fight ID (default: the link's, else the last boss attempt)")
     sub.add_parser("status", help="sign-in state, points left and stored files (one query)")
     r = sub.add_parser("run", help="query the live API and record what it answers")
     r.add_argument("--host", default=client_mod.API_HOST)
@@ -134,6 +192,17 @@ def main(argv: list[str] | None = None) -> int:
             out = status.logs_status(config_mod.load().data_root)
             print(json.dumps(out, indent=2))
             return 0 if out["data"].get("live") else 1
+        if args.cmd == "call":
+            out = call(config_mod.load(), args.tool, args.args)
+            print(json.dumps(out, indent=2))
+            return 1 if "error" in out["data"] else 0
+        if args.cmd == "tables":
+            cfg = config_mod.load()
+            api = access.Api(cfg.data_root, cfg.logs_cache_mb)
+            for row in read_tables(api, refs.parse(args.report), args.fight):
+                print(json.dumps(row))
+            print(json.dumps({"queries": api.sent, "points_spent": api.points}))
+            return 0
         stored = credentials.load()
         if stored is None:
             print("No API client stored: run set-client first.", file=sys.stderr)
@@ -142,8 +211,7 @@ def main(argv: list[str] | None = None) -> int:
         root = Path(config_mod.load().data_root)
         out = root / "logs"
         found = run(client_mod.Client(*stored, host=args.host, ledger=ledger.Ledger(root)), out, report)
-    except (client_mod.ApiError, credentials.CredentialError, refs.RefError,
-            config_mod.ConfigError) as exc:
+    except (*access.ERRORS, config_mod.ConfigError, ValueError) as exc:
         print(f"probe: {exc}", file=sys.stderr)
         return 1
     print(json.dumps({k: v for k, v in found.items() if k not in ("limits", "zones")}, indent=2))

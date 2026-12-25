@@ -40,12 +40,14 @@ MODULE_ENV_PREFIX = "SCRYER_MODULE_"
 _TRUE, _FALSE = ("true", "1", "yes", "on"), ("false", "0", "no", "off")
 DEFAULT_WTL_URL = "http://localhost:5080"
 DEFAULT_PROFILE = "default"
+DEFAULT_LOGS_CACHE_MB = 200
 
 _PATH_KEYS = ("data_root", "client", "python", "luacheck", "projects_root", "findings")
 _STR_KEYS = ("wtl_url", "profile")
 _BOOL_KEYS = ("hotfix_auto_capture",)
+_INT_KEYS = ("logs_cache_mb",)
 _TABLE_KEYS = ("modules",)
-KNOWN_KEYS = frozenset(_PATH_KEYS + _STR_KEYS + _BOOL_KEYS + _TABLE_KEYS + ("interface",))
+KNOWN_KEYS = frozenset(_PATH_KEYS + _STR_KEYS + _BOOL_KEYS + _INT_KEYS + _TABLE_KEYS + ("interface",))
 
 
 class ConfigError(Exception):
@@ -70,6 +72,7 @@ class Config:
     warnings: tuple[str, ...] = field(default=())
     modules_from_env: frozenset[str] = field(default=frozenset())  # switched by SCRYER_MODULE_*
     hotfix_auto_capture: bool = False   # capture DBCache.bin on every Scryer call (opt-in)
+    logs_cache_mb: int = DEFAULT_LOGS_CACHE_MB  # Warcraft Logs answers kept on disk; 0 = none
 
 
 def env_value(env: Mapping[str, str], key: str) -> str | None:
@@ -198,6 +201,9 @@ def from_dict(raw: dict, *, path: Path | None = None, found_by: str = "dict",
     auto_capture = raw.get("hotfix_auto_capture", False)
     if not isinstance(auto_capture, bool):
         raise ConfigError("hotfix_auto_capture must be true or false")
+    cache_mb = raw.get("logs_cache_mb", DEFAULT_LOGS_CACHE_MB)
+    if isinstance(cache_mb, bool) or not isinstance(cache_mb, int) or cache_mb < 0:
+        raise ConfigError("logs_cache_mb must be a whole number of megabytes, 0 or more")
     env_auto = (env_value(env, AUTO_CAPTURE_ENV) or "").lower()
     if env_auto in _TRUE or env_auto in _FALSE:
         auto_capture = env_auto in _TRUE
@@ -221,4 +227,5 @@ def from_dict(raw: dict, *, path: Path | None = None, found_by: str = "dict",
         warnings=tuple(warnings),
         modules_from_env=frozenset(from_env),
         hotfix_auto_capture=auto_capture,
+        logs_cache_mb=cache_mb,
     )
