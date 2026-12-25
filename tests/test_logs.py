@@ -23,8 +23,10 @@ SECRET, TOKEN = "s3cr3t-value", "t0ken-value"
 
 
 class TestModule(unittest.TestCase):
-    def test_parked(self):
-        self.assertEqual(registry.discover().modules["logs"].state, "parked")
+    def test_active(self):
+        reg = registry.discover()
+        registry.collect_tools(reg, SimpleNamespace(config=None, config_error=None))
+        self.assertEqual((reg.modules["logs"].state, reg.modules["logs"].reason), ("active", ""))
 
     def test_register(self):
         host = registry.ToolHost("logs", SimpleNamespace(config=None, config_error="no config"))

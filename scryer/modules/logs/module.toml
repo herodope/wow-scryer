@@ -1,9 +1,9 @@
 name = "logs"
 version = "0.0.1"
-status = "parked"
-description = "Combat logs: the user's own WoWCombatLog files read locally, and Warcraft Logs reports through its v2 API with the user's own API client"
+status = "active"
+description = "Warcraft Logs reports through its v2 API with the user's own API client: fights, players and the site's tables, kept in data_root as its terms allow"
 requires = ["data"]
-tools = []
-skills = []
+tools = ["logs_status", "logs_report", "logs_table", "logs_cache_purge"]
+skills = ["logs"]
 binaries = []
 long_running = false

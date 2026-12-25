@@ -66,7 +66,7 @@ serve`. Its options reach the server as environment variables, which win over
 | `data_root` (no default; unset means `%LOCALAPPDATA%\scryer`) | `SCRYER_DATA_ROOT` |
 | `client` (no default; unset means `scryer.toml` or auto-detect) | `SCRYER_CLIENT` |
 | `hotfix_auto_capture` (default off) | `SCRYER_HOTFIX_AUTO_CAPTURE` = `true` or `false` |
-| `module_api`, `module_data`, `module_extract`, `module_kb` (default on), `module_addon` (default off) | `SCRYER_MODULE_<NAME>` = `true` or `false` |
+| `module_api`, `module_data`, `module_extract`, `module_kb`, `module_market`, `module_characters`, `module_sim`, `module_logs` (default on), `module_addon` (default off) | `SCRYER_MODULE_<NAME>` = `true` or `false` |
 
 An empty value, or a `${...}` placeholder left unsubstituted, counts as unset
 (`scryer/core/config.py`, `env_value`). Optional path options carry no
@@ -76,9 +76,10 @@ Claude Desktop shows its generic warning that an extension gets access to
 everything on the computer for any extension not verified by Anthropic. The
 server runs as an ordinary process with the user's rights. Its tools read the
 data folder, the client folder and the shipped `api.db`, write only
-inside the data folder (`kb.sqlite`, the diff cache in `cache\extract\`),
-plus addon projects and the client AddOns folder when the addon module is on,, and reach the network only at the configured WTL address
-(`wtl_url`, default localhost). Doctor reports a bundle as `scryer
+inside the data folder (such as `kb.sqlite` and the diff cache in `cache\extract\`),
+plus addon projects and the client AddOns folder when the addon module is on, and
+reach the network only at the configured WTL address (`wtl_url`, default
+localhost) and, for the logs tools, at `www.warcraftlogs.com`. Doctor reports a bundle as `scryer
 install: Claude Desktop extension`; addon projects and `scryer sync` need a clone.
 
 Check the manifest with `npx @anthropic-ai/mcpb validate <unpacked>/manifest.json`.

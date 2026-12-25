@@ -26,10 +26,13 @@ World of Warcraft: Forever addon development and game data:
 - gear sims on [wowsims/forever](https://www.wowsims.com/forever/), built
   from source on your machine: sim a set or your character, stat weights,
   item comparisons, your next upgrades, full gear optimization
+- [Warcraft Logs](https://www.warcraftlogs.com) reports through its API, with
+  your own API client: a report's fights and players, and the site's damage,
+  healing, deaths, buffs and other tables for the fights you pick
 - tools return the relevant slice, not whole reference documents
 
-Windows only. One MCP server (`scryer`) with 37 tools in eight modules (api,
-data, extract, addon, kb, market, characters, sim), six skills, and the
+Windows only. One MCP server (`scryer`) with 42 tools in nine modules (api,
+data, extract, addon, kb, market, characters, sim, logs), seven skills, and the
 `scryer` command line.
 
 ## How it fits together
@@ -46,6 +49,7 @@ flowchart LR
     client["Your WoW Forever<br/>client files"]
     addons["Your auction and<br/>character addons'<br/>saved data"]
     refs["WoWDBDefs<br/>TACTKeys · listfile"]
+    wcl["Warcraft Logs API"]
   end
 
   subgraph SYNC["② scryer sync, on your machine"]
@@ -64,10 +68,11 @@ flowchart LR
     kbdb[("kb.sqlite<br/>verified facts")]
     mktdb[("market.sqlite<br/>auction prices")]
     chars[("characters/<br/>profiles")]
+    logdb[("cache.sqlite<br/>Warcraft Logs answers")]
     simbin[("wowsims/forever<br/>+ bisrun, built<br/>by scryer sim build")]
   end
 
-  subgraph MCP["④ scryer MCP server · 37 tools"]
+  subgraph MCP["④ scryer MCP server · 42 tools"]
     direction TB
     api["<b>api</b><br/>lookup, secrets, rules, scan"]
     extract["<b>extract</b><br/>patch and hotfix diffs"]
@@ -77,6 +82,7 @@ flowchart LR
     market["<b>market</b><br/>prices, history, movers"]
     characters["<b>characters</b><br/>gear, bags, bank, talents"]
     sim["<b>sim</b><br/>sims, weights, optimize"]
+    logs["<b>logs</b><br/>reports, fight tables"]
   end
 
   agent(["⑤ Claude Code<br/>Claude Desktop<br/>any MCP client"])
@@ -97,6 +103,8 @@ flowchart LR
   chars --> characters
   chars --> sim
   simbin --> sim
+  wcl -. "read on request" .-> logdb
+  logdb --> logs
 
   MCP --> agent
 ```
@@ -114,6 +122,8 @@ flowchart LR
 - for gear sims: about 800 MB in the data folder for the sim, Go and protoc,
   which `scryer sim build --setup-toolchains` downloads and builds once
   (79 s on one machine; INSTALL.md step 7)
+- for Warcraft Logs reports: your own Warcraft Logs API client (INSTALL.md
+  step 8)
 
 ## Install
 
@@ -145,8 +155,8 @@ work without it. Details in [INSTALL.md](INSTALL.md#6-extract-your-build-game-da
 | | Claude Code (CLI, IDE, or Desktop's Code tab) | Claude Desktop Chat tab |
 |---|---|---|
 | Install | plugin `scryer@wow-scryer`, from the clone | extension `scryer-<version>.mcpb` |
-| MCP tools | all 37 | all 37; addon project tools off by default |
-| Skills | `scryer:api`, `scryer:data`, `scryer:addon`, `scryer:patches`, `scryer:market`, `scryer:sim` | uploaded `scryer-*.zip` |
+| MCP tools | all 42 | all 42; addon project tools off by default |
+| Skills | `scryer:api`, `scryer:data`, `scryer:addon`, `scryer:patches`, `scryer:market`, `scryer:sim`, `scryer:logs` | uploaded `scryer-*.zip` |
 | Per-addon rules, agents, hooks | yes | no |
 | `scryer` command, `scryer sync` | yes, from the clone | no; use a clone |
 

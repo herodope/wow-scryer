@@ -26,7 +26,8 @@ folders only administrators may change. `scryer doctor` warns when it runs as ad
 | about 800 MB of disk in the data folder | gear sims (optional) | step 7 downloads and builds the sim there |
 
 API answers work right after step 4. Game data and patch diffs work after
-step 6, once you have extracted a build. Gear sims work after step 7.
+step 6, once you have extracted a build. Gear sims work after step 7, Warcraft
+Logs reports after step 8.
 
 ## 2. Get Scryer
 
@@ -82,7 +83,7 @@ Or, inside a Claude Code session: `/plugin marketplace add <clone path>`, then
 
 Restart Claude Code. `/mcp` lists `plugin:scryer:scryer` as connected, and
 the skills show as `scryer:api`, `scryer:data`, `scryer:addon`,
-`scryer:patches`, `scryer:market` and `scryer:sim`. The plugin is read in place from the clone, so `git pull`
+`scryer:patches`, `scryer:market`, `scryer:sim` and `scryer:logs`. The plugin is read in place from the clone, so `git pull`
 updates it at the next session start.
 
 - Add the marketplace from your clone, not from GitHub. A GitHub marketplace
@@ -235,7 +236,29 @@ After a `git pull` that moves the sim's pin or changes the harness, `scryer
 doctor` reports `sim build` as stale; run `scryer sim build` (the toolchains
 stay in place). Sim results saved on the old sim then read as stale.
 
-## 8. Check the install
+## 8. Warcraft Logs (optional)
+
+The logs tools read reports through the Warcraft Logs API with your own API
+client. Personal, non-commercial use; the terms and what Scryer keeps are in
+[docs/modules/logs.md](docs/modules/logs.md#api-terms).
+
+1. In your Warcraft Logs account's API settings, create a client. It gives you
+   a client ID and a secret.
+2. Store them, from the clone. The secret is not shown while you paste it, and
+   both go into the Windows Credential Manager, never into a file:
+
+   ```powershell
+   python -m scryer.modules.logs.probe set-client
+   python -m scryer.modules.logs.probe status
+   ```
+
+   `status` should show `"signed_in": true` and your hourly points. Never paste
+   the secret into a chat.
+
+`python -m scryer.modules.logs.probe forget-client` deletes the client and
+everything stored from the API.
+
+## 9. Check the install
 
 ```powershell
 scryer doctor

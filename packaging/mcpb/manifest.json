@@ -3,7 +3,7 @@
   "name": "scryer",
   "display_name": "Scryer (WoW Forever)",
   "version": "0.0.1",
-  "description": "Grounded WoW Forever tools: exact UI API answers, game data from your own client extraction, patch diffs, verified facts, auction prices from your auction addons, your characters and local gear sims.",
+  "description": "Grounded WoW Forever tools: exact UI API answers, game data from your own client extraction, patch diffs, verified facts, auction prices from your auction addons, your characters, local gear sims and Warcraft Logs reports.",
   "long_description": "Scryer answers World of Warcraft: Forever questions from Blizzard's API documentation, FrameXML and the secret-value rules, and from game data you extracted from your own client with Scryer's pipeline. It ships no game data. Develop addons in Claude Code; this extension gives the Chat tab the tools. Runs on your own Python 3.12+ with the mcp package installed.",
   "author": {
     "name": "herodope"
@@ -27,6 +27,7 @@
         "SCRYER_MODULE_MARKET": "${user_config.module_market}",
         "SCRYER_MODULE_CHARACTERS": "${user_config.module_characters}",
         "SCRYER_MODULE_SIM": "${user_config.module_sim}",
+        "SCRYER_MODULE_LOGS": "${user_config.module_logs}",
         "SCRYER_MODULE_ADDON": "${user_config.module_addon}"
       }
     }
@@ -96,6 +97,12 @@
       "type": "boolean",
       "title": "Gear sims",
       "description": "sim_gear, sim_weights, sim_compare, sim_upgrades, sim_optimize and saved sim results, on wowsims/forever built locally (run scryer sim build --setup-toolchains once). Needs the characters tools.",
+      "default": true
+    },
+    "module_logs": {
+      "type": "boolean",
+      "title": "Warcraft Logs",
+      "description": "logs_status, logs_report, logs_table, logs_cache_purge: Warcraft Logs reports through its API. Needs your own Warcraft Logs API client, stored once from a clone of Scryer; the only tools that call a website.",
       "default": true
     },
     "module_addon": {

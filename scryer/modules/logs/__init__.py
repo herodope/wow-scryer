@@ -1,4 +1,4 @@
-"""logs module (parked: the registry does not call register). See docs/modules/logs.md.
+"""logs module: Warcraft Logs reports through its API. See docs/modules/logs.md.
 
     refs.py         Warcraft Logs report links and codes
     client.py       query guard, OAuth token, GraphQL POST
@@ -37,7 +37,8 @@ def register(host) -> None:
         return with_config(lambda c: status.logs_status(c.data_root, cache_mb=c.logs_cache_mb))
 
     @host.tool("logs_report", title="Warcraft Logs report", open_world=True, description=(
-        "A Warcraft Logs report by its link or code: title, zone, times, boss fights (id, kill, "
+        "A Warcraft Logs report by its link or code; call it for any warcraftlogs.com link and never "
+        "fetch the site's pages. Title, zone, times, boss fights (id, kill, "
         "duration, boss health at a wipe), players, pets and NPCs with the IDs the other logs tools "
         "take. trash=true adds the trash fights. About 1 point, then kept: refresh=true reads it "
         "again (a report still being uploaded is read again after 5 minutes by itself)."))

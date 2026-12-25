@@ -1,14 +1,12 @@
 # logs module
 
-Combat logs from two sources: the client's own `WoWCombatLog` files, read
-locally, and Warcraft Logs reports through its v2 API with the user's own API
-client. The module is **parked**: Claude sees none of its tools and it has no
-skill. Its tools run from the command line:
+Warcraft Logs reports through its v2 API, with the user's own API client. Set
+it up once: make a client in your Warcraft Logs account's API settings, then
+store it with `python -m scryer.modules.logs.probe set-client` from the Scryer
+folder. The skill is `scryer:logs`.
 
-```
-python -m scryer.modules.logs.probe call logs_report "report=<report link>"
-python -m scryer.modules.logs.probe call logs_table "report=<report link>" fights=last type=Healing
-```
+The module can also index the client's own `WoWCombatLog` files, but no tool
+reads them yet.
 
 | Tool | Answers |
 |---|---|
@@ -16,6 +14,13 @@ python -m scryer.modules.logs.probe call logs_table "report=<report link>" fight
 | `logs_report` | a report's boss fights, players, pets and NPCs, with their IDs |
 | `logs_table` | one of the site's tables for chosen fights, with the site's own filters |
 | `logs_cache_purge` | deletes the kept answers of one report, or all |
+
+They also run from the command line, from the Scryer folder:
+
+```
+python -m scryer.modules.logs.probe call logs_report "report=<report link>"
+python -m scryer.modules.logs.probe call logs_table "report=<report link>" fights=last type=Healing
+```
 
 | File | Holds |
 |---|---|
