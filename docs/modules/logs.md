@@ -56,6 +56,11 @@ Measured on eight Forever 1.60.1 logs (12 to 220 MB, 105 encounters):
   The log carries a name for each. `DungeonEncounter` (build 71542) names 5 of
   the 9 Barrow Deeps encounters.
 
+Measured on one log and the Warcraft Logs report made from it (8 boss attempts):
+IDs, order and results agree, starts to the millisecond and durations within
+15 ms. Match them by encounter ID, not by name: 3485 is "Torment of the Sayaad"
+in the log and "Ravus and Darlissa" in the report.
+
 A last line without a line end is still being written and is left out. An
 encounter with no `ENCOUNTER_END` has `end`, `kill` and `duration_ms` = None.
 `Index.known` is false for a log version whose fields were not measured.
