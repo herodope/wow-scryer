@@ -106,7 +106,7 @@ builds.
 bisrun -base <preset>.json [-workers N] < jobs.jsonl
 bisrun bulk -base <preset>.json [-workers N] < request.json
 bisrun weights -base <preset>.json < request.json
-bisrun preset <setup>.siml
+bisrun preset <setup>.siml [<build>.siml | .build.json | .gear.json | .apl.json ...]
 bisrun tables [<preset>.json ...]
 ```
 
@@ -186,16 +186,19 @@ block value 54), 180 s with 5 s variation, execute phases at 20% and 35%, in
 Hyjal Summit with its area types; what the setup's own encounter section sets
 wins. A new spec needs that JSON plus a spec file (see [Specs](#specs)).
 
-`preset` takes a build as a second file and lays it over the first setup the
-way the site does when a build is loaded (`ui/app/preset_utils.ts`
+`preset` lays each further file over the first setup in turn. A build goes over
+it the way the site does when a build is loaded (`ui/app/preset_utils.ts`
 `makePresetSettingsHelper`, `applyBuild`): what the build states replaces the
 setup's, whole message by whole message (gear, talents, rotation, consumables,
 each buff group), and race, professions, buffs, debuffs and encounter it leaves
 out stay the setup's. The spec options are one message, so an option the build
 leaves out is unset, not the setup's. A build with its own encounter is refused.
-A build is a `.siml` file or one of the site's `.build.json` files, which may be
-named by its path in the sim checkout. `in_front_of_target` comes from a JSON
-build and not from a `.siml` one, as on the site.
+A build is a `.siml` file or one of the site's `.build.json` files.
+`in_front_of_target` comes from a JSON build and not from a `.siml` one, as on the
+site. One of the site's preset gear (`.gear.json`) or rotation (`.apl.json`) files
+replaces the gear or the rotation alone, and is read strictly: a field the sim
+does not know is an error. Any of them may be named by its path in the sim
+checkout.
 siml itself cannot do this: two `use` files that both hold a section are an
 error.
 
@@ -220,7 +223,16 @@ expansion is `apls/default.apl.siml` with its variables unchanged.
 over `sv_hunter.siml`. Upstream has no `defaults.siml` for the warlock:
 `config/presets/warlock.siml` holds the reaction time and channel clip delay the
 site starts a warlock with, and upstream's `builds/aff_wrack.build.json` states
-the rest except the encounter, which is the site's default fight.
+the rest except the encounter, which is the site's default fight. Upstream has no
+`.siml` at all for the warrior: its defaults are in TypeScript
+(`ui/specs/warrior/dps/presets.ts`, `../shared/presets.ts`) and its gear and
+rotations in JSON. `config/presets/fury_warrior.siml` restates the talents,
+options, consumables, buffs and debuffs the site starts in, and upstream's
+`bis_fury.gear.json` and `fury.apl.json` go over it. The site starts with a simple
+rotation; for its default toggles (Sunder Help, Overpower, Rend, Stance Dance and
+Hamstring on, Recklessness and the book ranks off) the expansion is
+`fury.apl.json` unchanged. After moving `SIM_PIN`, compare the `.siml` with
+`presets.ts`: a change there does not show in a regenerated preset.
 `config/presets/prot_paladin.siml`, `config/presets/shadow_priest.siml` and
 `config/presets/enh_shaman.siml` use their spec's `defaults.siml` unchanged; the
 priest's and the shaman's hold a written-out APL.
@@ -234,6 +246,7 @@ scryer sim preset sv_hunter.siml mm_hunter.siml > mm_hunter.json
 scryer sim preset warlock.siml ui/specs/warlock/dps/builds/aff_wrack.build.json > aff_warlock.json
 scryer sim preset shadow_priest.siml > shadow_priest.json
 scryer sim preset enh_shaman.siml > enh_shaman.json
+scryer sim preset fury_warrior.siml ui/specs/warrior/dps/gear_sets/bis_fury.gear.json ui/specs/warrior/dps/apls/fury.apl.json > fury_warrior.json
 ```
 
 Go's JSON output varies its whitespace from run to run, so compare a
@@ -289,6 +302,7 @@ and not plate only for a class without plate); `sim_compare` and `close-calls` d
 | `aff_warlock` | `warlock.siml` + upstream's `aff_wrack.build.json` (Affliction, Wrack) | two-hander, or one-hander and held item | `warlock_v1` | `dps` | trinkets, main hand, off hand, wand | `t05` (Deathmist), on |
 | `shadow_priest` | priest `defaults.siml` (Shadowform, Mind Flay) | two-hander, or one-hander and held item | `priest_v1` | `dps` | trinkets, main hand, off hand, wand | `t05` (Virtuous, the damage pieces), on |
 | `enh_shaman` | shaman enhancement `defaults.siml` (Windfury Weapon, Stormstrike, Maelstrom Weapon) | two-hander | `shaman_v1` | `dps` | trinkets, two-hander, totem | `t05` (The Five Thunders, the melee pieces), on |
+| `fury_warrior` | `fury_warrior.siml` + upstream's `bis_fury.gear.json` and `fury.apl.json` (Bloodthirst, dual wield) | a one-hander in each hand | `warrior_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Heroism, the damage pieces), on |
 
 A set toggle leaves a set in or out of the items the optimizer and
 `sim_compare`'s `top_n` consider: `sets={"t05": "off"}` on the MCP tools,
@@ -556,8 +570,8 @@ Objectives: `tps`, `dps`, `dtps` (ties broken by TMI), `tmi` (ties broken by
 DTPS), `dtps_min_hp:<N>` (DTPS plus 0.1 per HP below N).
 
 The optimizer and the comparisons enforce what the sim does not, over every
-slot of the set: a unique item is worn once, no off-hand item is worn beside
-a two-hander, and a limit category's items are worn up to the category's count
+slot of the set: a unique item is worn once, a main-hand or off-hand weapon goes
+only in its own hand, no off-hand item is worn beside a two-hander, and a limit category's items are worn up to the category's count
 (707 Pix Xizzix trinkets and 710 Watchers signets: one; 708 Artisan's Tier,
 legs, hands, shoulders and feet: see below).
 The count is the rules profile's `limit_quantity` for the category, else the
@@ -582,7 +596,7 @@ tables`), read from the class and spec of the spec's preset.
 
 | Key | Holds |
 |---|---|
-| `label`, `preset`, `preset_source`, `character` | name, preset JSON, the `.siml` it is made from (or a list: a setup, then the build laid over it), the exporter's class and spec and, optionally, a `talent` (`name`, `tree`, `index`) the rotation needs: a character without it is not matched |
+| `label`, `preset`, `preset_source`, `character` | name, preset JSON, the `.siml` it is made from (or a list: a setup, then the build, gear or rotation files laid over it), the exporter's class and spec and, optionally, a `talent` (`name`, `tree`, `index`) the rotation needs: a character without it is not matched |
 | `default_rules`, `default_metric` | defaults when a call names none |
 | `[pool]` | `phase`, `max_req_level`, `min_quality`, `min_ilvl`; `main_hand` (`one_hand`, `two_hand`) and `off_hand` (`shield`, `held`, `one_hand`) |
 | `[weights]` | `stats` measured by `sim_weights` and for EP; `unit`, the stat each metric is normalised to and its EP divides by |
@@ -598,7 +612,7 @@ ranged item by ranged weapon type; armor up to the class's heaviest type, so
 an item the sim's db gives no armor type fits every class. Items with a class
 allowlist fit only those classes. The spec file's hands narrow this: prot
 fills a one-hander and a shield, ret and the hunters a two-hander, so polearms
-are in their pools. "Plate only" stays a rules choice (`armor_slots_plate_only`): upstream
+are in their pools, and fury a one-hander in each hand. "Plate only" stays a rules choice (`armor_slots_plate_only`): upstream
 lets paladins wear every armor type.
 
 The pool cache key holds a hash of the spec's `[pool]` choices and its
@@ -702,8 +716,8 @@ data_root, with an invented rules profile and invented characters.
 
 ## Limits
 
-- Seven specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
-  `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`).
+- Eight specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
+  `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`).
   Others need a preset JSON (`scryer sim preset`) and a spec file in `config/specs/`.
 - A one-slot swap does not move between a two-hander and a one-hander with an
   off hand: placing a two-hander beside an off-hand item, or an off-hand item
@@ -764,6 +778,26 @@ data_root, with an invented rules profile and invented characters.
   against 2.52) and crit (3.21 against 2.91) are higher, and
   Spirit (0.03 against 0.28) is lower. The site measured its
   EP on an earlier default build; the cause of each difference is not isolated.
+- `fury_warrior` sims upstream's dual-wield Fury build only (18/33/0: Bloodthirst,
+  Whirlwind and Heroic Strike, with Rend, Overpower and Spearing Strike from
+  Battle Stance). Upstream's Fury two-hander and Arms builds use other talents and
+  rotations and have no preset, and neither does Protection. A Fury character
+  without Dual Wield Specialization is not matched to the spec: the two-hander
+  talents sim 1077 DPS on it against 1185. `spec="fury_warrior"` then sims its gear
+  on the preset's talents.
+- `fury_warrior`'s hit weight stays high past the 8 % cap of special attacks,
+  since white swings with two weapons go on missing: 2.1 attack power per point on
+  the preset gear. +40 rating gains 29 DPS there and +200 gains 80. Below the cap it
+  is worth more: 40 rating off costs 63 DPS. Optimized sets therefore carry hit past
+  8 %, unlike the two-hander specs'.
+- `fury_warrior`'s weights on the preset gear match the site's published EP for
+  that set within 0.1 for Strength, armor penetration, hit, haste and expertise;
+  Agility (1.47 against 1.69) and crit (2.01 against 2.21) are lower. The cause is
+  not isolated.
+- The optimizer changes one weapon at a time. Replayed on a table of 165 simmed
+  weapon pairs with weapons left out at random, that missed the best pair by more
+  than 1 DPS in 6 of 2,000 cases, by 4.8 at most. It may put two copies of a
+  weapon that is not unique in both hands; a character needs both.
 - EP counts no weapon or bow damage: the main hand and ranged slots are
   screened by full sims, and `sim_job_result`'s excluded list, which is by EP,
   understates weapons.

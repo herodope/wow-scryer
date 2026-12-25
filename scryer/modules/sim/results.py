@@ -168,7 +168,7 @@ def summary_md(meta, res):
             if i and g.items[s] == gears[0].items[s] and g.ench.get(s) == gears[0].ench.get(s):
                 cells.append("same")
                 continue
-            en = db().enchant_name(g.ench.get(s), s)
+            en = db().enchant_name(g.ench.get(s), s, g.items[s][0])
             cells.append(f"**{g.item_label(s)}**" + (f" + {en}" if en else "")
                          + f" · {db().sources(g.items[s][0], faction)}")
         lines.append(f"| {SLOT_LABELS[s]} | " + " | ".join(cells) + " |")

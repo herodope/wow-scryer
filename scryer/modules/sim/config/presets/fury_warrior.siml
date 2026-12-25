@@ -1,0 +1,49 @@
+siml 1
+spec dps_warrior
+// Source of fury_warrior.json, with upstream's gear_sets/bis_fury.gear.json and
+// apls/fury.apl.json laid over it: the setup the site starts a DPS warrior in.
+// Upstream has no .siml for the warrior; its defaults are in TypeScript
+// (dps/presets.ts and shared/presets.ts), which this file restates: the Fury
+// talents, options, consumables, buffs and debuffs. The site starts with a simple
+// rotation, which it expands in TypeScript (spec.ts simpleRotation) and the sim
+// does not run. For the default toggles (Sunder Help, Overpower, Rend, Stance
+// Dance and Hamstring on, Recklessness and the book ranks off) that expansion is
+// fury.apl.json unchanged. The encounter is the site's default fight.
+//   scryer sim preset fury_warrior.siml ui/specs/warrior/dps/gear_sets/bis_fury.gear.json ui/specs/warrior/dps/apls/fury.apl.json > fury_warrior.json
+talents "30303213102-050530035122100231"
+
+settings:
+  race orc
+  profession1 engineering
+  profession2 blacksmithing
+  reaction_time 150ms 350ms
+  distance_from_target 25
+  default_stance berserker
+  starting_rage 50
+  stance_snapshot
+  use_battle_shout
+  queue_delay 250
+
+consumables:
+  flask flask_of_natural_aggression
+  food smoked_desert_dumplings
+  explosive saf_t_clever_dynamite
+  mh_imbue elemental_sharpening_stone
+  oh_imbue elemental_sharpening_stone
+  extra goblin_sapper_charge, juju_power, juju_might, bogling_root, r_o_i_d_s, dragonbreath_chili
+  elixir elixir_of_the_mongoose
+  resource_pot mighty_rage_potion
+
+buffs:
+  greater_blessing_of_kings
+  greater_blessing_of_might 1
+
+raid_buffs:
+  power_word_fortitude, mark_of_the_wild
+  strength_of_earth_totem 1
+  grace_of_air_totem 1
+  windfury_totem
+  leader_of_the_pack
+
+debuffs:
+  gift_of_arthas, expose_armor, faerie_fire, sunder_armor, curse_of_recklessness

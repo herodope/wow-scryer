@@ -107,11 +107,17 @@ class SimDB:
 
     # --- enchants ------------------------------------------------------------
 
-    def enchant_name(self, effect_id, slot):
-        """The enchant's name as it reads on this slot."""
+    def enchant_name(self, effect_id, slot, iid=None):
+        """The enchant's name as it reads on this slot, and on the item there when
+        given: an off hand can hold a shield or a weapon, and one effectId can be a
+        one-hand and a two-hand enchant."""
         if not effect_id:
             return ""
         cands = self.enchants.get(int(effect_id), [])
+        if iid is not None:
+            fit = next((e for e in cands if self._fits(e, slot, self.item(iid) or {})), None)
+            if fit:
+                return fit["name"]
         want = SLOT_ENCHANT_TYPE.get(slot)
         for e in cands:
             types = [e.get("type")] + list(e.get("extraTypes") or [])
@@ -129,23 +135,23 @@ class SimDB:
         off-hand enchants on those items only, scopes on bows, crossbows and guns.
         One effectId can be several enchants; any of them fitting will do."""
         it = self.item(iid) or {}
-        wt, ranged = it.get("weaponType", 0), it.get("rangedWeaponType", 0)
-        for e in self.enchants.get(int(effect_id), []):
-            if SLOT_ENCHANT_TYPE.get(slot) not in [e.get("type"), *(e.get("extraTypes") or [])]:
-                continue
-            kind = e.get("enchantType", 0)
-            if kind == ENCHANT_TYPE_TWO_HAND and it.get("handType") != HAND_TWO:
-                continue
-            if kind == ENCHANT_TYPE_STAFF and wt != WT_STAFF:
-                continue
-            if (kind == ENCHANT_TYPE_SHIELD) != (wt == WT_SHIELD):
-                continue
-            if (kind == ENCHANT_TYPE_OFF_HAND) != (wt == WT_OFF_HAND):
-                continue
-            if slot == 16 and ranged not in RANGED_SCOPED:
-                continue
-            return True
-        return False
+        return any(self._fits(e, slot, it) for e in self.enchants.get(int(effect_id), []))
+
+    @staticmethod
+    def _fits(e, slot, it):
+        """enchant_fits for one enchants[] entry and one items[] entry."""
+        if SLOT_ENCHANT_TYPE.get(slot) not in [e.get("type"), *(e.get("extraTypes") or [])]:
+            return False
+        wt, kind = it.get("weaponType", 0), e.get("enchantType", 0)
+        if kind == ENCHANT_TYPE_TWO_HAND and it.get("handType") != HAND_TWO:
+            return False
+        if kind == ENCHANT_TYPE_STAFF and wt != WT_STAFF:
+            return False
+        if (kind == ENCHANT_TYPE_SHIELD) != (wt == WT_SHIELD):
+            return False
+        if (kind == ENCHANT_TYPE_OFF_HAND) != (wt == WT_OFF_HAND):
+            return False
+        return slot != 16 or it.get("rangedWeaponType", 0) in RANGED_SCOPED
 
     # --- sources -------------------------------------------------------------
 

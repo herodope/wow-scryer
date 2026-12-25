@@ -69,7 +69,7 @@ this trinket"), start from the character, not the preset:
 ## Specs
 
 - Pass `spec=` on **every** call about a spec other than the default
-  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest` and `enh_shaman`), results aside. Without it a tool sims the default spec,
+  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman` and `fury_warrior`), results aside. Without it a tool sims the default spec,
   and its gear, rules and results do not carry over.
 - `preset` gear is the spec's upstream default set. It ignores the rules, so
   do not compare it with an optimized set as if the optimized set were worse.
@@ -103,6 +103,11 @@ this trinket"), start from the character, not the preset:
   damage, spell penetration and Intellect count for it. Elemental and Restoration
   are not configured. Its hit weight on the preset gear is 0 because that gear is
   at the cap: never read it as "hit is worthless" for gear below it.
+- `fury_warrior` is dual-wield Fury only: Fury with a two-hander, Arms and
+  Protection are not configured, and a Fury warrior without the Dual Wield
+  Specialization talent is refused as the warlock without Wrack is. Hit stays worth
+  about as much as Strength past the 8 % special cap, because white swings with two
+  weapons go on missing: do not tell the user to stop at 8 %.
 
 ## Metrics
 

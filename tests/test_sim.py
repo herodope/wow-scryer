@@ -33,6 +33,11 @@ HAVE_SIM = bool(HAVE_DB and REAL.bisrun.is_file())
 
 WRACK_TALENTS = "25500020135201351-0050203001-05"
 MIND_FLAY_TALENTS = "00530200103-3-50042201251312051"
+FURY_TALENTS = "30303213102-050530035122100231"
+FURY_2H_TALENTS = "30303213032-050500350122110231"
+DALREND = (12940, 12939)    # Dal'Rend's Arms: a main-hand and an off-hand sword
+PERSUADER = 22384       # a one-hander, unique
+FLURRY_AXE = 871        # a one-hander, not unique
 CHARGE = 13937          # Headmaster's Charge, a staff
 TOME = 13353            # Book of the Dead, a held off-hand item
 DAGGER = 13964          # Witchblade, main hand
@@ -56,7 +61,7 @@ TEST_RULES = {"faction": "horde", "race": "RaceUndead", "exclude_limit_categorie
 
 
 def _sources(sd):
-    """The .siml files a spec's preset is made from: a setup, or a setup and a build."""
+    """The files a spec's preset is made from: a setup, and what is laid over it."""
     src = sd["preset_source"]
     return [src] if isinstance(src, str) else src
 
@@ -210,6 +215,21 @@ class SpecFileTest(unittest.TestCase):
         # Upstream ships the Pummeler swap set switched off.
         req = json.loads(harness.preset_path("enh_shaman").read_text(encoding="utf-8"))
         self.assertNotIn("enableItemSwap", req["raid"]["parties"][0]["players"][0])
+
+    def test_fury_wields_a_weapon_in_each_hand(self):
+        from scryer.modules.sim.characters import has_talent
+        sd = harness.load_specs()["fury_warrior"]
+        self.assertEqual((sd["pool"]["main_hand"], sd["pool"]["off_hand"]), (["one_hand"], ["one_hand"]))
+        self.assertTrue({14, 15} <= set(sd["screen_slots"]))
+        self.assertEqual(sd["enchant_options"][14], sd["enchant_options"][15])
+        self.assertEqual(sd["weights"]["unit"], {"Tps": 14, "Dps": 14})     # attack power
+        need = sd["character"]["talent"]
+        self.assertTrue(has_talent(FURY_TALENTS, need))
+        self.assertFalse(has_talent(FURY_2H_TALENTS, need))
+        # Each hand carries a stone.
+        req = json.loads(harness.preset_path("fury_warrior").read_text(encoding="utf-8"))
+        c = req["raid"]["parties"][0]["players"][0]["consumables"]
+        self.assertEqual(c["mhImbueId"], c["ohImbueId"])
 
     def test_a_capped_rating_is_weighed_below_the_cap(self):
         from scryer.modules.sim import weights as W
@@ -469,6 +489,10 @@ class SimDBTest(TempRoot):
         self.assertIn("Bracer", self.db.enchant_name(929, 5))
         self.assertIn("Boots", self.db.enchant_name(929, 9))
         self.assertIn("Shield", self.db.enchant_name(929, 15))
+        # An off hand can hold a weapon, and a one-hander takes no 2H enchant.
+        self.assertEqual(self.db.enchant_name(2563, 15, FLURRY_AXE), "Enchant Weapon - Strength")
+        self.assertEqual(self.db.enchant_name(1897, 14, FLURRY_AXE), "Enchant Weapon - Superior Striking")
+        self.assertEqual(self.db.enchant_name(1897, 14, STAFF), "Enchant 2H Weapon - Lesser Impact")
 
     def test_faction_vendor(self):
         self.assertIn("Mokvar", self.db.sources(GREATHELM, "horde"))
@@ -634,6 +658,10 @@ class TablesTest(TempRoot):
         self.assertEqual(fits(LIBRAM, "sv_hunter"), [])
         self.assertEqual(fits(PREMIER_CHAIN_HEAD, "sv_hunter"), [0])
         self.assertEqual(fits(226976, "sv_hunter"), [])        # plate
+        self.assertEqual(fits(FLURRY_AXE, "fury_warrior"), [14, 15])
+        self.assertEqual([fits(i, "fury_warrior") for i in DALREND], [[14], [15]])
+        self.assertEqual(fits(BLIGHT, "fury_warrior"), [])     # two-handed
+        self.assertEqual(fits(SHIELD, "fury_warrior"), [])
 
     def test_default_rules_suit_the_class(self):
         from scryer.modules.sim import api
@@ -676,6 +704,12 @@ class TablesTest(TempRoot):
         items[14], items[15] = None, (SHIELD, 0)
         self.assertIn("no off hand", lim.placing(items, 14, BLIGHT))
         self.assertIsNone(lim.placing(items, 14, 22332))       # a one-hander
+        # A weapon goes in the hand it is made for: the sim would drop the other one.
+        items[15] = None
+        self.assertIn("main-hand item", lim.placing(items, 15, DALREND[0]))
+        self.assertIn("off-hand item", lim.placing(items, 14, DALREND[1]))
+        self.assertIn("two-hand item", lim.placing(items, 15, BLIGHT))
+        self.assertIsNone(lim.placing(items, 15, FLURRY_AXE))
 
 
 @unittest.skipUnless(HAVE_SIM, "no built sim in the user's data_root")
@@ -735,7 +769,7 @@ class HarnessTest(TempRoot):
         with tempfile.TemporaryDirectory() as tmp:
             build = Path(tmp) / "build" / "presets"
             shutil.copytree(paths.PRESETS_DIR, build)
-            for cls in ("paladin", "hunter", "warlock", "priest", "shaman"):
+            for cls in ("paladin", "hunter", "warlock", "priest", "shaman", "warrior"):
                 part = Path("ui") / "specs" / cls
                 shutil.copytree(REAL.checkout / part, Path(tmp) / "vendor" / "forever" / part)
             for spec, sd in harness.load_specs().items():
@@ -758,6 +792,21 @@ class HarnessTest(TempRoot):
         opts = b["hunter"]["options"]["classOptions"]
         self.assertEqual(opts["petType"], "Raptor")
         self.assertNotIn("petAttackSpeed", opts)        # the setup's, which the build leaves out
+
+    def test_a_gear_file_is_read_strictly(self):
+        src = paths.PRESETS_DIR / "shadow_priest.json"
+        gear = json.loads(src.read_text(encoding="utf-8"))["raid"]["parties"][0]["players"][0]["equipment"]
+        bad = self.root / "x.gear.json"
+        for extra, code in (({}, 0), ({"gems": 1}, 1)):
+            bad.write_text(json.dumps({**gear, **extra}), encoding="utf-8")
+            r = subprocess.run([str(REAL.bisrun), "preset", str(paths.PRESETS_DIR / "warlock.siml"), str(bad)],
+                               capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, code, r.stderr)
+            if code:
+                self.assertIn("gems", r.stderr)
+            else:
+                got = json.loads(r.stdout)["raid"]["parties"][0]["players"][0]["equipment"]
+                self.assertEqual(got["items"][14]["id"], gear["items"][14]["id"])
 
     def test_bad_job_reports_error(self):
         o = harness.one({"name": "x", "tschool": "Nope", "statsOnly": True},
@@ -961,6 +1010,29 @@ class HarnessTest(TempRoot):
         self.assertEqual(Optimizer(ret, parse("dps"), {}, log=lambda m: None)
                          .hand_swaps(Gear.from_preset(ret.base), vec), [])
 
+    def test_a_worn_weapon_can_change_hands(self):
+        from scryer.modules.sim import api
+        from scryer.modules.sim.optimize import Optimizer
+        ctx = api.context("fury_warrior", "test_rules", race="RaceOrc", log=lambda m: None)
+        opt = Optimizer(ctx, parse("dps"), ctx.toggles(None), log=lambda m: None)
+        vec = [0.0] * 39
+        vec[14] = 1.0                                   # attack power
+        g = opt.epgreedy(vec)
+        g.items[14], g.items[15] = (FLURRY_AXE, 0), (PERSUADER, 0)
+        g = ctx.fit_ench(g)
+        self.assertEqual((g.ench[14], g.ench[15]), (1900, 1900))
+        # Every item gets a made-up score, so only the bookkeeping runs.
+        opt.sim = lambda named, iters, seed, **kw: {n: {"Err": "", "Dps": 1.0} for n in named}
+        screen = opt.run_screen(g, vec)
+        self.assertIn((FLURRY_AXE, 0), screen[15])              # not unique: one in each hand
+        self.assertNotIn((PERSUADER, 0), screen[14])            # unique, worn in the off hand
+        self.assertNotIn((PERSUADER, 0), opt.cands_for(14, g, vec, 4))
+        # The two halves of a weapon set are always tried, each in its own hand.
+        for s, iid in zip((14, 15), DALREND):
+            self.assertIn((iid, 0), opt.cands_for(s, g, vec, 4))
+        g.items[15] = (DALREND[1], 0)
+        self.assertIn((PERSUADER, 0), opt.cands_for(14, g, vec, 4))
+
     def test_the_worn_trinket_can_change_slots(self):
         from scryer.modules.sim import api
         from scryer.modules.sim.optimize import Optimizer
@@ -1148,14 +1220,20 @@ class CharacterTest(TempRoot):
         self.put(_export("Io Wane", [], cls="priest", spec="shadow", race="Troll", talents=MIND_FLAY_TALENTS))
         self.assertEqual(api.character_setup("character:io wane")[:3],
                          ("shadow_priest", "RaceTroll", MIND_FLAY_TALENTS))
+        self.put(_export("Una Steelgrip", [], cls="warrior", spec="fury", race="Orc", talents=FURY_TALENTS))
+        self.assertEqual(api.character_setup("character:una steelgrip")[:3],
+                         ("fury_warrior", "RaceOrc", FURY_TALENTS))
+        self.put(_export("Bram Holt", [], cls="warrior", spec="fury", race="Human", talents=FURY_2H_TALENTS))
+        with self.assertRaisesRegex(ValueError, "no local sim spec for fury warrior.*Dual Wield Specialization"):
+            api.character_setup("character:bram holt")
         self.put(_export("Bo Fletch", [], cls="hunter", spec="beast_mastery", race="Orc"))
         with self.assertRaisesRegex(ValueError, "no local sim spec for beast_mastery hunter"):
             api.character_setup("character:bo fletch")
 
     def test_unsupported_class_and_spec(self):
         from scryer.modules.sim import api
-        self.put(_export("Ada Quill", [], cls="warrior", spec="fury", race="Orc"))
-        with self.assertRaisesRegex(ValueError, "no local sim spec for fury warrior"):
+        self.put(_export("Ada Quill", [], cls="warrior", spec="arms", race="Orc"))
+        with self.assertRaisesRegex(ValueError, "no local sim spec for arms warrior"):
             api.character_setup("character:ada quill")
         with self.assertRaisesRegex(ValueError, "is a warrior; spec prot_paladin sims a paladin"):
             api.character_setup("character:ada quill", spec="prot_paladin")

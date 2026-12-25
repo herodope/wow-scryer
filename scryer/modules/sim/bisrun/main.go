@@ -9,6 +9,7 @@
 //	bisrun weights -base config/presets/prot_paladin.json < weights.json
 //	bisrun preset vendor/forever/ui/specs/paladin/protection/defaults.siml > prot_paladin.json
 //	bisrun preset sv_hunter.siml mm_hunter.siml > mm_hunter.json
+//	bisrun preset fury_warrior.siml bis_fury.gear.json fury.apl.json > fury_warrior.json
 //	bisrun tables [preset.json ...] > tables.json
 //
 // A job with targetErrorPct runs Target ± (SimOptions.precision): blocks until the named metric's 95 % ± is at most
@@ -25,9 +26,10 @@
 //
 // The base request is RaidSimRequest protojson, the format upstream's `wowsimcli sim --infile` reads, read strictly.
 // `preset` builds that JSON from a full .siml setup the way the site's individual sim does, without the potions and
-// conjured items the site adds for its APL; a setup whose encounter names no target gets the site's default fight. A
-// second file, .siml or the site's .build.json, is a build, laid over the first setup the way loading it on the site
-// does (layBuild).
+// conjured items the site adds for its APL; a setup whose encounter names no target gets the site's default fight.
+// Each further file is laid over it in turn: a .siml or the site's .build.json is a build, laid over the way loading
+// it on the site does (layBuild); a .gear.json or .apl.json, the site's preset gear and rotation files, replaces the
+// gear or the rotation (layPart).
 //
 // Known behaviour of the sim this harness does not correct:
 //   - ComputeStats GearStats includes base stats plus imbues. Callers subtract an empty-gear baseline; a main hand
@@ -122,8 +124,8 @@ var (
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "preset" {
-		if len(os.Args) != 3 && len(os.Args) != 4 {
-			fail("usage: bisrun preset <defaults.siml> [<build.siml | build.json>]")
+		if len(os.Args) < 3 {
+			fail("usage: bisrun preset <defaults.siml> [<build.siml | .build.json | .gear.json | .apl.json> ...]")
 		}
 		preset(os.Args[2], os.Args[3:]...)
 		return
@@ -679,12 +681,39 @@ func layBuild(s, build *proto.IndividualSimSettings, fromJSON bool) error {
 	return nil
 }
 
+// layPart puts one of the site's preset gear or rotation files over a setup: its JSON is the EquipmentSpec or
+// APLRotation message itself. Reports whether path names such a file. Read strictly: a field this sim does not know
+// fails instead of being dropped.
+func layPart(s *proto.IndividualSimSettings, path string) (bool, error) {
+	var part googleProto.Message
+	switch name := strings.ToLower(path); {
+	case strings.HasSuffix(name, ".gear.json"):
+		s.Player.Equipment = &proto.EquipmentSpec{}
+		part = s.Player.Equipment
+	case strings.HasSuffix(name, ".apl.json"):
+		s.Player.Rotation = &proto.APLRotation{}
+		part = s.Player.Rotation
+	default:
+		return false, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return true, err
+	}
+	return true, protojson.Unmarshal(data, part)
+}
+
 func isJSON(path string) bool { return strings.HasSuffix(strings.ToLower(path), ".json") }
 
 func preset(path string, builds ...string) {
 	sim.RegisterAll()
 	s := readSetup(path)
 	for _, b := range builds {
+		if ok, err := layPart(s, b); err != nil {
+			fail(b + ": " + err.Error())
+		} else if ok {
+			continue
+		}
 		if err := layBuild(s, readSetup(b), isJSON(b)); err != nil {
 			fail(b + ": " + err.Error())
 		}

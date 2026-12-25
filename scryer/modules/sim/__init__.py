@@ -116,7 +116,7 @@ def register(host):
         "stat, default 0.1, as the site) is met on the asked metrics among TPS and DPS, capped at "
         "iterations per side (default 40000); iterations alone runs that fixed count per stat. "
         "metrics: any of tps, dps, dtps, tmi (DTPS and TMI come from the same runs). Normalised "
-        "to the spec's unit stat (paladins Sta=1 for TMI, SP=1 for TPS/DPS; hunters Agi=1; warlocks and priests SP=1; shamans AP=1); DTPS "
+        "to the spec's unit stat (paladins Sta=1 for TMI, SP=1 for TPS/DPS; hunters Agi=1; warlocks and priests SP=1; shamans and warriors AP=1); DTPS "
         "per point. targets: list "
         "of target counts, e.g. [1,3,5,7] for AoE weights (uses the trash62 encounter when any "
         "count > 1). method='two-seed': the older finite-difference method (iterations "
@@ -258,9 +258,10 @@ def add_cli(sub, ctx):
     q = s.add_parser("preset", help="a full .siml setup as the RaidSimRequest JSON a spec "
                                     "preset holds (stdout)")
     q.add_argument("siml", type=Path)
-    q.add_argument("build", type=Path, nargs="?",
-                   help="a build laid over the setup, as loading it on the site does: "
-                        ".siml, or a .build.json (a path in the sim checkout will do)")
+    q.add_argument("build", type=Path, nargs="*",
+                   help="laid over the setup in turn: a build, as loading it on the site does "
+                        "(.siml or .build.json), or the site's gear (.gear.json) or rotation "
+                        "(.apl.json) file; a path in the sim checkout will do")
     add("status", "what is built, rules profiles, specs, recent jobs")
     q = add("sim", "sim one gear set")
     q.add_argument("--gear", default="preset")
@@ -404,7 +405,7 @@ def _run(a) -> int:
     if c == "build":
         return _build(a)
     if c == "preset":
-        return _preset(a.siml, a.build)
+        return _preset(a.siml, *a.build)
     if c == "rules":
         if a.action == "new":
             if not (a.name and a.template and a.race):
@@ -475,9 +476,9 @@ def _build(a) -> int:
     return 0
 
 
-def _preset(*simls: Path | None) -> int:
-    """bisrun preset on copies of the .siml files (a setup, and a build laid over
-    it) in data_root/sim/build/presets/, so their `use "../../vendor/forever/..."`
+def _preset(*simls: Path) -> int:
+    """bisrun preset on copies of the files (a setup, and what is laid over it)
+    in data_root/sim/build/presets/, so their `use "../../vendor/forever/..."`
     lines name the checkout."""
     from . import harness
     harness.require_built()
@@ -485,7 +486,7 @@ def _preset(*simls: Path | None) -> int:
     d = p.root / "build" / "presets"
     d.mkdir(parents=True, exist_ok=True)
     names = []
-    for siml in filter(None, simls):
+    for siml in simls:
         src = next((x for x in (Path(siml), paths.PRESETS_DIR / siml, p.checkout / siml)
                     if x.is_file()), None)
         if src is None:

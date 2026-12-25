@@ -75,6 +75,10 @@ class Limits:
 
     def placing(self, items, slot, iid):
         """Why iid cannot replace slot's item in items, or None."""
+        hand = (db().item(iid) or {}).get("handType")
+        if (slot, hand) in ((14, tables.HAND_OFF), (15, tables.HAND_MAIN), (15, tables.HAND_TWO)):
+            kind = {tables.HAND_OFF: "off-hand", tables.HAND_MAIN: "main-hand", tables.HAND_TWO: "two-hand"}[hand]
+            return f"{db().name(iid)} is a {kind} item"
         if slot == 15 and items[14] and _two_hand(items[14][0]):
             return f"the main hand, {db().name(items[14][0])}, is two-handed"
         if slot == 14 and items[15] and _two_hand(iid):
@@ -509,8 +513,8 @@ class Optimizer:
             for s, v in opts.items():
                 best = max(v, key=lambda e: self.obj.score(r[f"e{s}|{e}"]))
                 if best != ench[s]:
-                    self.log(f"  enchant {SLOTS[s]}: {db().enchant_name(ench[s], s)} -> "
-                             f"{db().enchant_name(best, s)}")
+                    self.log(f"  enchant {SLOTS[s]}: {db().enchant_name(ench[s], s, g.items[s][0])} -> "
+                             f"{db().enchant_name(best, s, g.items[s][0])}")
                     ench[s] = best
                     changed = True
             if not changed:

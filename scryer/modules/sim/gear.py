@@ -102,6 +102,6 @@ class Gear:
                 out.append((SLOT_LABELS[s], "—", "", "", ""))
                 continue
             out.append((SLOT_LABELS[s], self.item_label(s), str(it[0]),
-                        db().enchant_name(self.ench.get(s), s),
+                        db().enchant_name(self.ench.get(s), s, it[0]),
                         db().sources(it[0], faction) if sources else ""))
         return out
