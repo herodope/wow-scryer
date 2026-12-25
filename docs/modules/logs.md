@@ -2,13 +2,16 @@
 
 Combat logs from two sources: the client's own `WoWCombatLog` files, read
 locally, and Warcraft Logs reports through its v2 API with the user's own API
-client. The module is **parked**: it registers no tools and has no skill.
+client. The module is **parked**: Claude sees none of its tools and it has no
+skill. Its one tool so far, `logs_status`, runs from the command line.
 
 | File | Holds |
 |---|---|
 | `refs.py` | report links and codes to `(code, host, fight)`; only `warcraftlogs.com` hosts |
 | `client.py` | the query guard, the client credentials sign-in, one GraphQL request at a time |
 | `credentials.py` | the API client, stored in the Windows Credential Manager |
+| `ledger.py` | points spent this hour and what each query costs, shared by all Claude windows |
+| `status.py` | `logs_status`: sign-in state, points left, stored files |
 | `combatlog.py` | which combat logs exist, their format, their encounters |
 | `probe.py` | live checks of the API, run by the user |
 
@@ -75,11 +78,38 @@ The client:
   and subscriptions, and adds the rate limit fields.
 - Requests are not retried, redirects are refused, and errors carry no token,
   secret or response body.
+- A refused access token is dropped, and the next query signs in again.
+
+### Points
+
+The limits are per account and every Claude window runs its own server, so the
+readings are kept in one file, `data_root\logs\ledger.sqlite`. It holds the last
+rate limit reading and, per query text (as a hash, without its variables), the
+last and highest cost. A query is checked against it before it is sent:
+
+| Refused when | Until |
+|---|---|
+| the points left are fewer than the query's highest cost so far (at least 1) | the hourly reset |
+| 80 % of the database points are spent, for a query that reads such a field | the hourly reset |
+| Warcraft Logs answered HTTP 429 with a `Retry-After` time | that time is over |
+| the query has cost more than 10 % of the hourly points before, or more than the caller's `max_points` | the caller passes a high enough `max_points` |
+
+The limits are read from each answer, never assumed. A query that has not run
+before has no known cost and is sent. Points spent by other programs on the
+same account show up with the next answer. Whether
+`databasePointsSpentThisHour` already counts the running query is NOT MEASURED;
+the ledger adds the query's own database points, so it can only read too high.
+
+`logs_status` sends one query (1 point) and returns whether the API client is
+stored and signs in, both point pools with their reset time, and the files in
+`data_root\logs`. When no query can be sent it shows the last reading with the
+time it was read (`live` is false).
 
 To store the client and check the live API, from the repo root:
 
 ```
 python -m scryer.modules.logs.probe set-client
+python -m scryer.modules.logs.probe status
 python -m scryer.modules.logs.probe run --report <report link>
 python -m scryer.modules.logs.probe forget-client
 ```
@@ -88,7 +118,7 @@ python -m scryer.modules.logs.probe forget-client
 sends up to five queries and stops at a refused sign-in. It writes `probe.json`
 (rate limit fields, zones, cache headers, points read, how many fights the
 report has and its raid zone) and `schema.json` to `data_root\logs\`.
-`forget-client` deletes both files too.
+`forget-client` deletes both files and the ledger too.
 
 ### API terms
 
@@ -108,7 +138,8 @@ The rules this module keeps (section numbers are the terms'):
 | 8b | when API access ends, everything stored from it is deleted |
 
 What is sent and stored: queries go to Warcraft Logs with the user's own
-client. A tool's result goes to the Claude app that called it. Combat logs
+client. Stored on the computer: the API client, the ledger and the two files
+`run` writes. A tool's result goes to the Claude app that called it. Combat logs
 are read on the user's computer and are not API content.
 
 Scryer is not affiliated with or endorsed by RPGLogs.

@@ -2,6 +2,7 @@
 
 Requests go only to /api/v2/client and /oauth/token on a Warcraft Logs host.
 Redirects are refused, so the token never follows one. Nothing is retried.
+With a ledger, a query is checked against the points left before it is sent.
 Error messages never contain a token, a secret or a response body.
 """
 from __future__ import annotations
@@ -17,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Mapping
 
 import scryer
+from scryer.modules.logs import ledger as ledger_mod
 from scryer.modules.logs.refs import check_host
 
 API_HOST = "www.warcraftlogs.com"       # the one address the API documentation gives
@@ -43,6 +45,18 @@ class LimitReached(ApiError):
     def __init__(self, msg: str, retry_after: int | None = None):
         super().__init__(msg)
         self.retry_after = retry_after
+
+
+class SignInRefused(ApiError):
+    pass
+
+
+class CostRefused(ApiError):
+    """The query's known cost is above what the caller allowed. Not sent."""
+
+    def __init__(self, msg: str, estimate: float):
+        super().__init__(msg)
+        self.estimate = estimate
 
 
 class QueryError(ValueError):
@@ -146,6 +160,12 @@ class Result:
     budget: dict | None                 # the fields of BUDGET
     headers: dict[str, str]             # KEPT_HEADERS only
 
+    @property
+    def points(self) -> float | None:
+        """What this query cost, or None when the answer does not say."""
+        request = (self.budget or {}).get("currentRequest")
+        return ledger_mod.number(request.get("total")) if isinstance(request, dict) else None
+
 
 @dataclass
 class Client:
@@ -155,6 +175,7 @@ class Client:
     host: str = API_HOST
     transport: Transport = field(default=post, repr=False)
     clock: Callable[[], float] = field(default=time.time, repr=False)
+    ledger: ledger_mod.Ledger | None = field(default=None, repr=False)
     _token: str | None = field(default=None, init=False, repr=False)
     _expires: float = field(default=0.0, init=False, repr=False)
 
@@ -170,7 +191,7 @@ class Client:
             {"Authorization": f"Basic {basic}", "Content-Type": "application/x-www-form-urlencoded"},
             b"grant_type=client_credentials")
         if r.status == 401:
-            raise ApiError("sign-in: Warcraft Logs refused the client ID or secret (HTTP 401)")
+            raise SignInRefused("sign-in: Warcraft Logs refused the client ID or secret (HTTP 401)")
         out = _json(r, "sign-in")
         token, life = out.get("access_token"), out.get("expires_in")
         if not isinstance(token, str) or not token:
@@ -179,15 +200,50 @@ class Client:
         self._expires = self.clock() + (life if isinstance(life, (int, float)) else 0) - TOKEN_MARGIN
         return token
 
-    def query(self, query: str, variables: Mapping | None = None) -> Result:
+    def query(self, query: str, variables: Mapping | None = None, *, database: bool = False,
+              max_points: float | None = None) -> Result:
+        """database: the query reads a field labelled [Database Points].
+        max_points: the most the caller allows, from what the query cost before."""
         body = json.dumps({"query": with_budget(query), "variables": dict(variables or {})}).encode()
+        if self.ledger:
+            self._check(query, database, max_points)
         r = self.transport(f"https://{self.host}/api/v2/client",
                            {"Authorization": f"Bearer {self.token()}",
                             "Content-Type": "application/json"}, body)
-        out = _json(r, "query")
+        if r.status == 401:
+            self._token = None              # the next query signs in again
+            raise ApiError("query: Warcraft Logs refused the access token (HTTP 401)")
+        try:
+            out = _json(r, "query")
+        except LimitReached as exc:
+            if self.ledger and exc.retry_after:
+                self._ledger(self.ledger.block, exc.retry_after, self.clock())
+            raise
         data = out.get("data")
         budget = data.pop(BUDGET_ALIAS, None) if isinstance(data, dict) else None
+        budget = budget if isinstance(budget, dict) else None
+        if self.ledger and budget:
+            self._ledger(self.ledger.record, query, budget, self.clock())
         errors = [str(e.get("message", "unknown error")) if isinstance(e, dict) else str(e)
                   for e in out.get("errors") or []]
         return Result(data, errors, budget,
                       {k: r.headers[k] for k in KEPT_HEADERS if k in r.headers})
+
+    def _check(self, query: str, database: bool, max_points: float | None) -> None:
+        now = self.clock()
+        try:
+            self.ledger.check(query, now, database=database, max_points=max_points)
+        except ledger_mod.Spent as exc:
+            raise LimitReached(f"not sent: {exc}", None if exc.resets is None
+                               else max(0, round(exc.resets - now))) from None
+        except ledger_mod.TooDear as exc:
+            raise CostRefused(f"not sent: {exc}", exc.estimate) from None
+        except ledger_mod.LedgerError as exc:
+            raise ApiError(f"not sent: {exc}") from None
+
+    @staticmethod
+    def _ledger(write, *args) -> None:
+        try:
+            write(*args)
+        except ledger_mod.LedgerError as exc:
+            raise ApiError(f"the query was sent, but its points were not recorded: {exc}") from None

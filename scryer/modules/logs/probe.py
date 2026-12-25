@@ -1,7 +1,8 @@
 """Live checks of the Warcraft Logs API, run by the user from the repo root.
 
     python -m scryer.modules.logs.probe set-client      store the API client (asks for it)
-    python -m scryer.modules.logs.probe forget-client   delete it and the files `run` wrote
+    python -m scryer.modules.logs.probe forget-client   delete it, the files `run` wrote and the ledger
+    python -m scryer.modules.logs.probe status          what logs_status returns (one query)
     python -m scryer.modules.logs.probe run [--host H] [--report URL]
 
 `run` sends up to five small queries and writes data_root/logs/probe.json (the
@@ -24,7 +25,7 @@ from pathlib import Path
 
 from scryer.core import config as config_mod
 from scryer.modules.logs import client as client_mod
-from scryer.modules.logs import credentials, refs
+from scryer.modules.logs import credentials, ledger, refs, status
 
 _REF = "name kind ofType { name kind ofType { name kind ofType { name kind } } }"
 SCHEMA = f"""query {{ __schema {{ queryType {{ name }} mutationType {{ name }}
@@ -97,8 +98,8 @@ def run(client: client_mod.Client, out: Path, report: refs.ReportRef | None) -> 
 
 
 def forget(out: Path) -> list[str]:
-    """Deletes what `run` wrote; the names of the files deleted."""
-    gone = [n for n in FILES if (out / n).is_file()]
+    """Deletes what `run` wrote and the point ledger; the names of the files deleted."""
+    gone = [n for n in (*FILES, ledger.FILE.name) if (out / n).is_file()]
     for n in gone:
         (out / n).unlink()
     return gone
@@ -109,7 +110,8 @@ def main(argv: list[str] | None = None) -> int:
                                  description="Live checks of the Warcraft Logs API.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("set-client", help="store the API client in the Windows Credential Manager")
-    sub.add_parser("forget-client", help="delete the stored API client and the probe's files")
+    sub.add_parser("forget-client", help="delete the stored API client, the probe's files and the ledger")
+    sub.add_parser("status", help="sign-in state, points left and stored files (one query)")
     r = sub.add_parser("run", help="query the live API and record what it answers")
     r.add_argument("--host", default=client_mod.API_HOST)
     r.add_argument("--report", help="a report link or code to read")
@@ -128,13 +130,18 @@ def main(argv: list[str] | None = None) -> int:
             gone = forget(Path(config_mod.load().data_root) / "logs")
             print(f"Files deleted: {', '.join(gone) or 'none'}")
             return 0
+        if args.cmd == "status":
+            out = status.logs_status(config_mod.load().data_root)
+            print(json.dumps(out, indent=2))
+            return 0 if out["data"].get("live") else 1
         stored = credentials.load()
         if stored is None:
             print("No API client stored: run set-client first.", file=sys.stderr)
             return 1
         report = refs.parse(args.report) if args.report else None
-        out = Path(config_mod.load().data_root) / "logs"
-        found = run(client_mod.Client(*stored, host=args.host), out, report)
+        root = Path(config_mod.load().data_root)
+        out = root / "logs"
+        found = run(client_mod.Client(*stored, host=args.host, ledger=ledger.Ledger(root)), out, report)
     except (client_mod.ApiError, credentials.CredentialError, refs.RefError,
             config_mod.ConfigError) as exc:
         print(f"probe: {exc}", file=sys.stderr)

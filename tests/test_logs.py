@@ -1,5 +1,5 @@
 """logs module: report links, the query guard, the API client, stored
-credentials and the combat log index. No live API calls; every combat log line
+credentials, the point ledger, logs_status and the combat log index. No live API calls; every combat log line
 is synthetic."""
 from __future__ import annotations
 
@@ -10,10 +10,13 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from scryer.core import registry
 from scryer.modules.logs import client as C
-from scryer.modules.logs import combatlog, credentials, probe, refs
+from scryer.modules import logs
+from scryer.modules.logs import combatlog, credentials, ledger, probe, refs, status
 
 CODE = "aBcDeFgH12345678"
 SECRET, TOKEN = "s3cr3t-value", "t0ken-value"
@@ -22,6 +25,13 @@ SECRET, TOKEN = "s3cr3t-value", "t0ken-value"
 class TestModule(unittest.TestCase):
     def test_parked(self):
         self.assertEqual(registry.discover().modules["logs"].state, "parked")
+
+    def test_register(self):
+        host = registry.ToolHost("logs", SimpleNamespace(config=None, config_error="no config"))
+        logs.register(host)
+        self.assertEqual([(t.name, t.read_only, t.open_world) for t in host.tools],
+                         [("logs_status", True, True)])
+        self.assertEqual(host.tools[0].fn()["data"], {"error": "no config"})
 
 
 class TestRefs(unittest.TestCase):
@@ -133,6 +143,13 @@ class TestClient(unittest.TestCase):
             if exc is C.LimitReached:
                 self.assertEqual(cm.exception.retry_after, 90)
 
+    def test_refused_token_is_dropped(self):
+        c = self.client(C.Response(401, {}, TOKEN.encode()), answer({"a": 1}))
+        with self.assertRaisesRegex(C.ApiError, "access token"):
+            c.query("{ a }")
+        self.assertEqual(c.query("{ a }").data, {"a": 1})
+        self.assertEqual(sum(u.endswith("/oauth/token") for u, _, _ in self.fake.calls), 2)
+
     def test_other_hosts_refused(self):
         with self.assertRaises(refs.RefError):
             C.Client("id", SECRET, host="example.com")
@@ -182,6 +199,197 @@ class TestClient(unittest.TestCase):
 
     def test_client_id_is_not_shown(self):
         self.assertNotIn("my-client", repr(C.Client("my-client", SECRET)))
+
+
+T0 = 1.8e9         # Windows cannot turn times near 0 into local time
+
+
+def budget(spent=1, total=1, limit=1000, db_limit=250, db_spent=0, database=None, left=600):
+    request = {"application": 0, "total": total}
+    if database is not None:
+        request["database"] = database
+    return {"limitPerHour": limit, "pointsSpentThisHour": spent, "pointsResetIn": left,
+            "databaseLimitPerHour": db_limit, "databasePointsSpentThisHour": db_spent,
+            "currentRequest": request}
+
+
+class TestLedger(unittest.TestCase):
+    Q, OTHER = "{ a }", "{ b }"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.now = [T0]
+        self.ledger = ledger.Ledger(self.root)
+
+    def client(self, *responses):
+        self.fake = Fake(*responses)
+        return C.Client("id", SECRET, transport=self.fake, clock=lambda: self.now[0],
+                        ledger=self.ledger)
+
+    def test_app_points(self):
+        for spent, sent in ((0, True), (790, True), (810, True), (999, True), (999.5, False),
+                            (1000, False)):
+            with self.subTest(spent):
+                self.ledger.record(self.Q, budget(spent), T0)
+                if sent:
+                    self.ledger.check(self.OTHER, T0)
+                    continue
+                with self.assertRaises(ledger.Spent) as cm:
+                    self.ledger.check(self.OTHER, T0)
+                self.assertEqual(cm.exception.resets, T0 + 600)
+                self.ledger.check(self.OTHER, T0 + 600)     # the hour is over
+
+    def test_database_points(self):
+        for spent, sent in ((0, True), (199, True), (200, False), (250, False)):
+            with self.subTest(spent):
+                self.ledger.record(self.Q, budget(db_spent=spent), T0)
+                self.ledger.check(self.OTHER, T0)     # the other points still work
+                if sent:
+                    self.ledger.check(self.OTHER, T0, database=True)
+                else:
+                    with self.assertRaisesRegex(ledger.Spent, "database points"):
+                        self.ledger.check(self.OTHER, T0, database=True)
+
+    def test_a_query_that_cost_database_points_counts_as_one(self):
+        self.ledger.record(self.Q, budget(db_spent=195, database=5), T0)
+        with self.assertRaises(ledger.Spent):
+            self.ledger.check(self.Q, T0)
+
+    def test_own_cost_is_added_to_the_reading(self):
+        # The live answers: 7.22 read by a query that cost 2.21, then 9.43 by the next one.
+        self.ledger.record(self.Q, budget(7.22, 2.21), T0)
+        self.assertAlmostEqual(self.ledger.reading().spent, 9.43 - ledger.MIN_COST)
+
+    def test_dear_query(self):
+        self.assertIsNone(self.ledger.estimate(self.Q))
+        self.ledger.check(self.Q, T0, max_points=1)   # its cost is not known yet
+        self.ledger.record(self.Q, budget(1, 150), T0)
+        self.ledger.record(self.Q, budget(150, 120), T0)
+        self.assertEqual(self.ledger.estimate("{\n  a }"), 150)
+        for allowed in (None, 149):
+            with self.subTest(allowed), self.assertRaises(ledger.TooDear) as cm:
+                self.ledger.check(self.Q, T0, max_points=allowed)
+            self.assertEqual(cm.exception.estimate, 150)
+        self.ledger.check(self.Q, T0, max_points=150)
+
+    def test_refused_query_is_not_sent(self):
+        c = self.client(answer({C.BUDGET_ALIAS: budget(1000)}))
+        self.assertEqual(c.query(self.Q).points, 1)
+        sent = len(self.fake.calls)
+        with self.assertRaisesRegex(C.LimitReached, "not sent") as cm:
+            c.query(self.OTHER)
+        self.assertEqual((cm.exception.retry_after, len(self.fake.calls)), (600, sent))
+
+    def test_dear_query_is_not_sent(self):
+        c = self.client(answer({C.BUDGET_ALIAS: budget(1, 150)}), answer({C.BUDGET_ALIAS: budget(151, 150)}))
+        c.query(self.Q)
+        with self.assertRaises(C.CostRefused):
+            c.query(self.Q)
+        self.assertEqual(c.query(self.Q, max_points=200).points, 150)
+
+    def test_a_429_stops_every_window(self):
+        with self.assertRaises(C.LimitReached):
+            self.client(C.Response(429, {"retry-after": "90"}, b"")).query(self.Q)
+        other = self.client(answer({C.BUDGET_ALIAS: budget()}))
+        with self.assertRaises(C.LimitReached) as cm:
+            other.query(self.Q)
+        self.assertEqual((cm.exception.retry_after, self.fake.calls), (90, []))
+        self.now[0] += 90
+        other.query(self.Q)
+        self.assertIsNone(self.ledger.reading().blocked_until)
+
+    def test_answer_without_rate_limit_fields(self):
+        c = self.client(answer(None, errors=[{"message": "x"}]), answer({C.BUDGET_ALIAS: {"currentRequest": 3}}))
+        self.assertIsNone(c.query(self.Q).points)
+        self.assertIsNone(self.ledger.reading())
+        self.assertIsNone(c.query(self.Q).points)
+        self.ledger.check(self.Q, T0, database=True)
+
+    def test_no_query_or_variables_in_the_file(self):
+        self.client(answer({C.BUDGET_ALIAS: budget()})).query("{ secretField }", {"code": CODE})
+        raw = (self.root / ledger.FILE).read_bytes()
+        for word in (CODE, "secretField", SECRET, TOKEN):
+            self.assertNotIn(word.encode(), raw)
+
+    def test_unusable_file(self):
+        self.ledger.path.parent.mkdir()
+        self.ledger.path.write_bytes(b"not a database, but long enough to be read as one" * 20)
+        with self.assertRaisesRegex(C.ApiError, "ledger"):
+            self.client().query(self.Q)
+        self.assertEqual(self.fake.calls, [])
+
+    def test_forget_deletes_it(self):
+        self.ledger.record(self.Q, budget(), T0)
+        folder = self.ledger.path.parent
+        self.assertEqual(probe.forget(folder), [ledger.FILE.name])
+        self.assertEqual(list(folder.iterdir()), [])
+
+
+class TestStatus(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def status(self, *responses, now=T0, transport=None):
+        self.fake = transport or Fake(*responses)
+        c = C.Client("my-client", SECRET, transport=self.fake, clock=lambda: now,
+                     ledger=ledger.Ledger(self.root))
+        out = status.logs_status(self.root, c)
+        for word in (SECRET, TOKEN, "my-client"):
+            self.assertNotIn(word, json.dumps(out))
+        return out
+
+    def test_live(self):
+        out = self.status(answer({C.BUDGET_ALIAS: budget(11.44, limit=3600)}))
+        d = out["data"]
+        self.assertEqual((out["verified"], d["live"], d["signed_in"], d["points_spent"]),
+                         ("measured", True, True, 1))
+        self.assertEqual(d["points"], {"limit": 3600, "spent": 11.44, "left": 3588.56})
+        self.assertEqual(d["database_points"], {"limit": 250, "spent": 0, "left": 250, "refused_from": 200})
+        self.assertEqual(d["resets_in_s"], 600)
+        self.assertEqual(list(d["stored"]["files"]), [ledger.FILE.name])
+        self.assertGreater(d["stored"]["bytes"], 0)
+
+    def test_limit_spent_shows_the_last_reading(self):
+        self.status(answer({C.BUDGET_ALIAS: budget(1000)}))
+        out = self.status(now=T0 + 100)
+        d = out["data"]
+        self.assertEqual((self.fake.calls, d["live"], d["retry_in_s"], d["points"]["left"]),
+                         ([], False, 500, 0))
+        self.assertEqual((out["verified"], d["points_spent"]), ("unverified", 0))
+
+    def test_an_old_reading_is_not_shown_as_use(self):
+        self.status(answer({C.BUDGET_ALIAS: budget(500)}))
+        d = self.status(C.Response(500, {}, b""), now=T0 + 8000)["data"]
+        self.assertEqual(d["points"], {"limit": 1000, "spent": None, "left": None})
+        self.assertIsNone(d["resets_at"])
+
+    def test_refused_sign_in(self):
+        out = self.status(transport=lambda *a: C.Response(401, {}, SECRET.encode()))
+        self.assertIs(out["data"]["signed_in"], False)
+        self.assertNotIn("points", out["data"])
+        self.assertIn("NOT MEASURED", out["notes"][0])
+
+    def test_nothing_stored(self):
+        with mock.patch.object(credentials, "load", return_value=None):
+            out = status.logs_status(self.root)
+        self.assertEqual((out["data"]["api_client"], out["data"]["stored"]["bytes"]), ("none stored", 0))
+        self.assertIn("set-client", out["next_step"])
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_shared_client_follows_the_stored_one(self):
+        self.addCleanup(status._clients.clear)
+        with mock.patch.object(credentials, "load", return_value=("id", SECRET)):
+            first = status.shared_client(self.root)
+            self.assertIs(status.shared_client(self.root), first)
+        with mock.patch.object(credentials, "load", return_value=("id", "new")):
+            self.assertIsNot(status.shared_client(self.root), first)
+        with mock.patch.object(credentials, "load", return_value=None):
+            self.assertIsNone(status.shared_client(self.root))
+        self.assertEqual(status._clients, {})
 
 
 class TestCredentials(unittest.TestCase):
