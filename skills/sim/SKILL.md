@@ -69,7 +69,7 @@ this trinket"), start from the character, not the preset:
 ## Specs
 
 - Pass `spec=` on **every** call about a spec other than the default
-  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior` and `sub_rogue`), results aside. Without it a tool sims the default spec,
+  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`, `sub_rogue` and `ele_shaman`), results aside. Without it a tool sims the default spec,
   and its gear, rules and results do not carry over.
 - `preset` gear is the spec's upstream default set. It ignores the rules, so
   do not compare it with an optimized set as if the optimized set were worse.
@@ -93,15 +93,15 @@ this trinket"), start from the character, not the preset:
   Destruction are not configured. A warlock without the Wrack talent is refused:
   passing `spec="aff_warlock"` sims its gear on the preset's Wrack talents, so
   say that. To weigh a staff against a one-hander and off hand use
-  `sim_optimize`; `sim_compare` refuses that swap.
+  `sim_optimize`; `sim_compare` refuses that swap, for every spec that takes both.
 - `shadow_priest` is Shadow only (Holy, Discipline and Smite are not
   configured), and needs the Mind Flay talent as the warlock needs Wrack. Spell
   penetration is its best stat per point and haste is worth about nothing: quote
   the measured weights, not Classic's.
 - `enh_shaman` is a two-hander with Windfury Weapon: shamans cannot dual wield in
   Forever, and a one-hander with a shield or held item sims far behind. Spell
-  damage, spell penetration and Intellect count for it. Elemental and Restoration
-  are not configured. Its hit weight on the preset gear is 0 because that gear is
+  damage, spell penetration and Intellect count for it. Restoration is not
+  configured. Its hit weight on the preset gear is 0 because that gear is
   at the cap: never read it as "hit is worthless" for gear below it.
 - `fury_warrior` is dual-wield Fury only: Fury with a two-hander, Arms and
   Protection are not configured, and a Fury warrior without the Dual Wield
@@ -117,6 +117,9 @@ this trinket"), start from the character, not the preset:
   weigh attack power (a known defect; simmed numbers are right). When the user wants
   the best set for one of them, run `sim_upgrades` on the optimized set and report any
   row that is ahead.
+- `ele_shaman` is Elemental on a single target with Wizard Oil, not Flametongue. Its
+  T0.5 pieces are the damage caster third of The Five Thunders, not the melee or
+  healing ones.
 
 ## Metrics
 

@@ -1,0 +1,845 @@
+{
+ "raid": {
+  "parties": [
+   {
+    "players": [
+     {
+      "name": "Player",
+      "race": "RaceWindshaperSkyborne",
+      "class": "ClassShaman",
+      "equipment": {
+       "items": [
+        {
+         "id": 278457,
+         "enchant": 2544
+        },
+        {
+         "id": 278495,
+         "enchant": 8218
+        },
+        {
+         "id": 278959
+        },
+        {
+         "id": 278270
+        },
+        {
+         "id": 278307,
+         "enchant": 8492
+        },
+        {
+         "id": 279494,
+         "enchant": 7665
+        },
+        {
+         "id": 278988,
+         "enchant": 8213
+        },
+        {
+         "id": 279489
+        },
+        {
+         "id": 278414,
+         "enchant": 2544
+        },
+        {
+         "id": 278301,
+         "enchant": 8492
+        },
+        {
+         "id": 278981
+        },
+        {
+         "id": 278395
+        },
+        {
+         "id": 272438
+        },
+        {
+         "id": 278304
+        },
+        {
+         "id": 278209,
+         "enchant": 8217
+        },
+        {
+         "id": 278658,
+         "enchant": 7664
+        },
+        {
+         "id": 23199
+        }
+       ]
+      },
+      "consumables": {
+       "flaskId": 13512,
+       "foodId": 13935,
+       "conjuredId": 12662,
+       "mhImbueId": 20750,
+       "extraIds": [
+        8423
+       ],
+       "elixirIds": [
+        250343,
+        6373,
+        13454,
+        250338,
+        250341,
+        250335
+       ],
+       "resourcePotId": 13444,
+       "offensivePotId": 250937
+      },
+      "bonusStats": {},
+      "itemSwap": {
+       "items": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {},
+        {}
+       ],
+       "prepullBonusStats": {}
+      },
+      "buffs": {
+       "greaterBlessingOfKings": true,
+       "greaterBlessingOfWisdom": 1
+      },
+      "elementalShaman": {
+       "options": {
+        "classOptions": {}
+       }
+      },
+      "talentsString": "3500331023101351-04-053150001001",
+      "profession1": "Leatherworking",
+      "profession2": "Enchanting",
+      "cooldowns": {},
+      "rotation": {
+       "type": "TypeAPL",
+       "prepullActions": [
+        {
+         "action": {
+          "castSpell": {
+           "spellId": {
+            "itemId": 13937
+           }
+          }
+         },
+         "doAtValue": {
+          "const": {
+           "val": "-5.5s"
+          }
+         }
+        },
+        {
+         "action": {
+          "castSpell": {
+           "spellId": {
+            "spellId": 408510
+           }
+          }
+         },
+         "doAtValue": {
+          "const": {
+           "val": "-5.5s"
+          }
+         }
+        },
+        {
+         "action": {
+          "castSpell": {
+           "spellId": {
+            "spellId": 10442,
+            "rank": 4
+           }
+          }
+         },
+         "doAtValue": {
+          "const": {
+           "val": "-4s"
+          }
+         }
+        },
+        {
+         "action": {
+          "castSpell": {
+           "spellId": {
+            "spellId": 10614,
+            "rank": 3
+           }
+          }
+         },
+         "doAtValue": {
+          "const": {
+           "val": "-3s"
+          }
+         }
+        },
+        {
+         "action": {
+          "castSpell": {
+           "spellId": {
+            "spellId": 10497,
+            "rank": 4
+           }
+          }
+         },
+         "doAtValue": {
+          "const": {
+           "val": "-2s"
+          }
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "variableRef": {
+            "name": "Single Target"
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "spellId": 10438,
+            "rank": 6
+           }
+          }
+         },
+         "doAtValue": {
+          "const": {
+           "val": "-1s"
+          }
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "variableRef": {
+            "name": "Multi Target"
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "spellId": 10587,
+            "rank": 4
+           }
+          }
+         },
+         "doAtValue": {
+          "const": {
+           "val": "-1s"
+          }
+         }
+        }
+       ],
+       "priorityList": [
+        {
+         "action": {
+          "condition": {
+           "cmp": {
+            "op": "OpLt",
+            "lhs": {
+             "currentManaPercent": {}
+            },
+            "rhs": {
+             "const": {
+              "val": "80%"
+             }
+            }
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "otherId": "OtherActionResourcePotion"
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "and": {
+            "vals": [
+             {
+              "selectedConjured": {
+               "conjuredId": {
+                "itemId": 20520
+               }
+              }
+             },
+             {
+              "cmp": {
+               "op": "OpLt",
+               "lhs": {
+                "currentManaPercent": {}
+               },
+               "rhs": {
+                "const": {
+                 "val": "70%"
+                }
+               }
+              }
+             }
+            ]
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "itemId": 20520
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "and": {
+            "vals": [
+             {
+              "selectedConjured": {
+               "conjuredId": {
+                "itemId": 12662
+               }
+              }
+             },
+             {
+              "cmp": {
+               "op": "OpLt",
+               "lhs": {
+                "currentManaPercent": {}
+               },
+               "rhs": {
+                "const": {
+                 "val": "70%"
+                }
+               }
+              }
+             }
+            ]
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "itemId": 12662
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "cmp": {
+            "op": "OpLt",
+            "lhs": {
+             "currentManaPercent": {}
+            },
+            "rhs": {
+             "const": {
+              "val": "50%"
+             }
+            }
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "spellId": 1325256,
+            "rank": 4
+           }
+          }
+         }
+        },
+        {
+         "hide": true,
+         "action": {
+          "condition": {
+           "not": {
+            "val": {
+             "auraIsActive": {
+              "auraId": {
+               "spellId": 408510
+              },
+              "includeReactionTime": true
+             }
+            }
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "spellId": 408510
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "groupReference": {
+           "groupName": "Recast Totems"
+          }
+         }
+        },
+        {
+         "action": {
+          "autocastOtherCooldowns": {}
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "variableRef": {
+            "name": "Use Cooldowns"
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "spellId": 16166
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "variableRef": {
+            "name": "Use Cooldowns"
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "spellId": 20572
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "variableRef": {
+            "name": "Use Cooldowns"
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "spellId": 20554
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "or": {
+            "vals": [
+             {
+              "variableRef": {
+               "name": "Multi Target"
+              }
+             },
+             {
+              "not": {
+               "val": {
+                "auraIsActive": {
+                 "auraId": {
+                  "spellId": 16166
+                 },
+                 "includeReactionTime": true
+                }
+               }
+              }
+             }
+            ]
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "spellId": 10605,
+            "rank": 4
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "variableRef": {
+            "name": "Multi Target"
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "spellId": 408345,
+            "rank": 5
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "multidot": {
+           "spellId": {
+            "spellId": 10448,
+            "rank": 5
+           },
+           "maxDots": 3,
+           "maxOverlap": {
+            "const": {
+             "val": "0ms"
+            }
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "cmp": {
+            "op": "OpLt",
+            "lhs": {
+             "currentManaPercent": {}
+            },
+            "rhs": {
+             "const": {
+              "val": "20%"
+             }
+            }
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "spellId": 10392,
+            "rank": 8
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "castSpell": {
+           "spellId": {
+            "spellId": 15208,
+            "rank": 10
+           }
+          }
+         }
+        }
+       ],
+       "groups": [
+        {
+         "name": "Recast Totems",
+         "actions": [
+          {
+           "action": {
+            "condition": {
+             "cmp": {
+              "op": "OpEq",
+              "lhs": {
+               "totemRemainingTime": {
+                "totemType": "Earth",
+                "includeReactionTime": true
+               }
+              },
+              "rhs": {
+               "const": {
+                "val": "0"
+               }
+              }
+             }
+            },
+            "castSpell": {
+             "spellId": {
+              "spellId": 10442,
+              "rank": 4
+             }
+            }
+           }
+          },
+          {
+           "action": {
+            "condition": {
+             "and": {
+              "vals": [
+               {
+                "variableRef": {
+                 "name": "Single Target"
+                }
+               },
+               {
+                "cmp": {
+                 "op": "OpEq",
+                 "lhs": {
+                  "totemRemainingTime": {
+                   "totemType": "Fire",
+                   "includeReactionTime": true
+                  }
+                 },
+                 "rhs": {
+                  "const": {
+                   "val": "0"
+                  }
+                 }
+                }
+               }
+              ]
+             }
+            },
+            "castSpell": {
+             "spellId": {
+              "spellId": 10438,
+              "rank": 6
+             }
+            }
+           }
+          },
+          {
+           "action": {
+            "condition": {
+             "and": {
+              "vals": [
+               {
+                "variableRef": {
+                 "name": "Multi Target"
+                }
+               },
+               {
+                "cmp": {
+                 "op": "OpEq",
+                 "lhs": {
+                  "totemRemainingTime": {
+                   "totemType": "Fire",
+                   "includeReactionTime": true
+                  }
+                 },
+                 "rhs": {
+                  "const": {
+                   "val": "0"
+                  }
+                 }
+                }
+               }
+              ]
+             }
+            },
+            "castSpell": {
+             "spellId": {
+              "spellId": 10587,
+              "rank": 4
+             }
+            }
+           }
+          },
+          {
+           "action": {
+            "condition": {
+             "cmp": {
+              "op": "OpEq",
+              "lhs": {
+               "totemRemainingTime": {
+                "totemType": "Water",
+                "includeReactionTime": true
+               }
+              },
+              "rhs": {
+               "const": {
+                "val": "0"
+               }
+              }
+             }
+            },
+            "castSpell": {
+             "spellId": {
+              "spellId": 10497,
+              "rank": 4
+             }
+            }
+           }
+          },
+          {
+           "action": {
+            "condition": {
+             "cmp": {
+              "op": "OpEq",
+              "lhs": {
+               "totemRemainingTime": {
+                "totemType": "Air",
+                "includeReactionTime": true
+               }
+              },
+              "rhs": {
+               "const": {
+                "val": "0"
+               }
+              }
+             }
+            },
+            "castSpell": {
+             "spellId": {
+              "spellId": 10614,
+              "rank": 3
+             }
+            }
+           }
+          }
+         ]
+        }
+       ],
+       "valueVariables": [
+        {
+         "name": "Single Target",
+         "value": {
+          "cmp": {
+           "op": "OpEq",
+           "lhs": {
+            "numberTargets": {}
+           },
+           "rhs": {
+            "const": {
+             "val": "1"
+            }
+           }
+          }
+         }
+        },
+        {
+         "name": "Multi Target",
+         "value": {
+          "not": {
+           "val": {
+            "variableRef": {
+             "name": "Single Target"
+            }
+           }
+          }
+         }
+        },
+        {
+         "name": "Use Cooldowns",
+         "value": {
+          "or": {
+           "vals": [
+            {
+             "variableRef": {
+              "name": "Multi Target"
+             }
+            },
+            {
+             "dotIsActive": {
+              "spellId": {
+               "spellId": 10448,
+               "rank": 5
+              }
+             }
+            }
+           ]
+          }
+         }
+        }
+       ]
+      },
+      "reactionTimeMs": 150,
+      "reactionTimeMaxMs": 350,
+      "distanceFromTarget": 20,
+      "healingModel": {}
+     }
+    ],
+    "buffs": {
+     "darkInspiration": 1
+    }
+   },
+   {},
+   {},
+   {},
+   {}
+  ],
+  "buffs": {
+   "arcaneIntellect": true,
+   "prayerOfSpirit": true,
+   "markOfTheWild": true,
+   "powerWordFortitude": true,
+   "moonkinAura": true
+  },
+  "debuffs": {
+   "judgementOfWisdom": true,
+   "curseOfElements": true
+  }
+ },
+ "encounter": {
+  "duration": 180,
+  "durationVariation": 5,
+  "executeProportion20": 0.2,
+  "executeProportion35": 0.35,
+  "targets": [
+   {
+    "id": 31146,
+    "name": "Raid Target",
+    "level": 63,
+    "stats": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     320,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     54,
+     0,
+     0,
+     3731,
+     0,
+     1428900,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "minBaseDamage": 2601,
+    "damageSpread": 0.5,
+    "swingSpeed": 2,
+    "parryHaste": true,
+    "canCrush": true
+   }
+  ],
+  "areaTypes": [
+   "AreaTypeForestGrassland",
+   "AreaTypeMountainous"
+  ],
+  "zoneId": 16597
+ },
+ "simOptions": {
+  "iterations": 12500,
+  "randomSeed": "1"
+ },
+ "type": "SimTypeIndividual"
+}

@@ -36,6 +36,7 @@ MIND_FLAY_TALENTS = "00530200103-3-50042201251312051"
 FURY_TALENTS = "30303213102-050530035122100231"
 FURY_2H_TALENTS = "30303213032-050500350122110231"
 DEATH_MARK_TALENTS = "005320012-320002-025210231321101151"
+ELEMENTAL_TALENTS = "3500331023101351-04-053150001001"
 DALREND = (12940, 12939)    # Dal'Rend's Arms: a main-hand and an off-hand sword
 PERSUADER = 22384       # a one-hander, unique
 FLURRY_AXE = 871        # a one-hander, not unique
@@ -253,6 +254,13 @@ class SpecFileTest(unittest.TestCase):
         for name in ("Use Slice and Dice", "Use Backstab", "Use Expose Armor", "Start In Stealth"):
             self.assertEqual(flags[name], "false", name)
 
+    def test_roles_sharing_a_set_id_name_their_own_pieces(self):
+        specs = harness.load_specs()
+        for a, b in (("enh_shaman", "ele_shaman"),):
+            (x, y) = (specs[k]["toggles"]["t05"] for k in (a, b))
+            self.assertEqual(x["set_id"], y["set_id"])
+            self.assertFalse(set(x["on_pieces"]["dps"]) & set(y["on_pieces"]["dps"]))
+
     def test_every_toggle_seeds_its_set(self):
         # Without on_pieces for the metric a set is only met one piece at a time.
         for spec, sd in harness.load_specs().items():
@@ -283,7 +291,7 @@ class SpecFileTest(unittest.TestCase):
     def test_casters_mix_hands(self):
         from scryer.modules.sim.optimize import mixed_hands
         self.assertEqual(sorted(k for k, sd in harness.load_specs().items() if mixed_hands(sd)),
-                         ["aff_warlock", "shadow_priest"])
+                         ["aff_warlock", "ele_shaman", "shadow_priest"])
 
     def test_shadow_priest_needs_mind_flay(self):
         from scryer.modules.sim.characters import has_talent
@@ -1296,6 +1304,9 @@ class CharacterTest(TempRoot):
                          talents=DEATH_MARK_TALENTS[:-1] + "0"))
         with self.assertRaisesRegex(ValueError, "no local sim spec for subtlety rogue.*Death Mark"):
             api.character_setup("character:fen cutter")
+        self.put(_export("Zul Ember", [], cls="shaman", spec="elemental", race="Troll", talents=ELEMENTAL_TALENTS))
+        self.assertEqual(api.character_setup("character:zul ember")[:3],
+                         ("ele_shaman", "RaceTroll", ELEMENTAL_TALENTS))
         self.put(_export("Bo Fletch", [], cls="hunter", spec="beast_mastery", race="Orc"))
         with self.assertRaisesRegex(ValueError, "no local sim spec for beast_mastery hunter"):
             api.character_setup("character:bo fletch")

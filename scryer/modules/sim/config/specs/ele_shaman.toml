@@ -1,0 +1,54 @@
+# Elemental Shaman, upstream's default setup (Lightning Bolt, Chain Lightning
+# and Flame Shock with totems; Wizard Oil on the weapon, no shaman weapon
+# imbue). Only choices live here: what the class can equip, its races and
+# whether the spec dual wields (it does not) come from the sim's own tables
+# (bisrun tables). Slot names as in prot_paladin.toml.
+
+label = "Elemental Shaman"
+preset = "ele_shaman.json"
+preset_source = "ele_shaman.siml"       # upstream defaults.siml, which holds its APL
+character = { class = "shaman", spec = "elemental" }
+default_rules = "shaman_v1"
+default_metric = "dps"
+
+[pool]
+phase = 1
+max_req_level = 60
+min_quality = 2
+min_ilvl = 45
+main_hand = ["one_hand", "two_hand"]    # a staff, or a one-hander with a shield or held item
+off_hand = ["shield", "held"]
+
+[weights]
+# The stats the site weighs for the spec (spec.ts epStats).
+stats = ["Int", "Spirit", "SP", "FireSP", "NatureSP", "SpellPen", "Hit", "Crit", "Haste", "MP5"]
+unit = { tps = "SP", dps = "SP" }
+
+[enchants]
+head = [2544, 2543, 1509]
+legs = [2544, 2543, 1509]
+neck = [8218]
+chest = [8492, 1891, 1893]
+wrist = [7665, 1901]
+hands = [8213, 8492, 931]
+feet = [8492, 8737]
+# The first that fits is the default: a two-hander takes 7662, a one-hander
+# Revelation.
+main_hand = [7662, 8217, 2504, 8211, 2568]
+off_hand = [7664, 7659, 7661]           # shields take 7664, held items 7659 or 7661
+
+[optimizer]
+screen_slots = ["trinket1", "main_hand", "off_hand", "ranged"]
+close_call_slots = ["neck", "back", "finger1", "finger2", "trinket1", "trinket2", "main_hand", "off_hand", "ranged"]
+seed_sets = { spiritcaller = 2111, pvp6_warlord = 2095, pvp6_field_marshal = 2097, pvp6_champion = 2094, pvp6_lt_commander = 2096 }
+climb_set_ids = [1679, 2111, 2095, 2097, 2094, 2096, 187]
+
+[toggles.t05]
+label = "T0.5"
+set_id = 1679                       # The Five Thunders
+default = "on"
+off_seed_sets = { elements = 187 }
+# The caster damage third of the 24 pieces; the others are for healing and melee.
+on_pieces.dps = ["Coif of The Five Thunders", "Pauldrons of The Five Thunders", "Vest of The Five Thunders",
+                 "Bindings of The Five Thunders", "Gauntlets of The Five Thunders", "Cord of The Five Thunders",
+                 "Kilt of The Five Thunders", "Slippers of The Five Thunders"]

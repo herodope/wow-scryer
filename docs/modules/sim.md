@@ -238,9 +238,9 @@ and `default.apl.json` over it. That build's toggles (Slice and Dice, Backstab,
 Expose Armor, a stealth start and the book ranks all off) leave `default.apl.json`
 unchanged. After moving `SIM_PIN`, compare both `.siml` files with their
 `presets.ts`: a change there does not show in a regenerated preset.
-`config/presets/prot_paladin.siml`, `config/presets/shadow_priest.siml` and
-`config/presets/enh_shaman.siml` use their spec's `defaults.siml` unchanged; the
-priest's and the shaman's hold a written-out APL.
+`config/presets/prot_paladin.siml`, `config/presets/shadow_priest.siml`,
+`config/presets/enh_shaman.siml` and `config/presets/ele_shaman.siml` use their
+spec's `defaults.siml` unchanged; all but the paladin's hold a written-out APL.
 Regenerate them, from `config/presets/`, with:
 
 ```
@@ -253,6 +253,7 @@ scryer sim preset shadow_priest.siml > shadow_priest.json
 scryer sim preset enh_shaman.siml > enh_shaman.json
 scryer sim preset fury_warrior.siml ui/specs/warrior/dps/gear_sets/bis_fury.gear.json ui/specs/warrior/dps/apls/fury.apl.json > fury_warrior.json
 scryer sim preset sub_rogue.siml ui/specs/rogue/dps/gear_sets/hemo/hemo.gear.json ui/specs/rogue/dps/apls/default.apl.json > sub_rogue.json
+scryer sim preset ele_shaman.siml > ele_shaman.json
 ```
 
 Go's JSON output varies its whitespace from run to run, so compare a
@@ -310,6 +311,7 @@ and not plate only for a class without plate); `sim_compare` and `close-calls` d
 | `enh_shaman` | shaman enhancement `defaults.siml` (Windfury Weapon, Stormstrike, Maelstrom Weapon) | two-hander | `shaman_v1` | `dps` | trinkets, two-hander, totem | `t05` (The Five Thunders, the melee pieces), on |
 | `fury_warrior` | `fury_warrior.siml` + upstream's `bis_fury.gear.json` and `fury.apl.json` (Bloodthirst, dual wield) | a one-hander in each hand | `warrior_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Heroism, the damage pieces), on |
 | `sub_rogue` | `sub_rogue.siml` + upstream's `hemo.gear.json` and `default.apl.json` (Hemorrhage, Death Mark) | a one-hander in each hand | `rogue_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Darkmantle), on |
+| `ele_shaman` | shaman elemental `defaults.siml` (Lightning Bolt, Chain Lightning, Flame Shock) | two-hander, or one-hander and shield or held item | `shaman_v1` | `dps` | trinkets, main hand, off hand, totem | `t05` (The Five Thunders, the damage caster pieces), on |
 
 A set toggle leaves a set in or out of the items the optimizer and
 `sim_compare`'s `top_n` consider: `sets={"t05": "off"}` on the MCP tools,
@@ -733,15 +735,16 @@ data_root, with an invented rules profile and invented characters.
 
 ## Limits
 
-- Nine specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
+- Ten specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
   `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`,
-  `sub_rogue`).
+  `sub_rogue`, `ele_shaman`).
   Others need a preset JSON (`scryer sim preset`) and a spec file in `config/specs/`.
 - A one-slot swap does not move between a two-hander and a one-hander with an
   off hand: placing a two-hander beside an off-hand item, or an off-hand item
   beside a two-hander, is refused. `sim_optimize` does weigh one against the
-  other for a spec that takes both (`aff_warlock`, `shadow_priest`), and `sim_upgrades` tries a
-  two-hander over a worn pair.
+  other for a spec that takes both
+  (`aff_warlock`, `shadow_priest`, `ele_shaman`),
+  and `sim_upgrades` tries a two-hander over a worn pair.
 - `ret_paladin` sims the Unsealed Wrath build only. The Holy Shock build
   (`builds/holy_shock.siml` upstream) uses another APL and an item-swap set,
   and has no preset.
@@ -783,7 +786,7 @@ data_root, with an invented rules profile and invented characters.
   those; whether that is the whole difference is not measured.
 - `enh_shaman` sims upstream's Enhancement setup only: a two-hander with Windfury
   Weapon and a Shadow Oil, Stormstrike, Lightning Bolt at five Maelstrom Weapon
-  stacks, shocks and Fire Nova. Elemental and Restoration have no preset.
+  stacks, shocks and Fire Nova. Restoration has no preset.
   Upstream's setup carries a Manual Crowd Pummeler swap set, switched off.
 - `enh_shaman`'s pool holds two-handers only. The sim's table lets no shaman dual
   wield, and on a pre-raid set the best one-hander with a shield or held item sims
@@ -832,6 +835,11 @@ data_root, with an invented rules profile and invented characters.
   0.33) and physical damage (5.0 against 6.8) are lower. The site published its
   EP for an earlier Subtlety build and gear set; the cause of each difference is not
   isolated.
+- `ele_shaman` sims the site's default Elemental setup on one target, with Wizard
+  Oil on the weapon and no shaman imbue: Flametongue Weapon adds damage on melee
+  hits, and the setup does not melee. Upstream's other talents (Shamanistic Focus)
+  sim 1020 DPS on its preset gear against the default's 1009. Shields and held items
+  are both in its off-hand pool.
 - The optimizer changes one weapon at a time. Replayed on a table of 165 simmed
   weapon pairs with weapons left out at random, that missed the best pair by more
   than 1 DPS in 6 of 2,000 cases, by 4.8 at most. It may put two copies of a

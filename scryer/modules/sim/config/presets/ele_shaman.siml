@@ -1,0 +1,8 @@
+siml 1
+spec elemental_shaman
+// Source of ele_shaman.json: the spec's defaults, unchanged. They hold a
+// written-out APL (no simple: rotation), so the sim runs it as it stands.
+//   scryer sim preset ele_shaman.siml > ele_shaman.json
+// The path below resolves from data_root/sim/build/presets/, where that
+// command runs this file.
+use "../../vendor/forever/ui/specs/shaman/elemental/defaults.siml"
