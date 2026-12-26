@@ -71,6 +71,10 @@ LOWER_BETTER = {"Dtps", "Tmi"}
 # weight_target: the EP ± (90 %) the EP weights run to for a DPS or TPS
 # objective; weight_iters: their fixed count per stat for DTPS or TMI, which
 # upstream's target cannot apply to (weights.for_ep).
+# screen_iters: a screened slot's candidates first run a SCREEN_FIRST share of
+# them; the best SCREEN_KEEP times screen_top, with those within noise of the
+# last one, run the full count, and only that score counts.
+SCREEN_FIRST, SCREEN_KEEP = 0.2, 3
 BUDGETS = {
     "quick":    {"climb_iters": 1000, "passes": 2, "armor_cands": 4, "screen_top": 5,
                  "screen_iters": 1000, "ench_iters": 2000, "final_target": 0.1,

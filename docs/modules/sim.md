@@ -529,7 +529,12 @@ random streams, and which of those causes it is not isolated.
    the same spec, rules and objective and every toggle off is the start set.
 4. Screen: every allowed item of the spec's screen slots simmed in the first
    seed; with mixed hands, weapons are simmed in a set of their own kind (a
-   two-hander alone, a one-hander or off-hand item beside the EP-best other). Procs, on-use effects and weapon damage do not show up in EP. A slot
+   two-hander alone, a one-hander or off-hand item beside the EP-best other).
+   Procs, on-use effects and weapon damage do not show up in EP.
+   Every candidate runs a fifth of the budget's screen iterations; the best of each
+   slot (three times the screen top, for a mixed main hand of each kind), and those
+   within a standard error of the last of them, then run all of them, and only that
+   score counts. A slot
    whose pair is screened (`trinket2`, `finger2`, `off_hand`) climbs over the
    pair's screen, for the items that fit it. An item that clashes with the first
    seed's other slots, such as its other unique trinket, cannot be screened: the
@@ -569,9 +574,14 @@ The weights step, measured on the prot preset (12 threads, 18 stats): about
 Measured on a 12-thread desktop: `quick` with T0.5 on takes about 220 s for
 TPS and for TMI (the TMI ranking and final sim run to the 40,000-iteration
 cap, about 40 s of it); with T0.5 off, TPS took about 160 s before the ranking
-step was added (not re-timed). The screen, about 325 sims at screen
-iterations, is the largest fixed cost. `standard` and `thorough` have not been
-timed.
+step was added (not re-timed). Those runs screened every item at the full count.
+With the two-stage screen a `quick` run of `sub_rogue` takes about 200 s, 45 s of it
+the screen (543 items, 110 of them at the full count).
+Measured on `sub_rogue`, `fury_warrior` and `shadow_priest`: the first stage keeps
+every slot's five best items by the full count. The `quick` sets of
+`sub_rogue`, `fury_warrior`, `enh_shaman`, `mm_hunter` and `sv_hunter` sim the same
+DPS with it as with every item at the full count.
+`standard` and `thorough` have not been timed, nor their first stage checked.
 
 Objectives: `tps`, `dps`, `dtps` (ties broken by TMI), `tmi` (ties broken by
 DTPS), `dtps_min_hp:<N>` (DTPS plus 0.1 per HP below N).
@@ -829,6 +839,22 @@ data_root, with an invented rules profile and invented characters.
 - It also changes one armor piece at a time, so it cannot move a set piece from one
   slot to another in one step. Against all 256 choices of Darkmantle pieces on a
   pre-raid `sub_rogue` set, its own was 2.8 DPS (0.2 %) behind the best.
+- **Known defect, important, its fix deferred: EP counts converted stats twice.** The pool's item stats are the
+  sim's GearStats, which already hold the attack power an item's Strength and
+  Agility turn into; the weights of Strength and Agility count that attack power too.
+  Every spec that weighs attack power (the paladins, hunters, `enh_shaman`,
+  `fury_warrior` and `sub_rogue`) therefore ranks
+  Strength and Agility items too high by EP: in the optimizer's shortlist for the
+  slots it does not screen, in `sim_compare`'s `top_n` and in the excluded list. Simmed numbers are right; what can
+  happen is that a better item is never simmed. After an optimize, `sim_upgrades`
+  over the whole pool sims every item, by no shortlist, and shows what was missed.
+  Taking the converted amounts out makes the pool's stats equal the item database's,
+  but measured on `quick` it moves the optimized sets both ways:
+  `enh_shaman` +5.5 DPS, `fury_warrior` +5.0, `sub_rogue` +1.0, `prot_paladin` threat 0,
+  `sv_hunter` -5.4, `ret_paladin` -6.6, `mm_hunter` -6.8. The fix
+  waits until no spec loses by it. On `ret_paladin` the better set's items are
+  all still on the shortlist and the climb stops at another set; the hunters' loss is
+  not isolated.
 - EP counts no weapon or bow damage: the main hand and ranged slots are
   screened by full sims, and `sim_job_result`'s excluded list, which is by EP,
   understates weapons.

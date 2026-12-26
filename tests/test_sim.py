@@ -1085,6 +1085,37 @@ class HarnessTest(TempRoot):
         g.items[13] = None                              # the climb gave the other slot another trinket
         self.assertIn(worn, opt.cands_for(12, g, vec, 4))
 
+    def test_the_screen_reruns_the_best_of_each_kind(self):
+        from scryer.modules.sim import api
+        from scryer.modules.sim.gear import Gear
+        from scryer.modules.sim.optimize import Optimizer, _two_hand
+        ctx = api.context("shadow_priest", "test_rules", log=lambda m: None)
+        opt = Optimizer(ctx, parse("dps"), ctx.toggles(None), log=lambda m: None)
+        vec = [0.0] * 39
+        vec[5] = 1.0                                    # spell damage
+        ran = {}
+
+        def sim(named, iters, seed, **kw):
+            # Made-up scores: the item id, two-handers far below every one-hander.
+            ran.setdefault(iters, []).extend(named)
+            ids = {n: int(n.split("|")[1]) for n in named}
+            return {n: {"Err": "", "Dps": i - (1e6 if _two_hand(i) else 0), "DpsSd": 0.0} for n, i in ids.items()}
+        opt.sim = sim
+        screen = opt.run_screen(opt.epgreedy(vec), vec)
+        self.assertEqual(sorted(ran), [200, 1000])      # a fifth, then the budget's count
+        self.assertLess(len(ran[1000]), len(ran[200]))
+        for two in (True, False):
+            kind = [k[0] for k in screen[14] if _two_hand(k[0]) == two]
+            every = sorted((int(n.split("|")[1]) for n in ran[200]
+                            if n.startswith("s14|") and _two_hand(int(n.split("|")[1])) == two), reverse=True)
+            self.assertEqual(sorted(kind, reverse=True), every[:15])
+        # An item within noise of the last one kept runs again too.
+        named = {f"s12|{i}|0": Gear() for i in range(1, 41)}
+        meta = {n: (12, (int(n.split("|")[1]), 0)) for n in named}
+        opt.sim = lambda named, iters, seed, **kw: {
+            n: {"Err": "", "Dps": float(n.split("|")[1]), "DpsSd": 20.0} for n in named}
+        self.assertEqual(len(opt.first_cut(named, meta, 200)), 17)      # +-2 at 200 iterations
+
     def test_the_climb_tries_hit_below_the_cap(self):
         from scryer.modules.sim import api
         from scryer.modules.sim.optimize import Optimizer

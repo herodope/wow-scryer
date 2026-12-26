@@ -7,7 +7,8 @@ Steps, each simmed with one seed for every candidate (common random numbers):
      toggle: its on_pieces while on, tank pieces for dtps/tmi and the others
      for tps/dps; its off_seed_sets while off).
   3. Screen: every allowed item of the spec's screen slots is simmed in the
-     first seed, because procs and on-use effects do not show up in EP.
+     first seed, because procs and on-use effects do not show up in EP: all at a
+     few iterations, then the best of each slot at the full count (first_cut).
   4. Climb: per seed, slot by slot in a shuffled order, sim every candidate
      swap and keep the best one that beats the current score by 0.05%. Seeds
      climb in parallel. A spec that takes both a two-hander and a one-hander
@@ -33,7 +34,8 @@ from datetime import datetime, timezone
 from . import harness, pool, specs, tables
 from . import weights as W
 from .consts import (BUDGETS, LOWER_BETTER, METRICS, PAIRED, RANKING_CAP, SEED_CLIMB,
-                     SEED_ENCH, SEED_FINAL, SEED_RANK, SEED_SCREEN, SEED_WEIGHTS, SLOTS)
+                     SCREEN_FIRST, SCREEN_KEEP, SEED_ENCH, SEED_FINAL, SEED_RANK, SEED_SCREEN,
+                     SEED_WEIGHTS, SLOTS)
 from .gear import Gear
 from .simdb import db
 
@@ -389,14 +391,41 @@ class Optimizer:
                 n = f"s{s}|{key[0]}|{key[1]}"
                 named[n] = b.with_slot(s, key)
                 meta[n] = (s, key)
+        iters = self.b["screen_iters"]
+        first = round(iters * SCREEN_FIRST)
         self.log(f"screen: {len(named)} candidates in slots "
-                 f"{', '.join(SLOTS[s] for s in slots)} at {self.b['screen_iters']} iterations")
-        r = self.sim(named, self.b["screen_iters"], SEED_SCREEN)
+                 f"{', '.join(SLOTS[s] for s in slots)} at {first} iterations")
+        keep = self.first_cut(named, meta, first)
+        self.log(f"screen: the best {len(keep)} again at {iters} iterations")
+        r = self.sim({n: named[n] for n in keep}, iters, SEED_SCREEN)
         out = {s: {} for s in slots}
-        for n, (s, key) in meta.items():
+        for n in keep:
+            s, key = meta[n]
             if not r[n]["Err"]:
                 out[s][key] = r[n]
         self.screen = out
+        return out
+
+    def first_cut(self, named, meta, iters):
+        """The screen's candidates worth the full iterations, by a short sim of each:
+        per slot the best SCREEN_KEEP * screen_top, and every one within a standard
+        error of the difference to the last of them. With mixed hands the main hand
+        keeps that many of each kind, since the climb takes the best of both."""
+        r = self.sim(named, iters, SEED_SCREEN)
+        groups = {}
+        for n, (s, key) in meta.items():
+            if not r[n]["Err"]:
+                kind = _two_hand(key[0]) if self.ctx.mixed and s == 14 else None
+                groups.setdefault((s, kind), []).append(n)
+        n_keep = SCREEN_KEEP * self.b["screen_top"]
+        var = lambda n: r[n].get(self.obj.metric + "Sd", 0.0) ** 2 / iters
+        out = []
+        for names in groups.values():
+            names.sort(key=lambda n: -self.obj.score(r[n]))
+            last = names[:n_keep][-1]
+            floor = self.obj.score(r[last])
+            out += [n for i, n in enumerate(names)
+                    if i < n_keep or self.obj.score(r[n]) >= floor - (var(n) + var(last)) ** 0.5]
         return out
 
     # --- climb -------------------------------------------------------------------

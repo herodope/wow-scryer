@@ -113,6 +113,10 @@ this trinket"), start from the character, not the preset:
   talent is refused as the warlock without Wrack is. It casts no Slice and Dice and
   no Backstab, so it needs no dagger. Hit keeps some worth past the 8 % special cap,
   about half of Agility's per point.
+- The optimizer's shortlist ranks Strength and Agility items too high for the specs that
+  weigh attack power (a known defect; simmed numbers are right). When the user wants
+  the best set for one of them, run `sim_upgrades` on the optimized set and report any
+  row that is ahead.
 
 ## Metrics
 
