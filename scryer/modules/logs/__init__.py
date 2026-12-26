@@ -17,6 +17,7 @@ combat logs without it. See docs/modules/logs.md.
     combatlog.py    the client's WoWCombatLog files: header and encounter index
     localparse.py   logs_local_parse: damage, healing, casts and deaths of a combat log
     versus.py       logs_vs_sim: a player's logged DPS next to a sim of the same gear
+    buffs.py        a sim preset's buffs cut down to those a log shows at the pull
     formats.py      what the API's untyped answers hold
     probe.py        command line checks of the live API
 """
@@ -138,7 +139,8 @@ def register(host) -> None:
         "One player's logged DPS in one fight next to a sim of what they wore in it: the gear, enchants, suffixes and "
         "talents at the pull, simmed for the fight's length. For 'how close was I to my sim' or 'was my DPS good for my "
         "gear'. Gives both numbers, the gap, the simmed spread of one fight, the auras at the pull and what the sim "
-        "assumes. report: a link or code; left out, the newest local combat log (log= names another), at no points. "
+        "assumes; for a local log also a second sim with only the buffs and consumables they had at the pull, so how much "
+        "of the gap missing buffs explain. report: a link or code; left out, the newest local combat log (log= names another), at no points. "
         "fight: one ID, or last (default). player: a name from the fight; left out, the user's own saved character. "
         "race: only when the answer says it is not known. targets: how many the sim hits (default 1). DPS specs and tanks "
         "that sim_status lists; not healing. Up to 4 points for a report not read before."))

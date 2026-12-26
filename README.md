@@ -33,7 +33,7 @@ World of Warcraft: Forever addon development and game data:
 - your own combat log files, read on your computer: damage, healing, damage
   taken, casts and deaths per fight, without an API client
 - a player's logged DPS in a fight next to a local sim of the gear and talents
-  they had in it
+  they had in it, and how much of the gap missing buffs explain
 - tools return the relevant slice, not whole reference documents
 
 Windows only. One MCP server (`scryer`) with 48 tools in nine modules (api,

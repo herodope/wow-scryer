@@ -37,6 +37,8 @@ SPELLS = {"abilityGameID": "ability", "extraAbilityGameID": "extra_ability",
 # The API does not document these; matched with a combat log of the same fight.
 HITS = {0: "miss", 1: "hit", 2: "crit", 4: "blocked", 6: "glancing", 7: "dodge", 8: "parry", 10: "immune",
         14: "resist", 15: "crushing", 16: "partial resist"}
+BUFFS_NOTE = ("buffs is the game's own list at the pull, which lacks most raid buffs and every Battle Shout, Trueshot Aura, "
+              "Leader of the Pack and Moonkin Aura: a buff missing there may have been up")
 LEFT_OUT = {"timestamp", "type", "fight", "sourceMarker", "targetMarker"}
 SLOTS = ("head", "neck", "shoulder", "shirt", "chest", "waist", "legs", "feet", "wrist", "hands", "finger1",
          "finger2", "trinket1", "trinket2", "back", "main_hand", "off_hand", "ranged", "tabard")
@@ -182,6 +184,8 @@ def logs_events(cfg, link: str, type_: str = "All", fight: str = "", from_s: flo
                      "offset=0 reads the next one, for about 1 point")
     if any(isinstance(r.get("hit"), (int, float)) for r in rows):
         notes.append("a number in hit is a kind of the API's that Scryer does not know")
+    if any(r["event"] == "combatantinfo" for r in rows):
+        notes.append(BUFFS_NOTE)
     if read.nested:
         notes.append(f"parts of the events not shown: {', '.join(sorted(read.nested))}")
     if data["private"]:

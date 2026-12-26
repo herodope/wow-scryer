@@ -25,7 +25,7 @@ Two sources:
 | Buff or debuff uptimes | `type=Buffs` / `Debuffs` (`source=` narrows it to one player, `enemies=true` shows the enemies' side) |
 | A fight at a glance | `type=Summary` |
 | What led to a death, when a cooldown was used, the order of casts | `logs_events report= fight= from_s= to_s=` with `target=`, `source=` or `type=` |
-| Gear, enchants and buffs at the pull | `logs_events report= fight= type=CombatantInfo` |
+| Gear and enchants at the pull | `logs_events report= fight= type=CombatantInfo` (its `buffs` lack most raid buffs: never call one missing from it) |
 | How a raid parsed | `logs_rankings report=` |
 | One player's parses | `logs_rankings character=<name> report=` (`metric=hps` for a healer; `encounter=` for one boss) |
 | The best of a spec on a boss | `logs_rankings encounter=<encounter_id> player_class= spec=` |
@@ -71,9 +71,12 @@ Answering:
 - `top_abilities`, `top_targets` and `top_sources` hold five at most and need
   not add up to the total.
 - Give a `logs_vs_sim` gap with both DPS numbers, the sim's ± and iterations, and
-  what differs: `sim_assumes` against `auras_at_pull`, targets, deaths,
-  `active_pct`, `not_simmed`. It is a gap, not a grade: never say how much of it
-  one cause explains, and compare gaps only between similar fights.
+  what differs: targets, deaths, `active_pct`, `not_simmed`. It is a gap, not a
+  grade; compare gaps only between similar fights.
+- With `sim_as_buffed`, split the gap: `from_buffs` is what missing buffs and
+  consumables cost (name the ones in `without`), `left` is the rest. Never say how
+  much of `left` one cause explains. A report has no such split: when the user
+  has the local log of the fight, use `log=`.
 - Give the finding, not the table: what stands out and what to change.
 - `name_from: report` or `log` means the user's client data lacks the name;
   `client_name` means it says otherwise. Both are normal for new bosses.

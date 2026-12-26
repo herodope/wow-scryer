@@ -12,7 +12,7 @@ from the Scryer folder. The user's own private reports also need
 | `logs_status` | state of the API client and the sign-in, points left, what is stored |
 | `logs_report` | a report's boss fights, players, pets and NPCs, with their IDs |
 | `logs_table` | one of the site's tables for chosen fights, with the site's own filters |
-| `logs_events` | the events of one fight in order; each player's gear and buffs at the pull |
+| `logs_events` | the events of one fight in order; each player's gear and part of their buffs at the pull |
 | `logs_rankings` | percentiles of a report's players or of one character; the top of a boss |
 | `logs_character` | a character's class, level, guilds and newest reports |
 | `logs_guild` | a guild's newest reports, ranks in a zone, attendance, members |
@@ -173,9 +173,10 @@ it needs no rules profile.
 |---|---|
 | `logged` | damage and DPS, the targets it went to; from a local log when the player died, from a report `active_pct` |
 | `sim` | DPS with its 95 % ± and iterations, and `one_fight_sd`: how much one simmed fight differs from the next |
-| `gap` | logged less simmed DPS, as a share of the sim and in `one_fight_sd`s |
-| `not_simmed` | items, enchants, suffixes and talents the sim lacks |
-| `auras_at_pull` | what was on the player at the pull |
+| `sim_as_buffed` | for a local log: the same sim with only the buffs and consumables seen at the pull; `without` and `with` name what differs from `sim_assumes` |
+| `gap` | logged less simmed DPS, as a share of the sim and in `one_fight_sd`s; with `sim_as_buffed` also `from_buffs` (what the missing buffs cost the sim) and `left` (the rest) |
+| `not_simmed` | items, enchants, suffixes, talents and world buffs the sim lacks |
+| `auras_at_pull` | what was on the player at the pull; from a report only part of it |
 | `sim_assumes` | the preset's buffs, debuffs, consumables, targets and target level |
 
 - From the log or report: gear, enchants, random suffixes, talents and the
@@ -190,8 +191,31 @@ it needs no rules profile.
 - Only damage is compared. A combat log holds no threat, so a tank's sim
   metrics have no counterpart here.
 - The gap is not a verdict on the player. The sim never moves, changes targets
-  or dies, and it has every buff in `sim_assumes`. How much of a gap each of
-  these explains is NOT MEASURED.
+  or dies, and it has every buff in `sim_assumes`. `gap.from_buffs` is the share
+  of the buffs; how much each of the others explains is NOT MEASURED.
+
+`sim_as_buffed` takes these from the log, and the rest from the preset:
+
+| Part | Counts when |
+|---|---|
+| raid buffs, blessings, auras, Thorns, camp buffs | on the player at the pull, any rank; the sim gives the trainer's top rank, or the book's when that was up |
+| totems (Strength of Earth, Grace of Air, Windfury, Flametongue, Mana Spring, Mana Tide) | a player put one down in the 5 minutes before the pull or in the fight: a combat log names no totem buff, so whether the player stood in its range is not known |
+| flask, elixirs, food, juju, scrolls, alcohol | their buff was on the player. Foods share buffs: the preset's food is taken when it gives the buff, else the strongest that does |
+| weapon oil or stone | it is a temporary enchant of the hand |
+| debuffs on the target, poisons and other weapon imbues, potions, explosives, runes, Dark Inspiration | always, as in the preset |
+
+The game's own list of a player's buffs at the pull (`COMBATANT_INFO`) is not
+enough. Of 8,932 raid buffs that a refresh or removal in the fight proves were up,
+in eight logs, it holds 7 %, and never Battle Shout, Trueshot Aura, Leader of the Pack
+or Moonkin Aura. The log's buff events before the pull hold 97 % with it. So a buff
+counts when that list has it, when the earlier events left it on, or when its first
+event in the fight is a refresh or a removal. A buff cast before the log began, without
+an event since and missing from the list, is not seen. For one fight, over the whole raid, this gave 68 of the
+69 buffs the site shows from its start. A report gives the same short list, so it gets
+no `sim_as_buffed`: use the local log of the fight.
+
+Simulated check: with every buff and consumable of a preset marked as seen, the
+second sim equals the first for all 13 specs (1,500 iterations, the same seed).
 
 Measured on the eight logs: all 1,708 `COMBATANT_INFO` lines have one layout (33
 fields, 19 inventory slots), and every one parses. A talent there is a trait node,
@@ -200,10 +224,11 @@ sim's talent trees use. For the one character with a saved profile the talent
 string equals the profile's. An item's random suffix is an `ItemBonusList` ID,
 which is also the ID of the sim's suffix options. A report's `CombatantInfo` events
 hold the same (`bonusIDs`), and for two players of one fight the log and its
-report gave the same damage, build and simmed DPS.
+report gave the same damage, build and simmed DPS on the preset's buffs.
 
 A report not read before costs up to 4 points: 2 for the report, 1 for its
-`CombatantInfo` events, 1 for the damage table. A sim takes seconds.
+`CombatantInfo` events, 1 for the damage table. A sim takes seconds, and a local log
+needs two.
 
 ## Warcraft Logs API
 

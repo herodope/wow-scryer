@@ -3,19 +3,23 @@ wore in it.
 
 The log or report gives the damage, and the gear, enchants and talents at the
 pull. The sim module sims exactly that for the fight's length, on its own
-preset's buffs, consumables, rotation and target. The answer is the gap and what
-each side counts, never a verdict on the player.
+preset's buffs, consumables, rotation and target; for a log a second time, with
+only the buffs and consumables the player had at the pull. The answer is the gap
+and what each side counts, never a verdict on the player.
 """
 from __future__ import annotations
 
 import json
 import re
+import tempfile
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 from scryer.core.envelope import envelope
-from scryer.modules.logs import access, combatlog, events, ledger, localparse, refs, reports, tables
+from scryer.modules.logs import access, buffs, combatlog, events, ledger, localparse, refs, reports, tables
 from scryer.modules.logs.access import Api, LogsError
 from scryer.modules.logs.names import Names
 
@@ -28,7 +32,14 @@ NO_PICK = {"potions", "conjuredItems"}      # a preset's lists of what could be 
 
 GAP_NOTE = ("the gap is no verdict on the player. The sim stands still on one target with the buffs and consumables in "
             "sim_assumes; the log has the fight's movement, target changes, deaths and the buffs that were really "
-            "there (auras_at_pull). one_fight_sd is how much one simmed fight differs from the next by luck alone")
+            "there. one_fight_sd is how much one simmed fight differs from the next by luck alone")
+SEEN_NOTE = ("sim_as_buffed is the same sim with only the buffs, flask, elixirs, food and weapon oils or stones the log shows "
+             "at the pull (without: what that leaves out of sim_assumes; with: what it adds). gap.from_buffs is what "
+             "that costs, gap.left what remains. A log names no totem buffs, so a totem counts when a player put it down in the "
+             "5 minutes before the pull or in the fight. A lower rank counts as the top one, and a food's strength is "
+             "not logged. Target debuffs, poisons, potions and explosives are the preset's in both sims")
+REPORT_NOTE = ("no sim_as_buffed: a report's list of buffs at the pull (auras_at_pull) lacks most raid buffs, so it cannot say "
+               "which were missing. The local combat log of the same fight can: log= and fight=")
 
 
 @dataclass
@@ -42,6 +53,7 @@ class Logged:
     damage: float
     seconds: float
     guid: str | None = None     # a report does not give it
+    seen: combatlog.AtPull | None = None            # a report does not show every buff
     facts: dict = field(default_factory=dict)       # more of what was logged
 
 
@@ -105,9 +117,11 @@ def from_log(cfg, log: str, fight: str, player: str, saved: list[dict], names: N
             targets[t.name(target)] += c["total"]
     facts = {"died_at_s": [d.at_s for d in t.deaths if d.guid == guid],
              "top_targets": [{"name": n, "total": x} for n, x in targets.most_common(TOP) if x]}
+    seen = combatlog.at_pull(path, *chosen["span"], guid, buffs.TOTEM_LIFE)
+    seen.auras |= set(who.auras)
     logged = Logged(t.name(guid), who.spec_id, who.talents, who.gear,
-                    [names.client("spell", a) or f"spell {a}" for a in who.auras],
-                    sum(targets.values()), chosen["ms"] / 1000, guid, facts)
+                    sorted({names.client("spell", a) or f"spell {a}" for a in seen.auras}),
+                    sum(targets.values()), chosen["ms"] / 1000, guid, seen, facts)
     head = {"log": path.name, "fight": localparse.fight_row(chosen, names)}
     return logged, head, f"combat log {path.name}"
 
@@ -143,7 +157,7 @@ def from_report(cfg, link: str, fight: str, player: str, saved: list[dict], name
         targets = sorted(((r["name"], r["total"]) for r in row.get("targets") or []), key=lambda r: -r[1])
         logged = Logged(names_by_id[ident], int(e["specID"]), {int(x["id"]): int(x["rank"]) for x in e["talentTree"]},
                         gear, [a.get("name") or f"spell {a.get('ability')}" for a in e.get("auras") or []],
-                        total, ms / 1000, None,
+                        total, ms / 1000, None, None,
                         {"active_pct": round(100 * active / ms, 1) if active and ms else None,
                          "top_targets": [{"name": n, "total": x} for n, x in targets[:TOP]]})
     except (AttributeError, KeyError, TypeError, ValueError):
@@ -195,7 +209,7 @@ def assumed(request: dict, names: Names, targets: int) -> dict:
     used: list[int] = []
     for key, value in (player.get("consumables") or {}).items():
         if key not in NO_PICK and not key.startswith("swap"):
-            used += value if isinstance(value, list) else [value]
+            used += value if isinstance(value, list) else [value] if value else []
     target = request["encounter"]["targets"][0]
     return {"buffs": on(request["raid"].get("buffs"), party.get("buffs"), player.get("buffs")),
             "debuffs": on(request["raid"].get("debuffs")),
@@ -203,8 +217,17 @@ def assumed(request: dict, names: Names, targets: int) -> dict:
             "targets": targets, "target_level": target.get("level")}
 
 
-def simulate(who: dict, race: str | None, seconds: float, targets: int, target: float | None) -> dict:
-    """The build's DPS: {spec, race, dps, ...}. Raises what the sim module raises."""
+def as_buffed(who: Logged, names: Names, request: dict) -> dict:
+    """The preset's request with only what the log shows on the player."""
+    from scryer.modules.sim import simdb
+    main, off = (who.gear[i]["temporary"] if i < len(who.gear) else 0 for i in (15, 16))
+    return buffs.as_seen(request, who.seen.auras, who.seen.summoned, (main, off), simdb.db().consumables, names.triggered)
+
+
+def simulate(who: dict, race: str | None, seconds: float, targets: int, target: float | None,
+             change: Callable[[dict], dict] | None = None) -> dict:
+    """The build's DPS: {spec, race, dps, ...}, and under `changed` the same on
+    the request that `change` makes of the preset's. Raises what the sim module raises."""
     from scryer.modules.sim import characters as sim_characters
     from scryer.modules.sim import consts, harness
     from scryer.modules.sim import tables as sim_tables
@@ -221,12 +244,24 @@ def simulate(who: dict, race: str | None, seconds: float, targets: int, target: 
     job = gear.job("log", iterations=consts.RANKING_CAP, seed=consts.SEED_COMPARE, concurrent=True, race=race,
                    talents=who["talents"], duration=round(seconds, 1), targetErrorPct=target,
                    targetMetric="PrecisionMetricDps", **({"targets": targets} if targets > 1 else {}))
-    preset = harness.preset_path(spec)
-    o = harness.one(job, preset)
-    if o["Err"]:
-        raise ValueError(o["Err"])
-    return {"spec": spec, "race": race, "dps": o["Dps"], "sd": o["DpsSd"], "error_pct": o.get("ErrorPct", 0.0),
-            "iterations": o["Iterations"], "lost": lost, "request": json.loads(Path(preset).read_text(encoding="utf-8"))}
+
+    def run(base: Path, request: dict) -> dict:
+        o = harness.one(job, base)
+        if o["Err"]:
+            raise ValueError(o["Err"])
+        return {"dps": o["Dps"], "sd": o["DpsSd"], "error_pct": o.get("ErrorPct", 0.0), "iterations": o["Iterations"],
+                "request": request}
+
+    preset = Path(harness.preset_path(spec))
+    request = json.loads(preset.read_text(encoding="utf-8"))
+    out = {"spec": spec, "race": race, "lost": lost, **run(preset, request)}
+    if change:
+        changed = change(request)
+        with tempfile.TemporaryDirectory(prefix="scryer-sim-") as folder:
+            base = Path(folder) / "request.json"
+            base.write_text(json.dumps(changed), encoding="utf-8")
+            out["changed"] = run(base, changed)
+    return out
 
 
 def proto_race(text: str) -> str | None:
@@ -278,10 +313,14 @@ def logs_vs_sim(cfg, link: str = "", log: str = "", fight: str = "", player: str
                 mine = [p for p in saved if is_saved(p, who.name, who.guid) and p.get("class") == toon["class"]]
                 known = sim_characters.race(mine[0]) if len(mine) == 1 else None
                 origin = "race=" if race.strip() else "the saved character" if known else "the sim's preset"
-                got = simulate(toon, proto_race(race) or known, who.seconds, targets, target or None)
+                got = simulate(toon, proto_race(race) or known, who.seconds, targets, target or None,
+                               partial(as_buffed, who, names) if who.seen else None)
                 return toon, got, assumed(got["request"], names, targets), origin
 
             toon, got, assumes, origin = ask_sim(compare)
+            changed = got.get("changed")
+            now = assumed(changed["request"], names, targets) if changed else None
+            world = sorted({names.client("spell", a) or f"spell {a}" for a in who.seen.auras & buffs.WORLD}) if changed else []
     except localparse.ERRORS + access.ERRORS as exc:
         if api:
             return access.error(exc, api)
@@ -297,8 +336,15 @@ def logs_vs_sim(cfg, link: str = "", log: str = "", fight: str = "", player: str
             "sim": {"spec": got["spec"], "race": got["race"], "race_from": origin, "dps": round(got["dps"], 1),
                     "error_pct_95": round(got["error_pct"], 3), "iterations": got["iterations"],
                     "one_fight_sd": round(got["sd"], 1), "time_s": round(who.seconds, 1)},
-            "gap": gap, "not_simmed": toon["lost"] + got["lost"], "auras_at_pull": who.auras, "sim_assumes": assumes}
-    notes = [GAP_NOTE, "both DPS count pets; the logged one counts every target"]
+            "gap": gap, "not_simmed": toon["lost"] + got["lost"] + world, "auras_at_pull": who.auras, "sim_assumes": assumes}
+    notes = [GAP_NOTE, "both DPS count pets; the logged one counts every target", SEEN_NOTE if changed else REPORT_NOTE]
+    if changed:
+        full, had = ([*a["buffs"], *a["consumables"]] for a in (assumes, now))
+        data["sim_as_buffed"] = {"dps": round(changed["dps"], 1), "error_pct_95": round(changed["error_pct"], 3),
+                                 "iterations": changed["iterations"], "one_fight_sd": round(changed["sd"], 1),
+                                 "without": [x for x in full if x not in had], "with": [x for x in had if x not in full]}
+        gap |= {"from_buffs": round(changed["dps"] - got["dps"], 1), "left": round(dps - changed["dps"], 1),
+                "logged_pct_of_sim_as_buffed": round(100 * dps / changed["dps"], 1) if changed["dps"] else None}
     if origin == "the sim's preset":
         notes.append("a log does not name a player's race, so the sim used its preset's: pass race= when it is known")
     if head["fight"].get("unfinished") or head["fight"].get("in_progress"):

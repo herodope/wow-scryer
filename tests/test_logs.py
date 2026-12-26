@@ -24,7 +24,7 @@ from unittest import mock
 from scryer.core import registry
 from scryer.modules.logs import client as C
 from scryer.modules import logs
-from scryer.modules.logs import access, cache, combatlog, credentials, events, formats, ledger, localparse, names, people, probe, rankings, refs, reports, signin, status, tables, versus
+from scryer.modules.logs import access, buffs, cache, combatlog, credentials, events, formats, ledger, localparse, names, people, probe, rankings, refs, reports, signin, status, tables, versus
 
 CODE = "aBcDeFgH12345678"
 SECRET, TOKEN = "s3cr3t-value", "t0ken-value"
@@ -1845,6 +1845,86 @@ def pull(unit: str, spec=9, talents="(900,901,5),(902,903,1)", gear=worn((1, "50
             f"[{guid(unit)},61,1,0000000000000000,62,1],1,0,0,0")
 
 
+def aura(unit: str, spell_id: int, what: str) -> str:
+    return f'SPELL_AURA_{what},{ANN},{unit},{spell_id},"Aura",0x1,BUFF'
+
+
+# The sim's consumables: a flask, two foods of one buff, an elixir, a bomb, an oil, a poison.
+DRINKS = {i: {"id": i, "type": kind, "itemEffects": [{"buffId": buff}], "unitStats": {"stats": [strength]}, **more}
+          for i, kind, buff, strength, more in (
+              (1, 2, 101, 0, {}), (2, 3, 102, 5, {}), (3, 3, 103, 9, {}), (4, 11, 104, 0, {}), (5, 5, 105, 0, {}),
+              (6, 6, 106, 0, {"temporaryEnchant": {"effectId": 60}}), (7, 13, 107, 0, {"temporaryEnchant": {"effectId": 70}}),
+              (8, 7, 108, 0, {}))}
+
+
+class TestAtPull(LogsCase):
+    write = TestLocalParse.write
+
+    def read(self, before, *events):
+        (self.root / "Logs").mkdir(exist_ok=True)
+        path = self.write(*events, before=before)
+        ix = combatlog.index(path)
+        e = ix.encounters[0]
+        return combatlog.at_pull(path, e.start, e.end, guid(ANN), 300)
+
+    def test_auras(self):
+        got = self.read([aura(ANN, 1, "APPLIED"), aura(ANN, 2, "APPLIED"), aura(ANN, 2, "REMOVED"), aura(BOB, 3, "APPLIED"),
+                         aura(ANN, 4, "APPLIED"), aura(ANN, 9, "APPLIED").replace("BUFF", "DEBUFF")],
+                        aura(ANN, 5, "REMOVED"), aura(ANN, 6, "REFRESH"), aura(ANN, 7, "APPLIED"), aura(ANN, 7, "REMOVED"),
+                        aura(ANN, 4, "APPLIED"), aura(BOB, 8, "REMOVED"))
+        self.assertEqual(got.auras, {1, 5, 6})      # 4 and 7 came after the pull
+
+    def test_summons(self):
+        totem = f'SPELL_SUMMON,{BOB},{PET},%d,"Totem",0x8'
+        self.assertEqual(self.read([totem % 10], totem % 11, totem.replace(BOB, BOSS) % 12).summoned, {10, 11})
+
+
+class TestBuffs(unittest.TestCase):
+    PRESET = {"raid": {"buffs": {"battleShout": 1, "windfuryTotem": True, "markOfTheWild": True}, "debuffs": {"sunderArmor": True},
+                       "parties": [{"buffs": {"manaSpringTotem": "TristateEffectImproved", "darkInspiration": 5}, "players": [
+                           {"buffs": {"greaterBlessingOfMight": 1}, "consumables": {
+                               "flaskId": 1, "foodId": 2, "elixirIds": [4], "extraIds": [8, 5], "mhImbueId": 6,
+                               "mhWeaponImbueId": 7, "offensivePotId": 9}}]}]}}
+
+    def seen(self, auras=(), summoned=(), imbues=(0, 0)):
+        return buffs.as_seen(self.PRESET, set(auras), set(summoned), imbues, DRINKS,
+                             lambda spell: {500} if spell in (102, 103) else set())
+
+    def test_nothing_seen(self):
+        before = json.dumps(self.PRESET)
+        raid = self.seen()["raid"]
+        party = raid["parties"][0]
+        self.assertEqual((raid["buffs"], party["buffs"], raid["debuffs"], party["players"][0]),
+                         ({}, {"darkInspiration": 5}, {"sunderArmor": True}, {"buffs": {}, "consumables": {
+                             "flaskId": 0, "foodId": 0, "elixirIds": [], "extraIds": [5], "mhImbueId": 0, "ohImbueId": 0,
+                             "mhWeaponImbueId": 7, "offensivePotId": 9}}))
+        self.assertEqual(json.dumps(self.PRESET), before)
+
+    def test_all_seen_is_the_preset(self):
+        got = self.seen({11551, 21850, 19838, 101, 500, 104, 108}, {10614, 10497}, (60, 0))
+        self.assertEqual(got["raid"]["parties"][0]["players"][0]["consumables"].pop("ohImbueId"), 0)
+        self.assertEqual(got, self.PRESET)
+
+    def test_other_ranks_and_food(self):
+        got = self.seen({25289, 25916, 500}, {25359}, (0, 60))["raid"]
+        player = got["parties"][0]["players"][0]
+        self.assertEqual((got["buffs"], player["buffs"], player["consumables"]["foodId"], player["consumables"]["ohImbueId"]),
+                         ({"battleShout": 2, "graceOfAirTotem": 2}, {"greaterBlessingOfMight": 2}, 2, 6))
+        self.assertEqual(buffs.consumed({500}, [], DRINKS, lambda s: {500} if s in (102, 103) else set()), {3: [3]})
+
+    def test_presets(self):
+        """Every buff a shipped preset turns on is judged, or named as kept."""
+        from scryer.modules.sim.paths import PRESETS_DIR
+        known = {(where, key) for where, key, _ in buffs.AURAS + buffs.TOTEMS}
+        for path in sorted(PRESETS_DIR.glob("*.json")):
+            raid = json.loads(path.read_text(encoding="utf-8"))["raid"]
+            party = raid["parties"][0]
+            for where, part in ((buffs.RAID, raid), (buffs.PARTY, party), (buffs.PLAYER, party["players"][0])):
+                for key, value in (part.get("buffs") or {}).items():
+                    if value and value != "TristateEffectMissing" and key not in buffs.KEPT:
+                        self.assertIn((where, key), known, path.name)
+
+
 class TestVersus(LogsCase):
     NAMES = {("class_of_spec", 9): 8, ("talent", 901): 1001, ("talent", 903): 1003, ("spell", 61): "Spirit"}
     SIM = {"spec": "a_mage", "race": "RaceTroll", "dps": 50.0, "sd": 5.0, "error_pct": 0.1, "iterations": 900,
@@ -1865,15 +1945,17 @@ class TestVersus(LogsCase):
             {"talents": [{"definitionId": 1000}, {"definitionId": 1001}]}, {"talents": [{"definitionId": 1003}]},
             {"talents": []}]))
 
-        def simulate(who, race, seconds, targets, target):
+        def simulate(who, race, seconds, targets, target, change=None):
             self.asked.append((who, race, seconds, targets, target))
-            return {**self.SIM, "race": race or "RaceTroll"}
+            out = {**self.SIM, "race": race or "RaceTroll"}
+            return {**out, "changed": {**self.SIM, "dps": 40.0, "request": change(self.SIM["request"])}} if change else out
 
         for what, new in (("scryer.modules.sim.harness.require_built", lambda: None),
                           ("scryer.modules.sim.source", lambda: "the sim"),
                           ("scryer.modules.characters.trees_dir", lambda root: trees),
                           ("scryer.modules.logs.versus.saved_characters", lambda cfg: self.saved),
                           ("scryer.modules.logs.versus.simulate", simulate),
+                          ("scryer.modules.sim.simdb.db", lambda: mock.Mock(consumables=DRINKS)),
                           ("scryer.modules.sim.paths._current", None),      # put back after the test
                           ("scryer.modules.logs.names.Names.client", lambda _, kind, i: self.NAMES.get((kind, i)))):
             p = mock.patch(what, new)
@@ -1913,11 +1995,24 @@ class TestVersus(LogsCase):
         self.assertEqual(d["logged"], {"damage": 1800, "dps": 30.0, "time_s": 60.0, "died_at_s": [5.0],
                                        "top_targets": [{"name": "Boss", "total": 1500}, {"name": "Add", "total": 300}]})
         self.assertEqual((d["gap"], d["sim"]["race_from"], d["not_simmed"], d["auras_at_pull"]),
-                         ({"dps": -20.0, "logged_pct_of_sim": 60.0, "in_one_fight_sds": -4.0}, "the saved character", [],
+                         ({"dps": -20.0, "logged_pct_of_sim": 60.0, "in_one_fight_sds": -4.0, "from_buffs": -10.0,
+                           "left": -10.0, "logged_pct_of_sim_as_buffed": 75.0}, "the saved character", [],
                           ["Spirit", "spell 62"]))
+        self.assertEqual(d["sim_as_buffed"], {"dps": 40.0, "error_pct_95": 0.1, "iterations": 900, "one_fight_sd": 5.0,
+                                              "without": ["battle shout", "thorns", "item 1", "item 4"], "with": []})
         self.assertEqual(d["sim_assumes"], {"buffs": ["battle shout", "thorns"], "debuffs": ["sunder armor"],
                                             "consumables": ["item 1", "item 4"], "targets": 1, "target_level": 63})
         self.assertEqual((out["verified"], out["source"]), ("simulated", "combat log WoWCombatLog-122226_210000.txt; the sim"))
+
+    def test_buffs_of_the_log(self):
+        """Buffs the pull line lacks count when the log's events show them."""
+        self.log((1, aura(ANN, 25289, "REMOVED")), (2, aura(ANN, 9910, "APPLIED")), (3, aura(BOB, 25898, "REMOVED")),
+                 (4, f'SPELL_SUMMON,{BOB},{PET},10614,"Windfury Totem",0x8'), (5, aura(ANN, 16609, "REFRESH")))
+        d = self.ask()["data"]
+        self.assertEqual((d["sim_as_buffed"]["without"], d["sim_as_buffed"]["with"]),
+                         (["thorns", "item 1", "item 4"], ["windfury totem"]))
+        self.assertEqual((d["auras_at_pull"], d["not_simmed"]),
+                         (["Spirit", "spell 16609", "spell 25289", "spell 62"], ["spell 16609"]))
 
     def test_another_player(self):
         self.log()
@@ -1980,6 +2075,9 @@ class TestVersus(LogsCase):
         self.assertEqual((who["talents"], who["gear"][0]["enchant"], who["gear"][5]["bonuses"]), ("05-1", 7, [12]))
         self.assertEqual(d["logged"], {"damage": 1800, "dps": 20.0, "time_s": 90.0, "active_pct": 50.0, "top_targets": [
             {"name": "First Boss", "total": 1500}, {"name": "Add", "total": 300}]})
+        self.assertNotIn("sim_as_buffed", d)        # its pull lists too few buffs
+        self.assertNotIn("left", d["gap"])
+        self.assertIn(versus.REPORT_NOTE, out["notes"])
         self.assertEqual((d["cached"], d["private"], d["source_url"][-8:], d["sim"]["race"], self.queries),
                          (False, False, "#fight=3", "RaceUndead", 3))
         self.assertTrue(self.ask(link=f"https://www.warcraftlogs.com/reports/{CODE}#fight=3", api=self.api())["data"]["cached"])
@@ -1994,10 +2092,11 @@ class TestVersusJob(unittest.TestCase):
     def test_job(self):
         """What the sim is asked: the build as it is, for the fight's length."""
         from scryer.modules.sim.gear import Gear
-        jobs = []
+        jobs, bases = [], []
 
         def one(job, base):
             jobs.append(job)
+            bases.append(json.loads(Path(base).read_text(encoding="utf-8")))
             return {"Err": "", "Dps": 50.0, "DpsSd": 5.0, "ErrorPct": 0.2, "Iterations": 900}
 
         who = {"class": "warlock", "spec": "affliction", "talents": "5", "gear": []}
@@ -2008,12 +2107,16 @@ class TestVersusJob(unittest.TestCase):
               mock.patch("scryer.modules.sim.tables.check_race", lambda spec, race: None)):
             got = versus.simulate(who, None, 123.45, 1, None)
             versus.simulate(who, "RaceTroll", 60, 3, 0.5)
+            both = versus.simulate(who, None, 60, 1, None, lambda request: {"only": sorted(request)[0]})
             with self.assertRaises(ValueError):
                 versus.simulate(who, None, 60, 1, -1)
         self.assertEqual({k: jobs[0][k] for k in ("items", "race", "talents", "duration", "targetMetric", "full")},
                          {"items": [{"slot": 0, "id": 50, "suffix": 12, "enchant": 7}], "race": "RaceOrc", "talents": "5",
                           "duration": 123.5, "targetMetric": "PrecisionMetricDps", "full": True})
         self.assertNotIn("targets", jobs[0])
+        self.assertNotIn("changed", got)
+        self.assertEqual((jobs[2], bases[3]), (jobs[3], both["changed"]["request"]))      # the same job on another base
+        self.assertEqual((both["changed"]["dps"], list(bases[3])), (50.0, ["only"]))
         self.assertEqual((jobs[1]["targets"], jobs[1]["targetErrorPct"], jobs[1]["race"]), (3, 0.5, "RaceTroll"))
         self.assertEqual((got["spec"], got["dps"], got["lost"], got["error_pct"]), ("aff_warlock", 50.0, ["a note"], 0.2))
         self.assertTrue(versus.assumed(got["request"], mock.Mock(client=lambda kind, i: None), 1)["buffs"])

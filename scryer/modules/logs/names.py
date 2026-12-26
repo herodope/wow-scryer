@@ -58,6 +58,13 @@ class Names:
         r = self._con.execute(f'SELECT {column} FROM "{table}" WHERE ID=?', (int(ident),)).fetchone()
         return r[0] if r and r[0] else None
 
+    def triggered(self, spell: int) -> set[int]:
+        """The spells that a spell's effects trigger."""
+        if self._con is None or "SpellEffect" not in self._have:
+            return set()
+        return {r[0] for r in self._con.execute(
+            "SELECT EffectTriggerSpell FROM SpellEffect WHERE SpellID=? AND EffectTriggerSpell>0", (int(spell),))}
+
     def label(self, kind: str, ident, name: str | None) -> dict:
         """{} when the client has the same name, else what differs: name_from
         the origin (the client lacks it) or the client's other name."""

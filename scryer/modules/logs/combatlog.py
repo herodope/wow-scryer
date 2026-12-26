@@ -155,6 +155,54 @@ def combatants(path: Path, start: int, end: int) -> dict[str, Combatant]:
     return out
 
 
+@dataclass
+class AtPull:
+    """What the log's own events show of one player's buffs when a fight began."""
+    auras: set[int] = field(default_factory=set)    # spell IDs
+    summoned: set[int] = field(default_factory=set)  # summon spells players cast just before or in the fight
+
+
+_AURAS = (b"SPELL_AURA_APPLIED,", b"SPELL_AURA_REFRESH,", b"SPELL_AURA_REMOVED,")
+
+
+def at_pull(path: Path, start: int, end: int, guid: str, before: float) -> AtPull:
+    """The buffs the player `guid` had at byte offset `start`, read from the
+    events up to `end`; COMBATANT_INFO leaves most of them out.
+
+    A buff was up when the events before the pull left it on, or when its first
+    event after the pull is a refresh or a removal; it was not when that first
+    event is its gain. Summons count from `before` seconds before the pull."""
+    out, met, me = AtPull(), set(), guid.encode()
+    summons: list[tuple[datetime, int]] = []
+    pull: datetime | None = None
+    with Path(path).open("rb") as fh:
+        at = 0
+        for line in fh:
+            here, at = at, at + len(line)
+            if here >= end or not line.endswith(b"\n"):
+                break
+            if pull is None and here >= start:
+                pull = when(line)
+            i = line.find(b"  ") + 2
+            if line.startswith(b"SPELL_SUMMON,Player-", i):
+                time, f = split(line)
+                summons.append((time, int(f[9])))
+            if me not in line or not line.startswith(_AURAS, i):
+                continue
+            _, f = split(line)
+            if f[5] != guid or "BUFF" not in f[12:]:
+                continue
+            spell, gained = int(f[9]), f[0] == "SPELL_AURA_APPLIED"
+            if pull is None:
+                (out.auras.discard if f[0] == "SPELL_AURA_REMOVED" else out.auras.add)(spell)
+            elif spell not in met:
+                met.add(spell)
+                (out.auras.discard if gained else out.auras.add)(spell)
+    if pull is not None:
+        out.summoned = {s for time, s in summons if (pull - time).total_seconds() <= before}
+    return out
+
+
 def _layout(fields: list[str]) -> tuple[int, bool]:
     """A COMBAT_LOG_VERSION line's version and whether advanced logging is on."""
     h = dict(zip(fields[::2], fields[1::2]))
