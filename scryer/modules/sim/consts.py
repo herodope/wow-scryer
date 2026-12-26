@@ -137,5 +137,10 @@ DEFAULT_EP_CI = 0.1
 WEIGHTS_FLOOR = 500
 WEIGHTS_MAX_MULT = 80
 Z90 = 1.645
+# The worn weapons' weights (weights.weapons) run to this many times the stats'
+# target, for at most WEAPON_MAX_MULT × WEIGHTS_FLOOR iterations per side at the
+# default target (more for a tighter one, as its square): telling damage per hit
+# from DPS takes many times the iterations a stat does.
+WEAPON_TARGET_MULT, WEAPON_MAX_MULT = 3, 10
 # The metrics upstream's target can apply to (StatWeightsTargetMetric).
 EP_TARGET_METRICS = ("Dps", "Tps")

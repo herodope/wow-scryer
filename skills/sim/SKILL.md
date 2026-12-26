@@ -125,8 +125,7 @@ this trinket"), start from the character, not the preset:
   the damage caster pieces are its T0.5 pieces.
 - `feral_cat` is upstream's Cat build only: Hybrid, Bear and Restoration are not
   configured, and a Feral druid without Blood Frenzy is refused as the warlock without
-  Wrack is. Weapon damage per second counts in Cat Form but is not in the weights:
-  compare weapons by sims, never by weights. The setup opens with a Manual Crowd
+  Wrack is. Weapon DPS counts in Cat Form and weapon speed does not. The setup opens with a Manual Crowd
   Pummeler from the swap set (8 DPS); say so when the user has none. Weights are per
   point of Strength.
 - `arcane_mage` is upstream's Arcane build only (Arcane Wrath, Arcane Blast, Arcane
@@ -210,6 +209,10 @@ see what the rules cost.
     (`target`, 90 %, default 0.1) on TPS and DPS only: its DTPS and TMI columns
     ride along and can be wide; quote their ± and pass a smaller `target` when
     a TMI weight decides the answer. A weight's ± is its standard error.
+    The worn weapons have a table of their own: `DPS at <speed>` is what a point of weapon
+    DPS is worth on a weapon that fast; for a slower or faster one add up its DPS,
+    damage per hit and speed terms as the note under the table says. That is a first
+    guess (it misses procs and can be tens of DPS off): settle "which weapon" with `sim_compare`.
 11. **AoE weights use the preset APL**, which is mostly single-target.
 12. **The siml printer's slugs** are what the site and CLI accept.
 13. **The sim seeds iteration i with `RandomSeed + i`.** Seeds 77 and 78 share

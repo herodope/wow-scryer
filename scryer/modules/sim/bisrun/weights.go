@@ -13,6 +13,10 @@ package main
 // each metric's weight per point and its per-iteration standard deviation (the standard error is Stdev/√Samples), and
 // a baseline sim of the job at the same seed, run to baseTargetPct on baseMetric, for the metrics the weights are
 // measured at.
+//
+// weapons adds the worn weapon of each hand named: upstream runs its DPS up and down (±5), and again with the weapon at
+// the far end of its kind's speeds at the same DPS, and solves the two for what a point of DPS, a point of damage per
+// hit and the speed are worth.
 
 import (
 	"encoding/json"
@@ -36,6 +40,7 @@ type WeightsTarget struct {
 type WeightsRequest struct {
 	Job          Job            `json:"job"`
 	Stats        []int32        `json:"stats"`        // proto.Stat indices to weigh
+	Weapons      []int32        `json:"weapons"`      // proto.ItemSlot of the weapon hands to weigh; one with no weapon is left out
 	EpReference  int32          `json:"epReference"`  // proto.Stat the DPS and TPS EPs divide by; always weighed
 	HpsReference *int32         `json:"hpsReference"` // proto.Stat the HPS EP divides by; omitted: epReference
 	Target       *WeightsTarget `json:"target"`       // nil: a fixed count
@@ -44,6 +49,7 @@ type WeightsRequest struct {
 
 	BaseTargetPct float64 `json:"baseTargetPct"` // the baseline sim's Target ±; 0: the iterations count
 	BaseMetric    string  `json:"baseMetric"`    // proto.PrecisionMetric name
+	NoBase        bool    `json:"noBase"`        // leave the baseline sim out
 }
 
 type WeightRow struct {
@@ -55,16 +61,31 @@ type WeightRow struct {
 	Stdev    map[string]float64 // per-iteration standard deviation of the weight's samples
 }
 
+// WeaponRow is one hand's worn weapon. Its value is Dps·DPS + Hit·DPS·speed + Speed·v, with v the speed in seconds, or
+// attacks per second for the ranged slot. AtSpeed is a point of DPS on a weapon of the worn one's speed.
+type WeaponRow struct {
+	Slot       int32
+	WeaponDps  float64
+	Speed      float64 // seconds
+	OtherSpeed float64 // the speed the second run is at
+	PerAttack  bool    // Speed counts in attacks per second
+	AtSpeed    WeightRow
+	Dps        WeightRow
+	Hit        WeightRow
+	SpeedTerm  WeightRow
+}
+
 type WeightsOut struct {
 	Seed        int64
 	Target      *WeightsTarget `json:",omitempty"`
 	Iterations  int32          `json:",omitempty"` // without a target
 	Dropped     []string       `json:",omitempty"` // targeted metrics whose reference weight could not be told from 0
 	Rows        []WeightRow
-	Base        *Out
-	Seconds     float64 // the weights run
-	BaseSeconds float64 // the baseline sim
-	Err         string  `json:",omitempty"`
+	Weapons     []WeaponRow // per hand asked for that holds a weapon
+	Base        *Out        `json:",omitempty"`
+	Seconds     float64     // the weights run
+	BaseSeconds float64     // the baseline sim
+	Err         string      `json:",omitempty"`
 }
 
 type WeightsProgress struct {
@@ -130,6 +151,16 @@ func runWeights(emit func(any)) (out *WeightsOut) {
 		}
 		swr.StatsToWeigh = append(swr.StatsToWeigh, proto.Stat(s))
 	}
+	for _, slot := range req.Weapons {
+		hand, ok := weaponTerms[slot]
+		if !ok {
+			out.Err = fmt.Sprintf("item slot %d holds no weapon", slot)
+			return
+		}
+		if wornWeapon(swr.Player, slot) != nil {
+			swr.PseudoStatsToWeigh = append(swr.PseudoStatsToWeigh, hand.dps, hand.hit, hand.speed)
+		}
+	}
 	swr.SimOptions.Debug, swr.SimOptions.DebugFirstIteration = false, false
 	if req.Target != nil {
 		t := &proto.StatWeightsTarget{EpCi: req.Target.EpCi, MaxIterationMultiplier: req.Target.MaxMultiplier}
@@ -183,6 +214,15 @@ func runWeights(emit func(any)) (out *WeightsOut) {
 		out.Rows = append(out.Rows, row)
 	}
 
+	for _, slot := range req.Weapons {
+		if w := wornWeapon(swr.Player, slot); w != nil {
+			out.Weapons = append(out.Weapons, weaponRow(slot, w, res, values))
+		}
+	}
+
+	if req.NoBase {
+		return
+	}
 	// The baseline the weights are measured at, as a single sim at the same seed.
 	bj := job
 	bj.Concurrent = true
@@ -199,6 +239,62 @@ func runWeights(emit func(any)) (out *WeightsOut) {
 	out.BaseSeconds = math.Round(time.Since(started).Seconds()*10) / 10
 	out.Base = &b
 	return
+}
+
+type weaponTerm struct{ dps, hit, speed proto.PseudoStat }
+
+var weaponTerms = map[int32]weaponTerm{
+	int32(proto.ItemSlot_ItemSlotMainHand): {proto.PseudoStat_PseudoStatMainHandDps, proto.PseudoStat_PseudoStatMainHandAverageHit, proto.PseudoStat_PseudoStatMainHandWeaponSpeed},
+	int32(proto.ItemSlot_ItemSlotOffHand):  {proto.PseudoStat_PseudoStatOffHandDps, proto.PseudoStat_PseudoStatOffHandAverageHit, proto.PseudoStat_PseudoStatOffHandWeaponSpeed},
+	int32(proto.ItemSlot_ItemSlotRanged):   {proto.PseudoStat_PseudoStatRangedDps, proto.PseudoStat_PseudoStatRangedAverageHit, proto.PseudoStat_PseudoStatRangedAttacksPerSecond},
+}
+
+// wornWeapon is the weapon in the slot, nil for an empty slot, a shield, a held item or a relic.
+func wornWeapon(player *proto.Player, slot int32) *core.Item {
+	items := player.GetEquipment().GetItems()
+	if int(slot) >= len(items) {
+		return nil
+	}
+	w := core.GetItemByID(items[slot].GetId())
+	if w == nil || w.SwingSpeed == 0 {
+		return nil
+	}
+	return w
+}
+
+func weaponRow(slot int32, w *core.Item, res *proto.StatWeightsResult, values map[string]*proto.StatWeightValues) WeaponRow {
+	hand := weaponTerms[slot]
+	at := func(u *proto.UnitStats, p proto.PseudoStat) float64 {
+		if int(p) >= len(u.GetPseudoStats()) {
+			return 0
+		}
+		return u.PseudoStats[p]
+	}
+	term := func(p proto.PseudoStat) WeightRow {
+		row := WeightRow{Stat: int32(p), Samples: at(res.SampleCounts, p), StepLow: at(res.StepBelow, p), StepHigh: at(res.StepAbove, p),
+			Weight: map[string]float64{}, Stdev: map[string]float64{}}
+		for name, v := range values {
+			row.Weight[name], row.Stdev[name] = at(v.GetWeights(), p), at(v.GetWeightsStdev(), p)
+		}
+		return row
+	}
+	o := w.ScalingOptions[0]
+	row := WeaponRow{Slot: slot, Speed: w.SwingSpeed, WeaponDps: (o.WeaponDamageMin + o.WeaponDamageMax) / 2 / w.SwingSpeed,
+		PerAttack: slot == int32(proto.ItemSlot_ItemSlotRanged),
+		Dps:       term(hand.dps), Hit: term(hand.hit), SpeedTerm: term(hand.speed)}
+	row.OtherSpeed = w.SwingSpeed + row.SpeedTerm.StepHigh
+	if row.PerAttack {
+		row.OtherSpeed = 1 / (1/w.SwingSpeed + row.SpeedTerm.StepHigh)
+	}
+	// Upstream solved Dps as the slope at the worn speed less Hit × speed, and added their spreads in squares.
+	row.AtSpeed = WeightRow{Stat: row.Dps.Stat, Samples: row.Dps.Samples, StepLow: row.Dps.StepLow, StepHigh: row.Dps.StepHigh,
+		Weight: map[string]float64{}, Stdev: map[string]float64{}}
+	for name := range values {
+		row.AtSpeed.Weight[name] = row.Dps.Weight[name] + row.Hit.Weight[name]*w.SwingSpeed
+		hit := row.Hit.Stdev[name] * w.SwingSpeed
+		row.AtSpeed.Stdev[name] = math.Sqrt(math.Max(0, row.Dps.Stdev[name]*row.Dps.Stdev[name]-hit*hit))
+	}
+	return row
 }
 
 // statWeights runs upstream's stat weights run and reports its progress at most once a second.

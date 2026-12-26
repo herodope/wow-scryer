@@ -28,6 +28,7 @@ off_hand = []
 # Combat skill are not in EP: the main hand is screened by full sims.
 stats = ["Str", "Agi", "AP", "ArPen", "Hit", "Crit", "Haste", "Exp", "PhysDmg"]
 unit = { tps = "Str", dps = "Str" }
+weapons = ["main_hand"]
 
 [enchants]
 head = [1508, 1506, 2543]

@@ -119,7 +119,9 @@ def register(host):
         "to the spec's unit stat (paladins Sta=1 for TMI, SP=1 for TPS/DPS; hunters Agi=1; warlocks, priests, mages, Elemental shamans and Balance druids SP=1; Enhancement shamans, warriors and rogues AP=1; cat druids Str=1); DTPS "
         "per point. targets: list "
         "of target counts, e.g. [1,3,5,7] for AoE weights (uses the trash62 encounter when any "
-        "count > 1). method='two-seed': the older finite-difference method (iterations "
+        "count > 1). Specs that fight with weapons also get the worn weapons' weights: a point of "
+        "weapon DPS, of damage per hit, and weapon speed, per hand (two-seed has none). "
+        "method='two-seed': the older finite-difference method (iterations "
         "default 8000 × 2 seeds). Weights are local to the gear measured on."))
     def sim_weights(gear: str = "preset", metrics: list[str] | None = None,
                     targets: list[int] | None = None, iterations: int | None = None,

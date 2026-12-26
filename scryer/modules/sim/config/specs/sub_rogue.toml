@@ -29,6 +29,7 @@ off_hand = ["one_hand"]                 # a second weapon
 # Weapon damage is not in EP: both hands are screened by full sims.
 stats = ["Str", "Agi", "AP", "ArPen", "Hit", "Crit", "Haste", "Exp", "SpellPen", "PhysDmg"]
 unit = { tps = "AP", dps = "AP" }
+weapons = ["main_hand", "off_hand"]
 
 [enchants]
 head = [1508, 1506, 2543]

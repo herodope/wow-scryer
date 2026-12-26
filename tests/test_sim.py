@@ -370,9 +370,16 @@ class SpecFileTest(unittest.TestCase):
                     {"optimizer": {"screen_slots": ["elbow"]}},
                     {"default_metric": "hps"},
                     {"character": {"class": "warlock", "talent": {"name": "Wrack", "tree": 1}}},
-                    {"weights": {"stats": ["Luck"]}}):
+                    {"weights": {"stats": ["Luck"]}},
+                    {"weights": {"weapons": ["trinket1"]}}):
             with self.assertRaises(specs.SpecError, msg=bad):
                 specs.parse("x", {**raw, **bad})
+
+    def test_weapons_weighed(self):
+        got = {k: sd["weights"]["weapons"] for k, sd in harness.load_specs().items()}
+        self.assertEqual({k: v for k, v in got.items() if v}, {
+            "prot_paladin": [14], "ret_paladin": [14], "enh_shaman": [14], "feral_cat": [14],
+            "fury_warrior": [14, 15], "sub_rogue": [14, 15], "sv_hunter": [14, 16], "mm_hunter": [16]})
 
     def test_toggles(self):
         from scryer.modules.sim import specs
@@ -984,6 +991,46 @@ class HarnessTest(TempRoot):
             self.assertLessEqual(ci, 0.3 + 1e-9, s)
         self.assertLessEqual(r["Base"]["ErrorPct"], 0.5)
 
+    def test_weights_of_the_worn_weapon(self):
+        # Prot wears a one-hander, a shield and a libram: one weapon.
+        r, _ = self._weights(stats=[], weapons=[14, 15, 16], iterations=2000, noBase=True)
+        self.assertNotIn("Base", r)
+        self.assertEqual([x["Stat"] for x in r["Rows"]], [5])       # the unit stat alone
+        self.assertEqual([x["Slot"] for x in r["Weapons"]], [14])
+        w = r["Weapons"][0]
+        self.assertGreater(w["AtSpeed"]["Weight"]["Tps"], 0)
+        self.assertGreater(w["Hit"]["Weight"]["Tps"], 0)
+        self.assertNotEqual(w["OtherSpeed"], w["Speed"])
+        for m in ("Tps", "Dps"):
+            self.assertAlmostEqual(w["AtSpeed"]["Weight"][m],
+                                   w["Dps"]["Weight"][m] + w["Speed"] * w["Hit"]["Weight"][m], places=6)
+            self.assertLess(w["AtSpeed"]["Stdev"][m], w["Dps"]["Stdev"][m])
+        with self.assertRaisesRegex(harness.SimError, "item slot 12 holds no weapon"):
+            self._weights(weapons=[12], iterations=100)
+        r, _ = self._weights(iterations=100)
+        self.assertFalse(r["Weapons"])
+
+    def test_weapon_weights_per_hand(self):
+        from scryer.modules.sim import api
+        from scryer.modules.sim import weights as W
+        from scryer.modules.sim.gear import Gear
+        ctx = api.context("sv_hunter", "test_rules", "RaceOrc")
+        g = Gear.from_preset(ctx.base)
+        r = W.weapons(g, ctx.base, ctx.race, [14, 15, 16], 1, target=0.5, target_metrics=["Dps"])
+        self.assertEqual(r["none"], ["off_hand"])
+        self.assertEqual((r["target"], r["cap"]), (1.5, 5000))
+        self.assertEqual([x["slot"] for x in r["hands"]], [14, 16])
+        self.assertEqual(len(r["w"]), 8)
+        self.assertIn("MH speed (s)", r["w"])
+        self.assertIn("Ranged attacks per s", r["w"])
+        # A tighter target than the default lifts the cap, up to the caller's.
+        with mock.patch.object(harness, "weights", return_value={"Seconds": 0}) as run:
+            r = W.weapons(g, ctx.base, ctx.race, [14], 1, target=0.05, target_metrics=["Dps"])
+            self.assertEqual(run.call_args[0][0]["target"]["maxMultiplier"], 40)
+            self.assertTrue(r["missing"])           # a bisrun from before the weapon weights
+            W.weapons(g, ctx.base, ctx.race, [14], 1, target=0.05, cap_mult=6)
+            self.assertEqual(run.call_args[0][0]["target"]["maxMultiplier"], 6)
+
     def test_weights_refuses_an_unknown_stat(self):
         with self.assertRaisesRegex(harness.SimError, "unknown stat index 999"):
             self._weights(stats=[999], iterations=100)
@@ -994,6 +1041,13 @@ class HarnessTest(TempRoot):
         self.assertIn("Target EP ±0.5 (90 %, in SP) on TPS", text)
         self.assertRegex(text, r"\| Str \| ±10 \| \d+ \| 0\.\d{3} ±")
         self.assertRegex(text, r"\| Hit \| \+10 \| ")
+        self.assertIn("Worn weapons (main_hand ", text)
+        self.assertIn("run to EP ±1.5 or 5000 iterations per side", text)
+        self.assertRegex(text, r"\| MH DPS at [\d.]+ s \| ±5 DPS \| \d+ \| \d+\.\d{3} ±")
+        self.assertRegex(text, r"\| MH damage per hit \| [\d.]+ → [\d.]+ s \| ")
+        text = api.stat_weights("preset", ["tps"], rules="test_rules", iterations=100, method="two-seed")
+        self.assertNotIn("Worn weapons", text)
+        self.assertIn("Weapon weights: method='upstream' only", text)
 
     def test_upgrade_candidates_follow_the_rules(self):
         from scryer.modules.sim import analysis, api

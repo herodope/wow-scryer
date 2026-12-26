@@ -153,16 +153,18 @@ failed, `MaxIterations`, `ObservedErrorPct` and `Seconds`. The ranked metric's
 
 `weights` (source in `weights.go`) reads one request: `job` (a job as above;
 its seed is the request's), `stats` (proto `Stat` indices), `epReference` (the
-stat the DPS and TPS EPs divide by; always weighed), optional `hpsReference`,
+stat the DPS and TPS EPs divide by; always weighed), optional `weapons` (proto
+`ItemSlot` indices 14 to 16, whose worn weapon is weighed) and `hpsReference`,
 `target` (`epCi`, `metrics` as proto StatWeightsTargetMetric names,
 `maxMultiplier`) or `iterations`, `seed` (not 0), and `baseTargetPct` and
-`baseMetric` for the baseline sim. It builds the job like batch mode, hands the
+`baseMetric` for the baseline sim (`noBase` leaves it out). It builds the job like batch mode, hands the
 player, raid and encounter to upstream's `core.StatWeightsAsync` as a
 StatWeightsRequest, and runs the job itself afterwards, concurrently at the
 same seed, for the metrics the weights are measured at. It writes
 `{"Progress": ...}` lines and one `{"Result": ...}`: `Rows` (per stat weighed:
 `Stat`, `Samples`, `StepLow`, `StepHigh`, and `Weight` and `Stdev` per metric
-`Dps`, `Hps`, `Tps`, `Dtps`, `Tmi`), `Base` (a batch result), `Dropped`,
+`Dps`, `Hps`, `Tps`, `Dtps`, `Tmi`), `Weapons` (per hand that holds one: its DPS
+and speed, and the rows `AtSpeed`, `Dps`, `Hit` and `SpeedTerm`), `Base` (a batch result), `Dropped`,
 `Seconds` and `BaseSeconds`. `Stdev` is per iteration: a weight's standard
 error is `Stdev / √Samples`. The stat weights run uses one goroutine per core.
 
@@ -497,6 +499,27 @@ point over both sides.
   changes nothing there), and per metric the weight relative to the unit stat
   with its standard error (1 σ). The base line is the gear's sim at the same
   seed to Target ±0.1 % on the spec's metric.
+- **Weapons.** A spec that fights with weapons (`weights.weapons` in its file)
+  also gets the worn weapon of each hand, as upstream weighs it. Per hand:
+  `DPS at 3.8 s`, a point of weapon DPS on a weapon as fast as the worn one; and that
+  split into `DPS` (what white hits make of it), `damage per hit` (what specials
+  that add the weapon's damage make of it) and `speed (s)`, or `attacks per s` for the
+  ranged slot (procs per hit and the rest that speed changes). A weapon is worth
+  DPS × `DPS` + DPS × speed × `damage per hit` + speed × `speed` (1 / speed ×
+  `attacks per s` for the ranged slot), plus its stats. Upstream runs the worn weapon's
+  DPS 5 lower and higher, at its own speed and at the far end of its kind's speeds
+  (two-handers 2.6 to 3.9 s, daggers 1.3 to 2.0, other one-handers 1.5 to 2.9, ranged 1.8
+  to 3.3). It is a run of its own, to 3 times the target's EP ± or 5,000
+  iterations per side (more for a target below 0.1), so the stats' numbers and time do not
+  change; it adds 1 to 5 s. The two-seed method has none.
+- **What the weapon weights are for.** A first ranking of weapons; `sim_compare` decides.
+  Measured on the 8 weapon specs' preset gear, against full sims of up to 60 weapons of the
+  worn one's kind per spec: the correlation with the simmed DPS (prot: TPS) is 0.90
+  (`prot_paladin`) to 0.995 (`sv_hunter`) with all three, and 0.41 to 0.90 with the DPS
+  weight alone; the median miss is 1 to 18 DPS (12 TPS), up to 66 for weapons with a proc or far from the
+  worn one. For `feral_cat` both are 0.996: the form sets its attack speed, and
+  `damage per hit` and `speed` read 0. EP still holds no weapon damage: `sim_compare`'s `top_n`, the
+  optimizer and `sim_upgrades` rank weapons by sims.
 - `method="two-seed"` (CLI `--method two-seed`) runs the older method instead:
   each stat raised by `WEIGHT_DELTAS` (`consts.py`) and simmed with one seed per
   job, at two seeds, the weight their mean and the ± half their spread
@@ -666,7 +689,7 @@ tables`), read from the class and spec of the spec's preset.
 | `label`, `preset`, `preset_source`, `character` | name, preset JSON, the `.siml` it is made from (or a list: a setup, then the build, gear or rotation files laid over it), the exporter's class and spec and, optionally, a `talent` (`name`, `tree`, `index`) the rotation needs: a character without it is not matched |
 | `default_rules`, `default_metric` | defaults when a call names none |
 | `[pool]` | `phase`, `max_req_level`, `min_quality`, `min_ilvl`; `main_hand` (`one_hand`, `two_hand`) and `off_hand` (`shield`, `held`, `one_hand`) |
-| `[weights]` | `stats` measured by `sim_weights` and for EP; `unit`, the stat each metric is normalised to and its EP divides by |
+| `[weights]` | `stats` measured by `sim_weights` and for EP; `unit`, the stat each metric is normalised to and its EP divides by; `weapons`, the hands (`main_hand`, `off_hand`, `ranged`) whose worn weapon `sim_weights` measures |
 | `[enchants]` | enchant effectIds per slot name, the first the default |
 | `[optimizer]` | `screen_slots`, `close_call_slots`, `seed_sets`, `climb_set_ids` |
 | `[toggles.<name>]` | `label`, `set_id`, `default`, `on_pieces.tank` / `.dps`, `off_seed_sets` |

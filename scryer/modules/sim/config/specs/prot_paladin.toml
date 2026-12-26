@@ -24,6 +24,7 @@ off_hand = ["shield"]                   # shield | held | one_hand (dual-wield s
 stats = ["Str", "Agi", "Sta", "Int", "SP", "HolySP", "Spirit", "AP", "Hit", "Crit", "Exp",
          "Def", "BlockR", "BlockV", "Dodge", "Parry", "Armor", "MP5"]
 unit = { tps = "SP", dps = "SP", tmi = "Sta" }
+weapons = ["main_hand"]    # worn weapons sim_weights measures: DPS, damage per hit, speed
 
 [enchants]
 # Enchant effectIds the optimizer tries per slot, the first one the default.

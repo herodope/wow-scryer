@@ -25,6 +25,7 @@ off_hand = []
 # damage is not in EP: the ranged slot is screened by full sims.
 stats = ["Agi", "Int", "Spirit", "RAP", "ArPen", "Hit", "Crit", "Haste", "PhysDmg", "MP5"]
 unit = { tps = "Agi", dps = "Agi" }
+weapons = ["ranged"]
 
 [enchants]
 head = [1508, 2543]

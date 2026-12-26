@@ -24,6 +24,7 @@ off_hand = []
 stats = ["Str", "Agi", "Int", "Spirit", "AP", "RAP", "ArPen", "Hit", "Crit", "Haste", "Exp",
          "PhysDmg", "MP5"]
 unit = { tps = "Agi", dps = "Agi" }
+weapons = ["main_hand", "ranged"]
 
 [enchants]
 head = [1508, 2543]

@@ -347,7 +347,8 @@ def stat_weights(gear="preset", metrics=("tps", "dps", "dtps", "tmi"), targets=(
                     _weights_table(r, ms, units)]
         out.append("\nWeights are local to this gear (a capped stat reads ~0). DTPS weight of "
                    "Stamina is 0 by definition; TMI values Stamina. A column without a unit stat is "
-                   "per point. ± is half the spread of two paired seeds.")
+                   "per point. ± is half the spread of two paired seeds."
+                   + (" Weapon weights: method='upstream' only." if ctx.sd["weights"]["weapons"] else ""))
         return "\n".join(out)
 
     spec_metric = _metric_name(None, ctx.spec)
@@ -392,6 +393,12 @@ def stat_weights(gear="preset", metrics=("tps", "dps", "dtps", "tmi"), targets=(
                        "could not be told from 0; its column is as far as the runs went).")
         if missed:
             out.append(f"Target not reached at the cap: {', '.join(missed)}.")
+        hands = ctx.sd["weights"]["weapons"]
+        if hands:
+            wr = W.weapons(g, ctx.base, ctx.race, hands, ref, target=t_ep, target_metrics=tm,
+                           iterations=int(iterations) if fixed else None, cap_mult=mult,
+                           extra=_enc(enc_name, t, tschool), talents=ctx.talents)
+            out += _weapons_text(wr, r, ms, units)
     out.append("\nWeights are local to this gear: the slope at it, over each stat's step (Step: "
                "± both sides, + above only; n: paired iterations, both sides; n 0: the runs repeat the "
                "gear's, a cap). DTPS weight of Stamina is 0 by definition; TMI values Stamina. A "
@@ -400,9 +407,29 @@ def stat_weights(gear="preset", metrics=("tps", "dps", "dtps", "tmi"), targets=(
     return "\n".join(out)
 
 
-def _weights_table(r, ms, units):
-    """The weights table: one row per stat, a value ± noise column per metric,
-    normalised to the metric's unit stat; Step and n columns when r has them."""
+def _weapons_text(wr, r, ms, units):
+    """The worn weapons' weights under a stat table of r, in the same units."""
+    if wr["missing"]:
+        return ["", "Weapon weights: the built sim is older than this Scryer; run scryer sim build."]
+    none = f"No weapon in {', '.join(wr['none'])}." if wr["none"] else ""
+    if not wr["w"]:
+        return ["", none]
+    worn = "; ".join(f"{SLOTS[x['slot']]} {x['dps']:.1f} DPS, {x['speed']:g} s" for x in wr["hands"])
+    how = (f"EP ±{wr['target']:g} or {wr['cap']} iterations per side" if wr["target"]
+           else "the same count")
+    both = {k: {**r[k], **wr[k]} for k in ("w", "noise", "samples", "steps")}
+    return ["", f"Worn weapons ({worn}), run to {how} in {wr['seconds']:g} s. {none}".rstrip(),
+            _weights_table(both, ms, units, only=wr["w"]),
+            "A weapon's worth: DPS × 'DPS' + DPS × speed × 'damage per hit' + the speed term, plus its stats; "
+            "procs are not in it. 'DPS at' the worn speed is the first two for a weapon that fast. "
+            "The speed term is seconds × 'speed', or 1 / seconds × 'attacks per s'; only differences between "
+            "weapons of one kind mean anything."]
+
+
+def _weights_table(r, ms, units, only=None):
+    """The weights table: one row per stat (or per name of only), a value ± noise
+    column per metric, normalised to the metric's unit stat; Step and n columns
+    when r has them."""
     cols, norm = [], {}
     for m in ms:
         vals, unit = W.normalised(r["w"], m, units)
@@ -410,11 +437,14 @@ def _weights_table(r, ms, units):
         cols.append(f"{m.upper()} ({unit}=1)" if unit else f"{m.upper()} per pt (−dmg)")
     has_n = "samples" in r
     rows = []
-    for stat in r["w"]:
+    for stat in only or r["w"]:
         row = [stat]
         if has_n:
-            lo, hi = r["steps"][stat]
-            row += [f"±{hi:g}" if lo else f"+{hi:g}", str(r["samples"][stat])]
+            step = r["steps"][stat]
+            if not isinstance(step, str):
+                lo, hi = step
+                step = f"±{hi:g}" if lo else f"+{hi:g}"
+            row += [step, str(r["samples"][stat])]
         for m in ms:
             v = norm[m][stat]
             unit_stat = W.unit_stat(m, units)

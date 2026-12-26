@@ -10,7 +10,7 @@ load() returns {spec: dict} with slots as indices:
   label, preset, preset_source, character {class, spec, talent {name, tree,
   index}: a point the rotation needs}, default_rules, default_metric,
   pool {phase, max_req_level, min_quality, min_ilvl, main_hand, off_hand},
-  weights {stats: [stat index], unit: {Metric: stat index}},
+  weights {stats: [stat index], unit: {Metric: stat index}, weapons: [slot index]},
   enchant_options {slot: [effectId]}, screen_slots, close_call_slots,
   seed_sets {name: set id}, climb_set_ids,
   toggles {name: {label, set_id, default, off_seed_sets, on_pieces}}.
@@ -75,7 +75,10 @@ def parse(key, raw):
         if m.capitalize() not in METRICS:
             raise SpecError(f"{w}: weights.unit: unknown metric {m!r}")
         unit[m.capitalize()] = _stat(s, w)
-    sd["weights"] = {"stats": stats, "unit": unit}
+    weapons = [_slot(s, w) for s in wt.get("weapons") or []]
+    if set(weapons) - {14, 15, 16}:
+        raise SpecError(f"{w}: weights.weapons takes main_hand, off_hand and ranged")
+    sd["weights"] = {"stats": stats, "unit": unit, "weapons": weapons}
     sd["enchant_options"] = {_slot(s, w): [int(e) for e in v]
                              for s, v in (raw.get("enchants") or {}).items()}
     opt = raw.get("optimizer") or {}
