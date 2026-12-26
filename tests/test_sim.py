@@ -17,6 +17,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from scryer.core import registry
 from scryer.core.envelope import EVIDENCE
@@ -158,6 +159,24 @@ class SeedTest(unittest.TestCase):
         # Iteration i is seeded RandomSeed + i; a second seed must not overlap.
         most = max(max(b.values()) for b in BUDGETS.values())
         self.assertGreater(SEED_STRIDE, 100 * most)
+
+
+class OwnStatsTest(unittest.TestCase):
+    """pool.own_stats: a weight already counts what a stat is converted into."""
+
+    def test_converted_stats_are_taken_out(self):
+        from scryer.modules.sim.pool import conversions, own_stats
+        # Strength gives 2 attack power, Agility 1 and 2 armor; a talent adds 10 % Spirit (stat 3 here).
+        per_point = {0: [1.0, 0, 2.0, 0, 0], 1: [0, 1.0, 1.0, 0, 2.0], 2: [0, 0, 1.0, 0, 0],
+                     3: [0, 0, 0, 1.1, 0], 4: [0, 0, 0, 0, 1.0]}
+        conv, mult = conversions(per_point)
+        self.assertEqual((len(conv), mult), (3, {3: 1.1}))
+        self.assertEqual(own_stats([12, 11, 35 + 20, 11, 22 + 5], conv, mult), [12, 11, 20, 10, 5])
+
+    def test_a_conversion_of_a_converted_stat(self):
+        from scryer.modules.sim.pool import conversions, own_stats
+        per_point = {0: [1.0, 1.0, 0.5], 1: [0, 1.0, 0.5], 2: [0, 0, 1.0]}
+        self.assertEqual(own_stats([10, 14, 9], *conversions(per_point)), [10, 4, 2])
 
 
 class PathsTest(unittest.TestCase):
@@ -1241,6 +1260,104 @@ class HarnessTest(TempRoot):
         fid = self._saved_result(Rules("test_rules"))
         self.assertIn(fid, api.results_list())
         self.assertIn("Soulforge Greathelm", api.results_get(f"{fid}/tps_t05"))
+
+
+@unittest.skipUnless(HAVE_SIM, "no built sim in the user's data_root")
+class FinishTest(TempRoot):
+    """The optimizer's finishing pass, on made-up scores: no fight is simmed."""
+
+    real_sim = True
+    ctx = None      # made once: its pool takes a while
+
+    def _finisher(self, value, metric="dps"):
+        """(optimizer, EP-greedy set, items simmed so far) with made-up results:
+        value(item ids) is a set's score, in the sims and in the Batch ranking."""
+        from scryer.modules.sim import api
+        from scryer.modules.sim.optimize import Optimizer
+        ctx = FinishTest.ctx = FinishTest.ctx or api.context("arcane_mage", "test_rules", log=lambda m: None)
+        opt = Optimizer(ctx, parse(metric), ctx.toggles(None), log=lambda m: None)
+        vec = [0.0] * 39
+        vec[5] = 1.0                                    # spell damage
+        ran = []
+
+        def score(job):
+            ran.append(job["name"])
+            return value({i["id"] for i in job["items"]})
+
+        def run(jobs, **kw):
+            return {j["name"]: {"Err": "", **dict.fromkeys(("Dps", "Tps", "Dtps", "Tmi"), score(j))} for j in jobs}
+
+        def bulk(baseline, candidates, metric, **kw):
+            base = score(baseline)
+            rows = [{"Name": j["name"], "Metrics": {metric: {"Diff": score(j) - base, "DiffSe": 1.0}}}
+                    for j in candidates]
+            return {"Baseline": {"Metrics": {metric: {"Mean": base}}},
+                    "Rows": sorted(rows, key=lambda r: -r["Metrics"][metric]["Diff"])[:1]}
+        ctx.run, ctx.bulk = run, bulk
+        return opt, opt.epgreedy(vec), vec, ran
+
+    def test_the_finish_takes_two_swaps_that_only_gain_together(self):
+        opt, g, vec, _ = self._finisher(lambda ids: 0.0)
+        head, hands = (opt.cands_for(s, g, vec, 4)[1][0] for s in (0, 7))
+        worn = {it[0] for it in g.items if it} | {head, hands}
+        for metric, sign in (("dps", 1), ("dtps", -1)):
+            def value(ids):
+                both = {head, hands} <= ids
+                return 1000 + sign * ((6 if both else -2 * len({head, hands} & ids)) - 5 * len(ids - worn))
+            opt, g, vec, _ = self._finisher(value, metric)
+            done = opt.finish(g, vec, "ep")
+            self.assertEqual((done.items[0][0], done.items[7][0]), (head, hands), metric)
+            self.assertEqual([s for s in range(17) if done.items[s] != g.items[s]], [0, 7], metric)
+            self.assertIsNone(opt.ctx.limits.over([it[0] for it in done.items if it]))
+
+    def test_the_finish_keeps_a_set_nothing_is_clearly_ahead_of(self):
+        opt, g, vec, _ = self._finisher(lambda ids: 0.0)
+        head = opt.cands_for(0, g, vec, 4)[1][0]
+        worn = {it[0] for it in g.items if it} | {head}
+        # +1.9 at a standard error of 1.0 is not clear; every other swap loses.
+        opt, g, vec, _ = self._finisher(lambda ids: 1000 + 1.9 * (head in ids) - 5 * len(ids - worn))
+        self.assertEqual(opt.finish(g, vec, "ep"), g)
+
+    def test_the_finish_tells_items_with_one_name_apart(self):
+        opt, g, vec, _ = self._finisher(lambda ids: 0.0)
+        a, b = (opt.cands_for(0, g, vec, 4)[i] for i in (1, 2))
+        worn = {it[0] for it in g.items if it} | {a[0], b[0]}
+        from scryer.modules.sim.gear import Gear
+        with mock.patch.object(Gear, "item_label", lambda g, s: "one name"):
+            for best, other in ((a, b), (b, a)):
+                opt, g, vec, _ = self._finisher(lambda ids: 1000 + 9 * (best[0] in ids) + 4 * (other[0] in ids)
+                                                - 5 * len(ids - worn))
+                self.assertEqual(opt.finish(g, vec, "ep").items[0], best)
+
+    def test_the_finish_tries_the_other_sets_items(self):
+        opt, g, vec, _ = self._finisher(lambda ids: 0.0)
+        other = g.copy()
+        rare = [c for c in opt.allowed_in(4) if (c["id"], c["suffix"]) not in opt.cands_for(4, g, vec, 8)
+                and (c["id"], c["suffix"]) != g.items[4] and opt.ctx.fits(g.items, 4, c["id"])][-1]
+        other.items[4] = (rare["id"], rare["suffix"])
+        opt, g, vec, _ = self._finisher(lambda ids: 1000 + 9 * (rare["id"] in ids))
+        self.assertEqual(opt.finish(g, vec, "ep"), g)
+        self.assertEqual(opt.finish(g, vec, "ep", [other]).items[4], other.items[4])
+
+    def test_seeds_with_one_set_are_finished_once(self):
+        opt, g, vec, _ = self._finisher(lambda ids: 0.0)
+        low = g.copy()
+        low.items[0] = opt.cands_for(0, g, vec, 4)[0]
+        done, asked = g.with_slot(4, None), []
+        opt.finish = lambda g, vec, label, others: asked.append((label, len(others))) or done
+        opt.b = {**opt.b, "finish_seeds": 1}
+        r = opt.finish_best({"a": (g, 5.0), "b": (low, 4.0), "c": (g, 5.0)}, vec)
+        self.assertEqual(asked, [("a", 1)])
+        self.assertEqual({n: x[0] for n, x in r.items()}, {"a": done, "b": low, "c": done})
+
+    def test_a_set_is_simmed_once_per_count_and_seed(self):
+        opt, g, vec, ran = self._finisher(lambda ids: float(len(ids)))
+        r = opt.sim({"x": g, "y": g.copy()}, 100, 1)
+        self.assertEqual((ran, r["x"]), (["x"], r["y"]))
+        opt.sim({"z": g}, 100, 1)
+        self.assertEqual(len(ran), 1)
+        opt.sim({"z": g}, 200, 1), opt.sim({"z": g}, 100, 2), opt.sim({"z": g.with_slot(0, None)}, 100, 1)
+        self.assertEqual(len(ran), 4)
 
 
 def _export(name, items, cls="paladin", spec="protection", talents="", race="Undead"):

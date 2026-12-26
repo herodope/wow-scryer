@@ -113,10 +113,6 @@ this trinket"), start from the character, not the preset:
   talent is refused as the warlock without Wrack is. It casts no Slice and Dice and
   no Backstab, so it needs no dagger. Hit keeps some worth past the 8 % special cap,
   about half of Agility's per point.
-- The optimizer's shortlist ranks Strength and Agility items too high for the specs that
-  weigh attack power (a known defect; simmed numbers are right). When the user wants
-  the best set for one of them, run `sim_upgrades` on the optimized set and report any
-  row that is ahead.
 - `ele_shaman` is Elemental on a single target with Wizard Oil, not Flametongue. Its
   T0.5 pieces are the damage caster third of The Five Thunders, not the melee or
   healing ones.
@@ -128,8 +124,6 @@ this trinket"), start from the character, not the preset:
   compare weapons by sims, never by weights. The setup opens with a Manual Crowd
   Pummeler from the swap set (8 DPS); say so when the user has none. Weights are per
   point of Strength.
-  Its optimized set can be about 0.5 % short (measured in a ring slot): always run
-  `sim_upgrades` on it and pass on what is ahead.
 - `arcane_mage` is upstream's Arcane build only (Arcane Wrath, Arcane Blast, Arcane
   Missiles, Fire Blast; Mage Armor). An Arcane Fire mage is matched to it and sims the
   Arcane rotation: say so. A one-hander loses the staff-only Scroll of Imbue

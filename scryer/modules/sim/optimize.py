@@ -13,10 +13,13 @@ Steps, each simmed with one seed for every candidate (common random numbers):
      swap and keep the best one that beats the current score by 0.05%. Seeds
      climb in parallel. A spec that takes both a two-hander and a one-hander
      with an off hand also tries the other kind at the main hand, as a pair.
-  5. Rank the climbed sets against the starting gear on the sim's own Batch
+  5. Finish: from the best climbed sets, the best swaps one and two slots at a
+     time on the sim's own Batch ranking, until none is clearly ahead: two swaps
+     can gain together what neither does alone (set bonuses, hit).
+  6. Rank the climbed sets against the starting gear on the sim's own Batch
      ranking (every distinct set shown, to the budget's Target ±): the first
      row wins (dtps_min_hp: the best objective score of the ranked means).
-  6. Enchant pass on the winner, an optional extra climb pass with the chosen
+  7. Enchant pass on the winner, an optional extra climb pass with the chosen
      enchants, then one final sim to the budget's Target ±.
 
 Constraints the sim does not enforce and this module does, over the whole set:
@@ -30,12 +33,13 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from itertools import combinations
 
 from . import harness, pool, specs, tables
 from . import weights as W
-from .consts import (BUDGETS, LOWER_BETTER, METRICS, PAIRED, RANKING_CAP, SEED_CLIMB,
-                     SCREEN_FIRST, SCREEN_KEEP, SEED_ENCH, SEED_FINAL, SEED_RANK, SEED_SCREEN,
-                     SEED_WEIGHTS, SLOTS)
+from .consts import (BUDGETS, FINISH_PER_SLOT, FINISH_ROUNDS, LOWER_BETTER, METRICS, PAIRED,
+                     RANKING_CAP, SCREEN_FIRST, SCREEN_KEEP, SEED_CLIMB, SEED_ENCH, SEED_FINAL,
+                     SEED_FINISH, SEED_RANK, SEED_SCREEN, SEED_WEIGHTS, SLOTS)
 from .gear import Gear
 from .simdb import db
 
@@ -225,6 +229,8 @@ class Optimizer:
         self.screen = {}
         self.unscreened = {}
         self.W = None
+        self._ranked = {}       # (slot, EP vector): best_suffix_by_id
+        self._simmed = {}       # (gear key, iterations, seed): result
         self.low_vec = None     # EP below the hit and expertise caps, where that differs
 
     def log(self, msg):
@@ -237,6 +243,14 @@ class Optimizer:
         return [c for c in self.ctx.pool if slot in c["slots"] and self.ctx.allowed(c, self.toggles)]
 
     def best_suffix_by_id(self, slot, vec):
+        """{item id: (EP, pool entry)} of the slot's allowed items, each with its
+        best suffix by EP."""
+        at = (slot, tuple(vec))
+        if at not in self._ranked:
+            self._ranked[at] = self._best_suffixes(slot, vec)
+        return self._ranked[at]
+
+    def _best_suffixes(self, slot, vec):
         best = {}
         for c in self.allowed_in(slot):
             e = W.ep(c, vec)
@@ -245,8 +259,16 @@ class Optimizer:
         return best
 
     def sim(self, named_gears, iters, seed, **kw):
-        jobs = [g.job(n, iterations=iters, seed=seed, **kw) for n, g in named_gears.items()]
-        return self.ctx.run(jobs)
+        """{name: result}. A set already simmed at this count and seed is not run
+        again: the same job gives the same result, and seeds and passes meet."""
+        keys = {n: (g.key(), iters, seed, *sorted(kw.items())) for n, g in named_gears.items()}
+        todo = {}
+        for n, k in keys.items():
+            if k not in self._simmed:
+                todo.setdefault(k, n)
+        r = self.ctx.run([named_gears[n].job(n, iterations=iters, seed=seed, **kw) for n in todo.values()])
+        self._simmed.update({k: r[n] for k, n in todo.items()})
+        return {n: self._simmed[k] for n, k in keys.items()}
 
     # --- seeds -----------------------------------------------------------------
 
@@ -521,6 +543,103 @@ class Optimizer:
                 break
         return g, cur
 
+    # --- finish ------------------------------------------------------------------
+
+    def finish(self, g, vec, label, others=()):
+        """g after the best changes of one or two slots, taken one at a time until
+        none is clearly ahead. others: more sets whose items are tried in g."""
+        for _ in range(FINISH_ROUNDS):
+            moves = self.best_moves(g, vec, others)
+            moves += self.move_pairs(moves)
+            won = self.best_ahead(g, {str(i): t for i, (_, t) in enumerate(moves)}) if moves else None
+            if not won:
+                break
+            move, gain = moves[int(won[0])], won[1]
+            self.log(f"  [{label}] finish: {self.move_label(g, move)}  {gain:+.2f}")
+            g = self.ctx.fit_ench(move[1].copy())
+        return g
+
+    def moves(self, g, vec, others=()):
+        """Every single swap worth a short sim, as ({changed slots}, set)."""
+        out = []
+        for s in range(len(SLOTS)):
+            keys = self.cands_for(s, g, vec, 2 * self.b["armor_cands"])
+            for o in others:
+                k = o.items[s]
+                if not k or k == g.items[s] or k in keys or not self.ctx.fits(g.items, s, k[0]):
+                    continue
+                if s == 14 and g.items[14] and _two_hand(k[0]) != _two_hand(g.items[14][0]):
+                    continue                            # the other kind goes in as a pair (hand_swaps)
+                keys.append(k)
+            out += [({s}, g.with_slot(s, k)) for k in keys]
+        return out + [({14, 15}, t) for t in self.hand_swaps(g, vec)]
+
+    def best_moves(self, g, vec, others=()):
+        """The best finish_moves swaps by a short sim, few of one slot. A swap that
+        sims exactly as g or as another of its slot has the same stats: left out."""
+        moves = self.moves(g, vec, others)
+        r = self.sim({"b": g, **{str(i): t for i, (_, t) in enumerate(moves)}},
+                     self.b["finish_iters"], SEED_FINISH)
+        score = {i: self.obj.score(r[str(i)]) for i in range(len(moves))}
+        base, out, seen, per = self.obj.score(r["b"]), [], set(), {}
+        for i in sorted(score, key=lambda i: -score[i]):
+            slot = min(moves[i][0])
+            if (r[str(i)]["Err"] or score[i] == base or (slot, score[i]) in seen
+                    or per.get(slot, 0) >= FINISH_PER_SLOT):
+                continue
+            seen.add((slot, score[i]))
+            per[slot] = per.get(slot, 0) + 1
+            out.append(moves[i])
+        return out[: self.b["finish_moves"]]
+
+    def move_pairs(self, moves):
+        """Every two of the moves that change different slots and fit together."""
+        out = []
+        for (sa, a), (sb, b) in combinations(moves, 2):
+            if sa & sb:
+                continue
+            t = a.copy()
+            for s in sb:
+                t.items[s] = b.items[s]
+                t.ench.pop(s, None)
+                if s in b.ench:
+                    t.ench[s] = b.ench[s]
+            if self.ctx.limits.over([it[0] for it in t.items if it]) is None:
+                out.append((sa | sb, t))
+        return out
+
+    def move_label(self, g, move):
+        return ", ".join(f"{SLOTS[s]} {g.item_label(s)} -> {move[1].item_label(s)}" for s in sorted(move[0]))
+
+    def best_ahead(self, g, sets):
+        """(name, gain) of the best of sets when it beats g, or None. DPS and TPS:
+        on the Batch ranking, ahead by IMPROVE and 2 paired standard errors. DTPS
+        and TMI, whose rankings run to the cap, by score at a fixed count."""
+        m = self.obj.metric
+        if m in LOWER_BETTER:
+            r = self.sim({"b": g, **sets}, 2 * self.b["climb_iters"], SEED_FINISH)
+            base = self.obj.score(r["b"])
+            name = max(sets, key=lambda n: self.obj.score(r[n]))
+            gain = self.obj.score(r[name]) - base
+            return (name, gain) if gain > abs(base) * IMPROVE else None
+        r = self.ctx.bulk(g.job("b"), [t.job(n) for n, t in sets.items()], m, rank_to_baseline=False,
+                          top_results=1, target=self.b["finish_target"], seed=SEED_FINISH)
+        rows = [(x["Metrics"][m]["Diff"], x["Metrics"][m]["DiffSe"], x["Name"]) for x in r["Rows"]]
+        if not rows:
+            return None
+        gain, se, name = max(rows)
+        return (name, gain) if gain > max(2 * se, r["Baseline"]["Metrics"][m]["Mean"] * IMPROVE) else None
+
+    def finish_best(self, results, vec):
+        """results with the best finish_seeds distinct climbed sets finished."""
+        sets = {}
+        for n, (g, sc) in sorted(results.items(), key=lambda t: -t[1][1]):
+            sets.setdefault(g.key(), (n, g, sc))
+        for n, g, sc in list(sets.values())[: self.b["finish_seeds"]]:
+            done = self.finish(g, vec, n, [o for o, _ in results.values() if o.key() != g.key()])
+            results = {k: (done, v[1]) if v[0].key() == g.key() else v for k, v in results.items()}
+        return results
+
     # --- enchants ------------------------------------------------------------------
 
     def ench_pass(self, g, rounds=2):
@@ -674,6 +793,11 @@ class Optimizer:
         for n, (_, sc) in results.items():
             self.log(f"  seed {n}: score {sc:.2f}")
 
+        self.progress("finish")
+        self.log(f"finish: up to {b['finish_seeds']} of the climbed sets, one and two swaps at a time")
+        climbed = results
+        results = self.finish_best(results, vec)
+
         self.progress("rank")
         start_gear = start if start is not None else Gear.from_preset(self.ctx.base)
         ranking, rinfo = self.rank_seeds(results, start_gear)
@@ -709,7 +833,7 @@ class Optimizer:
             "eval": {k: o[k] for k in ("Dps", "Tps", "Dtps", "Tmi", "Cod", "DpsSd", "TpsSd", "DtpsSd", "TmiSd")},
             "final_iters": o["Iterations"], "final_target": t,
             "final_error_pct": o.get("ErrorPct"), "final": o["Final"], "sets": o["Sets"],
-            "seeds": {n: round(sc, 3) for n, (_, sc) in results.items()}, "best_seed": best_name,
+            "seeds": {n: round(sc, 3) for n, (_, sc) in climbed.items()}, "best_seed": best_name,
             "seed_ranking": ranking, "ranking": rinfo,
             "excluded": self.excluded_above(g, vec),
             "elapsed_s": round(time.time() - t0, 1),

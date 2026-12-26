@@ -564,7 +564,18 @@ random streams, and which of those causes it is not isolated.
    there: the top two-handers with the off hand emptied, or the top three
    one-handers with each of the top three off-hand items. The new weapons carry
    the spec's first enchant that fits them (`enchant_fits`, upstream's rule).
-6. Rank: the climbed sets (seeds that climbed to the same set share a row)
+6. Finish: the best climbed sets by climb score (Finish seeds), each improved a
+   change at a time. Every swap of one slot (twice the armor candidates, the
+   screened items, the other hand kind, the items of the other climbed sets) runs
+   a short sim (Finish iters). The best of them (Finish moves, at most two of one
+   slot) and every pair of those are ranked against the set on the Batch ranking
+   to the Finish Target ±, and the first row is taken when it is ahead by 0.05 %
+   and by 2 paired standard errors. It stops when none is, or after 8 changes.
+   Two swaps can gain together what neither gains alone, through a set bonus or
+   hit: a climb of one slot at a time stops short of those. For `dtps` and `tmi`,
+   whose rankings run to the iterations cap, the sets are scored at twice the climb
+   iterations instead.
+7. Rank: the climbed and finished sets (seeds that climbed to the same set share a row)
    are ranked against the starting gear (the `seed_from` set, else the
    preset's) on the Batch ranking, every set a shown row, to the budget's
    final Target ±, until adjacent rows are in a settled order or measured to
@@ -572,16 +583,16 @@ random streams, and which of those causes it is not isolated.
    objective score of the ranked means (the ranking itself is on DTPS).
    `sim_job_result` shows each set's mean, Δ to the starting gear, tie group
    and iterations.
-7. Enchant pass on the kept set: all slots' options simmed in one batch per
+8. Enchant pass on the kept set: all slots' options simmed in one batch per
    round, two rounds. With `standard` and `thorough`, one more climb pass
    follows with the chosen enchants.
-8. Final sim to the budget's final Target ±, capped at 40,000 iterations.
+9. Final sim to the budget's final Target ±, capped at 40,000 iterations.
 
-| Budget | Weights: EP ± (TPS, DPS) | Weights: iters (DTPS, TMI) | Climb iters | Passes | Armor cands | Screen top | Screen iters | Enchant iters | Final Target ± |
-|---|---|---|---|---|---|---|---|---|---|
-| quick | 0.1 | 4000 | 1000 | 2 | 4 | 5 | 1000 | 2000 | 0.1 % |
-| standard | 0.05 | 8000 | 1500 | 3 | 6 | 7 | 1500 | 4000 | 0.05 % |
-| thorough | 0.03 | 16000 | 2500 | 4 | 8 | 10 | 2500 | 4000 | 0.05 % |
+| Budget | Weights: EP ± (TPS, DPS) | Weights: iters (DTPS, TMI) | Climb iters | Passes | Armor cands | Screen top | Screen iters | Enchant iters | Final Target ± | Finish seeds | Finish moves | Finish iters | Finish Target ± |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| quick | 0.1 | 4000 | 1000 | 2 | 4 | 5 | 1000 | 2000 | 0.1 % | 2 | 14 | 400 | 0.2 % |
+| standard | 0.05 | 8000 | 1500 | 3 | 6 | 7 | 1500 | 4000 | 0.05 % | 3 | 18 | 600 | 0.1 % |
+| thorough | 0.03 | 16000 | 2500 | 4 | 8 | 10 | 2500 | 4000 | 0.05 % | 4 | 22 | 1000 | 0.1 % |
 
 The weights step, measured on the prot preset (12 threads, 18 stats): about
 6 s, 21 s and 41 s at EP ±0.1, 0.05 and 0.03 on TPS; 10 s, 22 s and 44 s at
@@ -598,6 +609,15 @@ every slot's five best items by the full count. The `quick` sets of
 `sub_rogue`, `fury_warrior`, `enh_shaman`, `mm_hunter` and `sv_hunter` sim the same
 DPS with it as with every item at the full count.
 `standard` and `thorough` have not been timed, nor their first stage checked.
+
+The finishing pass, measured on `quick` with T0.5 on and pre-raid Horde rules: it
+changes the climbed sets of `ret_paladin`, `mm_hunter`, `sv_hunter`, `feral_cat`,
+`enh_shaman`, `fury_warrior`, `prot_paladin` (TPS) and `balance_druid`, and finds
+nothing to change for the other five specs. From one set of climbed seeds,
+`ret_paladin` sims 978.0 DPS with it and 958.7 without, `sv_hunter` 1082.0 and 1075.2,
+`mm_hunter` 1024.2 and 1017.4. On the 13 finished sets no single item of the pool
+is ahead (`sim_upgrades`). Whole runs took 55 to 95 s for the five casters and 185 to
+335 s for the others timed, `ret_paladin` 274 s.
 
 Objectives: `tps`, `dps`, `dtps` (ties broken by TMI), `tmi` (ties broken by
 DTPS), `dtps_min_hp:<N>` (DTPS plus 0.1 per HP below N).
@@ -718,6 +738,11 @@ stamp.
   sim at that seed to every digit.
 - **Repeatability.** Measured: the same command with the same bisrun build,
   rules and seeds gives identical numbers on repeated runs.
+- **GearStats** holds what the class makes of an item's stats: attack power from
+  Strength, mana from Intellect. A stat weight counts those already, so the pool
+  measures the conversions and takes them out. Measured on all 13 specs, items
+  without a random suffix: the stats left match the item database's (armor and
+  health not compared).
 - **GearStats** includes base stats and imbues; item stat vectors subtract the
   empty-gear baseline. Every main hand carries the preset's weapon oil or stone.
 - **Enchant effectIds** can serve several slots under different names; names
@@ -871,50 +896,23 @@ data_root, with an invented rules profile and invented characters.
   preset gear against 1034 for the best two-hander tried. EP counts neither Feral
   Combat skill (six items in the phase 1 pool carry it) nor Wolfshead Helm's energy,
   and the head slot is not screened: sim those with `sim_compare`.
-- **`feral_cat`'s optimized set can be about 0.5 % short.** On a pre-raid Horde set the
-  `quick` optimize (T0.5 on) ends at 1025.5 DPS, and Don Julio's Band for its Band of
-  the Cultist is 4.7 ±0.3 DPS better. Two more rings are ahead in that slot,
-  Cutthroat's Signet by 2.8 and Warden's Signet of Ferocity by 1.7. The cause is
-  the double count of attack power (the known defect below): in Cat Form both Strength
-  and Agility turn into it, and rings are not screened, so EP alone picks the ones that
-  are simmed. With the converted attack power taken out, the same run ends at 1031.0
-  with Don Julio's Band and Cutthroat's Signet on, and no single item in the pool is
-  ahead of it. Run `sim_upgrades` on an optimized cat set and take what is ahead.
 - `arcane_mage` sims upstream's "Arcane" build only, in Mage Armor. Arcane Fire,
   Frostfire Bolt, Fire and Frost have no preset. An Arcane Fire character has Arcane
   Wrath too, so it is matched to the spec and sims this rotation, not its own.
 - `arcane_mage`'s Scroll of Imbue Precision (14 hit rating) goes on a staff only. A
   one-hander sims without it and without another scroll in its place.
-- The optimizer changes one weapon at a time. Replayed on a table of 165 simmed
+- The climb changes one weapon at a time. Replayed on a table of 165 simmed
   weapon pairs with weapons left out at random, that missed the best pair by more
   than 1 DPS in 6 of 2,000 cases, by 4.8 at most. It may put two copies of a
   weapon that is not unique in both hands; a character needs both.
-- It also changes one armor piece at a time, so it cannot move a set piece from one
-  slot to another in one step. Against all 256 choices of Darkmantle pieces on a
-  pre-raid `sub_rogue` set, its own was 2.8 DPS (0.2 %) behind the best.
-- **Known defect, important, its fix deferred: EP counts converted stats twice.** The pool's item stats are the
-  sim's GearStats, which already hold the attack power an item's Strength and
-  Agility turn into; the weights of Strength and Agility count that attack power too.
-  Every spec that weighs attack power (the paladins, hunters, `enh_shaman`,
-  `fury_warrior`, `sub_rogue` and `feral_cat`) therefore ranks
-  Strength and Agility items too high by EP: in the optimizer's shortlist for the
-  slots it does not screen, in `sim_compare`'s `top_n` and in the excluded list. Simmed numbers are right; what can
-  happen is that a better item is never simmed. After an optimize, `sim_upgrades`
-  over the whole pool sims every item, by no shortlist, and shows what was missed.
-  Taking the converted amounts out makes the pool's stats equal the item database's,
-  but measured on `quick` it moves the optimized sets both ways: `feral_cat` +5.5 DPS,
-  `enh_shaman` +5.5 DPS, `fury_warrior` +5.0, `sub_rogue` +1.0, `prot_paladin` threat 0,
-  `sv_hunter` -5.4, `ret_paladin` -6.6, `mm_hunter` -6.8. The fix
-  waits until no spec loses by it. On `ret_paladin` the better set's items are
-  all still on the shortlist and the climb stops at another set; the hunters' loss is
-  not isolated.
+- The finishing pass changes two slots at a time at most, and tries only pairs of the
+  swaps that sim best alone. A set bonus that needs three or more new pieces at once
+  is reached only by a forced-set seed.
 - EP counts no weapon or bow damage: the main hand and ranged slots are
   screened by full sims, and `sim_job_result`'s excluded list, which is by EP,
   understates weapons.
 - The sim db marks Signet of the Soulless Rider (284102) neither unique nor
   limit-category, so the optimizer can put it in both ring slots.
-- The climb changes one slot at a time; forced-set seeds are how it reaches
-  multi-piece bonuses.
 - AoE weights use the preset APL, which is mostly single-target.
 - Item names come from the sim's database, not from `wow.db`.
 - The envelope's `build` is not set: `build_info.json` does not record which

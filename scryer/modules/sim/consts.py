@@ -74,17 +74,25 @@ LOWER_BETTER = {"Dtps", "Tmi"}
 # screen_iters: a screened slot's candidates first run a SCREEN_FIRST share of
 # them; the best SCREEN_KEEP times screen_top, with those within noise of the
 # last one, run the full count, and only that score counts.
+# finish_*: the pass over the best finish_seeds climbed sets (Optimizer.finish):
+# a short sim of every swap at finish_iters, the best finish_moves of them and
+# their pairs on the Batch ranking to finish_target, for at most FINISH_ROUNDS
+# changes per set, no more than FINISH_PER_SLOT swaps of one slot in a round.
 SCREEN_FIRST, SCREEN_KEEP = 0.2, 3
+FINISH_ROUNDS, FINISH_PER_SLOT = 8, 2
 BUDGETS = {
     "quick":    {"climb_iters": 1000, "passes": 2, "armor_cands": 4, "screen_top": 5,
                  "screen_iters": 1000, "ench_iters": 2000, "final_target": 0.1,
-                 "weight_target": 0.1, "weight_iters": 4000, "post_ench_passes": 0},
+                 "weight_target": 0.1, "weight_iters": 4000, "post_ench_passes": 0,
+                 "finish_seeds": 2, "finish_moves": 14, "finish_iters": 400, "finish_target": 0.2},
     "standard": {"climb_iters": 1500, "passes": 3, "armor_cands": 6, "screen_top": 7,
                  "screen_iters": 1500, "ench_iters": 4000, "final_target": 0.05,
-                 "weight_target": 0.05, "weight_iters": 8000, "post_ench_passes": 1},
+                 "weight_target": 0.05, "weight_iters": 8000, "post_ench_passes": 1,
+                 "finish_seeds": 3, "finish_moves": 18, "finish_iters": 600, "finish_target": 0.1},
     "thorough": {"climb_iters": 2500, "passes": 4, "armor_cands": 8, "screen_top": 10,
                  "screen_iters": 2500, "ench_iters": 4000, "final_target": 0.05,
-                 "weight_target": 0.03, "weight_iters": 16000, "post_ench_passes": 1},
+                 "weight_target": 0.03, "weight_iters": 16000, "post_ench_passes": 1,
+                 "finish_seeds": 4, "finish_moves": 22, "finish_iters": 1000, "finish_target": 0.1},
 }
 
 # Encounter presets: overrides applied to the base request's first target.
@@ -108,6 +116,7 @@ SPELL_SCHOOLS = {"physical": "SpellSchoolPhysical", "arcane": "SpellSchoolArcane
 # count away: use seed + k * SEED_STRIDE.
 SEED_STRIDE = 10_000_019
 SEED_CLIMB, SEED_SCREEN, SEED_ENCH, SEED_WEIGHTS = 101, 5, 202, 11
+SEED_FINISH = 70_000_001     # the finishing pass; clear of every climb/screen/enchant seed
 SEED_RANK = 80_000_001       # the climbed seed sets' ranking; clear of every climb/screen/enchant seed
 SEED_FINAL = 90_000_001      # the final sim; clear of every other seed's iterations
 SEED_COMPARE = 77
