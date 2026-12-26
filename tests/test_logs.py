@@ -1864,14 +1864,12 @@ class TestVersus(LogsCase):
         (trees / "mage.json").write_text(json.dumps([
             {"talents": [{"definitionId": 1000}, {"definitionId": 1001}]}, {"talents": [{"definitionId": 1003}]},
             {"talents": []}]))
-        items = {50: {"name": "Hat"}, 51: {"name": "Cuffs", "randomSuffixOptions": [11, 12]}}
 
         def simulate(who, race, seconds, targets, target):
             self.asked.append((who, race, seconds, targets, target))
             return {**self.SIM, "race": race or "RaceTroll"}
 
         for what, new in (("scryer.modules.sim.harness.require_built", lambda: None),
-                          ("scryer.modules.sim.simdb.db", lambda: SimpleNamespace(item=items.get)),
                           ("scryer.modules.sim.source", lambda: "the sim"),
                           ("scryer.modules.characters.trees_dir", lambda root: trees),
                           ("scryer.modules.logs.versus.saved_characters", lambda cfg: self.saved),
@@ -1911,7 +1909,7 @@ class TestVersus(LogsCase):
         self.assertEqual((race, seconds, targets, target), ("RaceUndead", 60, 1, None))
         self.assertEqual((who["class"], who["spec"], who["talents"]), ("mage", "arcane", "05-1"))
         self.assertEqual((who["gear"][0], who["gear"][5], who["gear"][1]),     # inventory slot 9 is the sim's sixth
-                         ({"id": 50, "enchant": 7, "random_suffix": 0}, {"id": 51, "enchant": 0, "random_suffix": 12}, None))
+                         ({"id": 50, "enchant": 7, "bonuses": []}, {"id": 51, "enchant": 0, "bonuses": [77, 12]}, None))
         self.assertEqual(d["logged"], {"damage": 1800, "dps": 30.0, "time_s": 60.0, "died_at_s": [5.0],
                                        "top_targets": [{"name": "Boss", "total": 1500}, {"name": "Add", "total": 300}]})
         self.assertEqual((d["gap"], d["sim"]["race_from"], d["not_simmed"], d["auras_at_pull"]),
@@ -1937,9 +1935,8 @@ class TestVersus(LogsCase):
         path.write_bytes(path.read_bytes().replace(b"1,10000\r", b"1,60000\r"))
         with mock.patch.dict(self.NAMES, {("talent", 905): 1999}):
             lost = self.ask()["data"]["not_simmed"]
-        self.assertEqual(len(lost), 2)
+        self.assertEqual(len(lost), 1)
         self.assertIn("2 talent points", lost[0])
-        self.assertIn("Cuffs", lost[1])
 
     def test_refused(self):
         self.log()
@@ -1980,7 +1977,7 @@ class TestVersus(LogsCase):
     def test_from_a_report(self):
         out = self.ask(link=CODE, fight="3", api=self.api(*self.report_answers()))
         d, who = out["data"], self.asked[0][0]
-        self.assertEqual((who["talents"], who["gear"][0]["enchant"], who["gear"][5]["random_suffix"]), ("05-1", 7, 12))
+        self.assertEqual((who["talents"], who["gear"][0]["enchant"], who["gear"][5]["bonuses"]), ("05-1", 7, [12]))
         self.assertEqual(d["logged"], {"damage": 1800, "dps": 20.0, "time_s": 90.0, "active_pct": 50.0, "top_targets": [
             {"name": "First Boss", "total": 1500}, {"name": "Add", "total": 300}]})
         self.assertEqual((d["cached"], d["private"], d["source_url"][-8:], d["sim"]["race"], self.queries),

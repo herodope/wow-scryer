@@ -136,6 +136,14 @@ files the marker does not list, and the folder with them. `addon status`
 exits 1 for anything but an up-to-date copy. Restart the game after an
 install or update: WoW reads an addon's files at startup.
 
+On this client a random suffix is an `ItemBonusList` ID in the item string:
+field 13 counts the bonuses and they follow it, as in
+`item:12952::::::::60:1486::1:1:12986`. The old suffix field (7) was 0 on every
+such item (measured). An `ItemBonus` row of type 5 names the suffix, and
+`character_get` shows it as `random_suffix` and `suffix_name`; other bonuses in
+the list are not suffixes. The stored `link` is read each time, so older profiles
+need no new save.
+
 ## In the sim tools
 
 `gear="character:<key>"` (or a name) works in `sim_gear`, `sim_weights`,
@@ -144,8 +152,9 @@ install or update: WoW reads an addon's files at startup.
 
 - Gear: the equipped items with their enchants and suffixes. An item or
   enchant the sim's db does not hold is left out and listed. A random suffix
-  is kept when the item's sim suffix options list it or its negation, else
-  left out and listed.
+  comes from the item string's bonus list, or from `random_suffix` (or its
+  negation) in an exporter save. It is kept when the item's sim suffix options
+  list it, else left out and listed.
 - Spec: the sim spec file (`config/specs/<spec>.toml`) whose `character` matches the profile's
   class and spec. With no match, pass `spec=`; a spec of another class is an
   error.

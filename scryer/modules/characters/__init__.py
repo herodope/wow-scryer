@@ -91,15 +91,19 @@ def addon_remove(cfg, force: bool = False) -> dict:
 # --- names from wow.db ----------------------------------------------------------
 
 
+BONUS_SUFFIX = 5        # ItemBonus.Type of a name suffix; Value_0 is its ItemNameDescription
+
+
 class Names:
     """Item, enchant and random suffix names from the newest wow.db, or none."""
 
     def __init__(self, cfg):
         self.build, self.note = None, None
         self.items, self.enchants, self.suffixes = {}, {}, {}
+        self.bonus_suffixes = {}        # ItemBonusList ID -> suffix name, of the bonuses that are one
         self._cfg = cfg
 
-    def load(self, item_ids, enchant_ids, suffix_ids):
+    def load(self, item_ids, enchant_ids, suffix_ids, bonus_ids=()):
         try:
             from scryer.modules.data import builds as builds_mod
             from scryer.modules.data import db as db_mod
@@ -121,7 +125,18 @@ class Names:
                 for k, v in self._rows(conn, db_mod, table, "ID, Name_lang", ids,
                                        lambda r: r[1]).items():
                     self.suffixes.setdefault(k, v)
+            self.bonus_suffixes = self._bonus_names(conn, db_mod, bonus_ids)
         return self
+
+    @staticmethod
+    def _bonus_names(conn, db_mod, ids) -> dict:
+        ids = sorted({int(i) for i in ids if i})
+        bonus, text = (db_mod.table_name(conn, t) for t in ("ItemBonus", "ItemNameDescription"))
+        if not ids or not bonus or not text:
+            return {}
+        return dict(conn.execute(
+            f'SELECT b.ParentItemBonusListID, d.Description_lang FROM "{bonus}" b JOIN "{text}" d ON d.ID = b.Value_0 '
+            f'WHERE b.Type = {BONUS_SUFFIX} AND b.ParentItemBonusListID IN ({",".join("?" * len(ids))})', ids))
 
     @staticmethod
     def _rows(conn, db_mod, table, cols, ids, fn):
@@ -139,14 +154,15 @@ class Names:
 
 
 def _names_for(cfg, profiles) -> Names:
-    items, ench, sfx = set(), set(), set()
+    items, ench, sfx, bonus = set(), set(), set(), set()
     for p in profiles:
         for g in list(p.get("gear") or []) + S.owned_items(p):
             if g:
                 items.add(g["id"])
                 ench.add(g.get("enchant") or 0)
                 sfx.add(g.get("random_suffix") or 0)
-    return Names(cfg).load(items, ench, sfx)
+                bonus.update(S.item_bonuses(g))
+    return Names(cfg).load(items, ench, sfx, bonus)
 
 
 def _item_row(it: dict, names: Names) -> dict:
@@ -161,6 +177,11 @@ def _item_row(it: dict, names: Names) -> dict:
         sn = names.suffixes.get(abs(it["random_suffix"]))
         if sn:
             row["suffix_name"] = sn
+    for b in S.item_bonuses(it):
+        if b in names.bonus_suffixes:
+            row["random_suffix"], row["suffix_name"] = b, names.bonus_suffixes[b]
+        elif not names.build:           # no client data to say what it is
+            row.setdefault("bonuses", []).append(b)
     if it.get("enchant"):
         row["enchant"] = {"id": it["enchant"], "name": names.enchants.get(it["enchant"], "")}
     if it.get("gems"):

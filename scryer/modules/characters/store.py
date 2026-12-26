@@ -371,6 +371,17 @@ def parse_item(s) -> dict | None:
     return out
 
 
+def item_bonuses(it: dict) -> list[int]:
+    """An item's ItemBonusList IDs: its `bonuses`, else those of its item string,
+    whose field 13 counts them and which follow it. This client keeps a random
+    suffix there, and field 7 (random_suffix) stays 0. A bonus need not be a suffix."""
+    if it.get("bonuses"):
+        return [_int(b) for b in it["bonuses"]]
+    f = str(it.get("link") or "").split(":")
+    n = _int(f[13]) if len(f) > 13 else 0
+    return [_int(x) for x in f[14:14 + max(n, 0)] if _int(x)]
+
+
 _trees: dict[tuple[str, str], list[list[int]] | None] = {}
 
 
@@ -688,7 +699,7 @@ def profile_from_snapshot(snap: dict, *, origin: str,
 
 
 def _gear_sig(gear) -> list:
-    return [(g["id"], g.get("enchant", 0), g.get("random_suffix", 0)) if g else None
+    return [(g["id"], g.get("enchant", 0), g.get("random_suffix", 0), *item_bonuses(g)) if g else None
             for g in gear or []]
 
 
@@ -829,7 +840,8 @@ class Store:
         rec = {"saved_at": p.get("saved_at"), "saved_at_text": p.get("saved_at_text"),
                "hash": content_hash(p), "origin": p.get("origin"),
                **{k: p.get(k) for k in ("level", "spec", "race", "talents", "professions")},
-               "gear": [{k: g[k] for k in ("slot", "id", "enchant", "random_suffix")} if g else None
+               "gear": [{**{k: g[k] for k in ("slot", "id", "enchant", "random_suffix")},
+                         **({"bonuses": b} if (b := item_bonuses(g)) else {})} if g else None
                         for g in p.get("gear") or []]}
         f = self.hist_path(p["key"])
         f.parent.mkdir(parents=True, exist_ok=True)

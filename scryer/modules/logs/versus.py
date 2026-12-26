@@ -161,7 +161,6 @@ def build(cfg, who: Logged, names: Names) -> dict:
     rules of /snapshot profiles, gear in the sim's slots."""
     from scryer.modules import characters
     from scryer.modules.characters import store as S
-    from scryer.modules.sim.simdb import db
     cls = CLASSES.get(names.client("class_of_spec", who.spec_id))
     ranks = {names.client("talent", entry): rank for entry, rank in who.talents.items()}
     if cls is None or not ranks or None in ranks:
@@ -177,12 +176,7 @@ def build(cfg, who: Logged, names: Names) -> dict:
         if not it or not it["id"]:
             gear.append(None)
             continue
-        item = db().item(it["id"]) or {}
-        options = item.get("randomSuffixOptions") or []
-        suffix = next((b for b in it["bonuses"] if b in options), 0)    # both are ItemBonusList IDs
-        if options and not suffix:
-            lost.append(f"{item['name']}: which random suffix it has is not known (simmed without one)")
-        gear.append({"id": it["id"], "enchant": it["enchant"], "random_suffix": suffix})
+        gear.append({"id": it["id"], "enchant": it["enchant"], "bonuses": it["bonuses"]})
     return {"class": cls, "spec": S.spec_for(cls, talents, ranks), "talents": talents, "gear": gear, "lost": lost}
 
 

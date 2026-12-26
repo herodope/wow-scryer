@@ -79,11 +79,16 @@ def configured():
                      for k, sd in harness.load_specs().items())
 
 
-def _suffix(item, raw):
-    """The item's suffix id in the sim's db for the link's raw suffix, or (0, note)."""
+def _suffix(item, it):
+    """The suffix id in the sim's db of a stored item, or (0, note): the item
+    string's bonus list holds it on this client (the sim's options are the same
+    ItemBonusList ids), an exporter save has it as random_suffix."""
+    raw, opts = it.get("random_suffix") or 0, item.get("randomSuffixOptions") or []
+    held = next((b for b in S.item_bonuses(it) if b in opts), 0)
+    if held:
+        return held, None
     if not raw:
-        return 0, None
-    opts = item.get("randomSuffixOptions") or []
+        return 0, "which random suffix it has is not known" if opts else None
     if raw in opts:
         return raw, None
     if -raw in opts:
@@ -103,7 +108,7 @@ def gear(p):
         if not item:
             notes.append(f"{SLOT_LABELS[i]}: item {it['id']} is not in the sim's database (slot left empty)")
             continue
-        sfx, why = _suffix(item, it.get("random_suffix") or 0)
+        sfx, why = _suffix(item, it)
         if why:
             notes.append(f"{SLOT_LABELS[i]}: {item['name']}: {why} (simmed without it)")
         g.items[i] = (it["id"], sfx)
@@ -129,7 +134,7 @@ def owned(p, slot, spec):
             continue
         slots = tables.slots_for(item, spec)
         if slot in slots:
-            sfx, _ = _suffix(item, it.get("random_suffix") or 0)
+            sfx, _ = _suffix(item, it)
             if (it["id"], sfx) not in out:
                 out.append((it["id"], sfx))
     return out, sorted(set(missing))

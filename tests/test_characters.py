@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -177,6 +178,44 @@ class Interpret(unittest.TestCase):
                           "link": "item:2015:849:3001::::-15::60"})
         self.assertIsNone(S.parse_item("battlepet:40:1"))
         self.assertIsNone(S.parse_item(None))
+
+    ELDER = {"id": 15, "enchant": 0, "random_suffix": 0, "link": "item:15::::::::60:1486::1:2:90:12:1:28:7033"}
+
+    def test_bonus_lists(self):
+        for it, want in ((self.ELDER, [90, 12]), ({**self.ELDER, "link": "item:15::::::::60:1486::1::1:28:7033"}, []),
+                         ({"id": 15, "link": "item:15:0"}, []), ({"id": 15}, []), ({"id": 15, "bonuses": [3]}, [3]),
+                         ({"id": 15, "link": "item:15::::::::60:1486::1:-1:4"}, [])):
+            with self.subTest(it):
+                self.assertEqual(S.item_bonuses(it), want)
+        plain = {**self.ELDER, "link": "item:15"}
+        self.assertNotEqual(S.content_hash({"gear": [self.ELDER]}), S.content_hash({"gear": [plain]}))
+
+    def test_suffix_names(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript("""CREATE TABLE ItemBonus (ID, Value_0, ParentItemBonusListID, Type);
+            CREATE TABLE ItemNameDescription (ID, Description_lang);
+            INSERT INTO ItemBonus VALUES (1, 700, 12, 5), (2, 700, 90, 2);
+            INSERT INTO ItemNameDescription VALUES (700, 'of the Elder');""")
+        from scryer.modules.data import db as db_mod
+        names = mod.Names(None)
+        names.bonus_suffixes = names._bonus_names(db, db_mod, {90, 12, 0})
+        self.assertEqual(names._bonus_names(db, db_mod, set()), {})
+        self.assertEqual(mod._item_row(self.ELDER, names), {"id": 15, "random_suffix": 12, "suffix_name": "of the Elder",
+                                                            "bonuses": [90]})
+        names.build = "1.2.3"           # with client data, a bonus that is no suffix is not shown
+        self.assertNotIn("bonuses", mod._item_row(self.ELDER, names))
+
+    def test_suffix_in_the_sim(self):
+        from scryer.modules.sim import characters as C
+        cuffs, plain = {"name": "Cuffs", "randomSuffixOptions": [11, 12]}, {"name": "Hat"}
+        for item, it, want in ((cuffs, self.ELDER, 12), (cuffs, {"id": 15, "random_suffix": -11}, 11),
+                               (cuffs, {"id": 15, "bonuses": [11]}, 11), (plain, self.ELDER, 0)):
+            with self.subTest(it):
+                self.assertEqual(C._suffix(item, it), (want, None))
+        for it, text in (({"id": 15}, "not known"), ({"id": 15, "random_suffix": 77}, "77")):
+            sfx, why = C._suffix(cuffs, it)
+            self.assertEqual((sfx, text in why), (0, True))
 
     def test_race_names(self):
         self.assertEqual(S.race_for_sim("Scourge", "Undead", "Horde"), "Undead")
