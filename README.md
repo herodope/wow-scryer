@@ -159,7 +159,7 @@ work without it. Details in [INSTALL.md](INSTALL.md#6-extract-your-build-game-da
 | | Claude Code (CLI, IDE, or Desktop's Code tab) | Claude Desktop Chat tab |
 |---|---|---|
 | Install | plugin `scryer@wow-scryer`, from the clone | extension `scryer-<version>.mcpb` |
-| MCP tools | all 42 | all 42; addon project tools off by default |
+| MCP tools | all 43 | all 43; addon project tools off by default |
 | Skills | `scryer:api`, `scryer:data`, `scryer:addon`, `scryer:patches`, `scryer:market`, `scryer:sim`, `scryer:logs` | uploaded `scryer-*.zip` |
 | Per-addon rules, agents, hooks | yes | no |
 | `scryer` command, `scryer sync` | yes, from the clone | no; use a clone |
