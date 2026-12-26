@@ -29,6 +29,7 @@ ROWS = 40
 TOP = 5
 DEATH_WINDOW = timedelta(seconds=10)
 SPIRIT = timedelta(seconds=15.5)    # a priest's death line can come this late, or a second time
+SHIELD_LINE = timedelta(seconds=0.3)     # a SPELL_ABSORBED line comes this close before its hit
 BAD_SHARE = 0.01            # more unreadable lines than this: no numbers
 
 # Event -> where its amount starts and how many fields it has (version 22).
@@ -96,6 +97,8 @@ class Tally:
         self.deaths: list[Death] = []
         self.feigned = self.repeated = 0
         self.died: dict[str, datetime] = {}
+        self.charmed = 0                        # damage of the raid to its own charmed players
+        self.shields: dict[tuple, datetime] = {}        # (attacker, target, attack) -> last SPELL_ABSORBED
         self.fight: tuple[int | None, datetime | None] = (None, None)   # being read, when it began
         self.recent: dict[str, deque[Hit]] = defaultdict(deque)
         self.lines = 0
@@ -174,6 +177,7 @@ class Tally:
         if len(f) != size:
             raise ValueError("layout")
         amount, overkill, crit = int(f[i]), max(int(f[i + 2]), 0), f[i + 7] == "1"
+        absorbed = int(f[i + 6])
         what = self._what(f)
         if f[0] == "SWING_DAMAGE_LANDED":
             spell = MELEE
@@ -185,9 +189,17 @@ class Tally:
         self._units(f)
         self._owner(f, 9 if i < 31 else 12)
         kind = "tick" if f[0] == "SPELL_PERIODIC_DAMAGE" else "hit"
+        if absorbed:                    # a shield has its own line; Soul Link's share is only here
+            line = self.shields.get((f[1], f[5], MELEE if isinstance(spell, str) else spell))
+            if line and at - line <= SHIELD_LINE:
+                absorbed = 0
+        if "taken" in what and not int(f[7], 16) & FRIENDLY and ours(f[1], f[3]):
+            self.charmed += amount
         for w in what:
             c = self.cells[w, f[1], f[5], spell]
-            c["total"] += amount - overkill if w == "done" else amount
+            c["total"] += amount - overkill if w == "done" else amount + absorbed
+            if w == "taken":
+                c["absorbed"] += absorbed
             c[f"{kind}s"] += 1
             c["tick_crits" if kind == "tick" else "crits"] += crit
         if what:
@@ -241,6 +253,7 @@ class Tally:
         shield = self._spell(f, i + 4)
         self._units(f)
         self.names[f[i]] = f[i + 1]
+        self.shields[f[1], f[5], attack] = at
         if "taken" in what:
             c = self.cells["taken", f[1], f[5], attack]
             c["total"] += amount
@@ -670,6 +683,9 @@ def notes(t: Tally, kind: str) -> list[str]:
         out.append(f"{t.feigned} feigned death(s) not counted")
     if t.repeated and kind in ("Summary", "Deaths"):
         out.append(f"{t.repeated} second death line(s) of one death not counted (the log writes some priests' deaths twice)")
+    if t.charmed and kind in ("Summary", "DamageDone", "DamageTaken"):
+        out.append(f"{t.charmed} damage hit charmed raid members: it is in damage taken, not in damage done. "
+                   "Warcraft Logs counts it as damage done for some charm effects, so its totals can differ")
     if kind in ("Summary", "DamageDone") and any(c["absorbed_by_target"] for c in t.cells.values()):
         out.append("damage that enemies' shields absorbed (absorbed_by_target) is not in the totals; whether "
                    "Warcraft Logs counts it was not measured")

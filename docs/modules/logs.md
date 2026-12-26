@@ -56,16 +56,18 @@ Fight IDs count the log's own boss attempts, so they are not a report's.
 
 ### What is counted
 
-Measured on one boss kill (encounter 3490, 264.8 s, 10 players) against the tables of the
-Warcraft Logs report made from the same log. The totals are equal to the point:
-damage done, healing and damage taken for every player, damage done per target,
-casts per player, and hits, crits, ticks and misses for every spell that players
-cast themselves. The one death has the same killing blow and overkill.
+Measured on four boss attempts (10 players) against the tables of the Warcraft
+Logs report made from the same log. Damage done, healing, damage taken and casts
+are equal to the point for every player, except for hits on charmed players in
+one of the fights (below). The 11 deaths have the same killing blows and
+overkill. Damage done per target, and hits, crits, ticks and misses for every
+spell that players cast themselves, were compared on one of the four and are
+equal too.
 
 | Sum | Counts |
 |---|---|
 | damage done | `SWING_DAMAGE_LANDED` and the spell, periodic, ranged and damage shield events, from the raid's side to the other, less overkill. `SWING_DAMAGE` repeats the swings and is left out |
-| damage taken | the same events on a player, overkill included, plus `SPELL_ABSORBED`; pets are left out, friendly fire is not |
+| damage taken | the same events on a player, overkill included, plus what was absorbed; pets are left out, friendly fire is not |
 | healing | the amount less overheal, on players and pets, plus `SPELL_ABSORBED` for the shield's caster |
 | casts | `SPELL_CAST_SUCCESS` of players, not of their pets |
 | deaths | `UNIT_DIED` of players |
@@ -73,20 +75,26 @@ cast themselves. The one death has the same killing blow and overkill.
 - Pets, totems and traps count for their owner, who is named in the unit info of
   the pet's own events and in `SPELL_SUMMON` and `SPELL_CREATE`. A row shows them
   as `pet`; the site puts them under the spell that summoned them.
+- What was absorbed is the amount of the `SPELL_ABSORBED` lines, plus a hit's own
+  absorbed amount when no such line precedes it. Soul Link is such a case.
+- Charmed players: the log flags them as hostile. They stay on the raid's side
+  here, so hitting one is damage taken and not damage done, and their own damage
+  to a boss counts. The site did the same for one of two bosses' charms and
+  counted hits under the other's as damage done, 17,504 of 602,026 in that
+  fight. A note gives the amount when there is any.
 - A fully blocked swing is a hit of 0, not a miss.
 - The site's overheal also counts what is left of a shield when it ends (4,042 in
-  that fight). `overheal` here is that of heals only.
+  one fight). `overheal` here is that of heals only.
 - `UNIT_DIED` ends in 1 for a feigned death: 97 of the 98 in eight logs were
   hunters'. They are not counted, and the answer says how many there were.
 - The `UNIT_DIED` line of a priest can come up to 15.1 s after the fatal hit, or
   twice; no other class had one over a second late in eight logs. It counts once,
   at the fatal hit.
 
-NOT MEASURED against the site, because that fight held none:
+NOT MEASURED against the site, because those fights held none:
 
-- `DAMAGE_SPLIT` (Blessing of Sacrifice): counted as damage taken by whom it hits.
-- Charmed players: the log flags them as hostile. They stay on the raid's side
-  here, so hitting one is friendly fire and their own damage to a boss counts.
+- `DAMAGE_SPLIT` on a player (Blessing of Sacrifice): counted as damage taken by
+  whom it hits.
 - Environmental damage: counted as damage taken.
 - Damage that an enemy's shield absorbed: shown as `absorbed_by_target`, not in
   the total.

@@ -1055,8 +1055,8 @@ class TestLocalParse(unittest.TestCase):
                          {"Bite": "Rex", "Melee": "Rex"})
 
     def test_taken_and_absorbed(self):
-        self.write(swing(BOSS, ANN, 100, absorbed=30, overkill=5),                      # overkill stays in
-                   f'SPELL_ABSORBED,{BOSS},{ANN},{BOB},17,"Shield",0x2,30,130,nil',
+        self.write(f'SPELL_ABSORBED,{BOSS},{ANN},{BOB},17,"Shield",0x2,30,130,nil',
+                   swing(BOSS, ANN, 100, absorbed=30, overkill=5),                      # overkill stays in
                    f'SPELL_MISSED,{BOSS},{ANN},7,"Smash",0x1,ABSORB,nil,40,40,nil,ST',
                    f'SPELL_ABSORBED,{BOSS},{ANN},7,"Smash",0x1,{BOB},17,"Shield",0x2,40,40,nil',
                    spell(BOSS, PET, 7, "Smash", 500),                                   # pets are left out
@@ -1076,11 +1076,21 @@ class TestLocalParse(unittest.TestCase):
         self.assertEqual(self.rows(type="DamageDone")["Ann Lee"], {"name": "Ann Lee", "type": "Player", "total": 0,
                                                                    "absorbed_by_target": 60})
 
+    def test_absorbed_share_without_a_line_of_its_own(self):
+        shield = f'SPELL_ABSORBED,{BOSS},{ANN},7,"Smash",0x1,{ANN},17,"Shield",0x2,30,130,nil'
+        self.write((1, shield), (1.1, spell(BOSS, ANN, 7, "Smash", 100, absorbed=30)),
+                   (5, spell(BOSS, ANN, 7, "Smash", 100, absorbed=20)),                 # Soul Link
+                   (5, spell(ANN, PET, 9, "Soul Link", 20, "DAMAGE_SPLIT")))
+        d = self.ask(type="DamageTaken")["data"]
+        self.assertEqual((d["rows"][0]["total"], d["rows"][0]["absorbed"]), (250, 50))
+        self.assertEqual(self.ask()["data"]["totals"]["healing"], 30)
+
     def test_charmed_players_stay_on_the_raids_side(self):
         self.write(spell(ANN, CHARMED, 116, "Bolt", 100), spell(CHARMED, BOSS, 8, "Shot", 7),
                    spell(ANN, RIVAL, 116, "Bolt", 30), heal(ANN, CHARMED, 2, "Mend", 5))
-        out = self.ask()["data"]
-        self.assertEqual({k: v for k, v in out["totals"].items() if v},
+        out = self.ask()
+        self.assertTrue(any(n.startswith("100 damage hit charmed") for n in out["notes"]))
+        self.assertEqual({k: v for k, v in out["data"]["totals"].items() if v},
                          {"damage_done": 37, "damage_taken": 100, "healing": 5})
 
     def test_deaths(self):
