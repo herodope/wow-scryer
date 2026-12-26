@@ -70,6 +70,9 @@ Limits:
   and stop.
 - No API client stored: pass on the `next_step`. Never ask for the ID or
   secret in chat.
+- The user's own private reports need their sign-in: pass on the `next_step`, a
+  command they run. Other people's private reports are refused; do not look for
+  a way around it.
 - `logs_cache_purge` only when the user asks.
 - Never write an addon or overlay that shows Warcraft Logs data: its terms
   forbid it.

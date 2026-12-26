@@ -23,6 +23,10 @@ REPORT = """query($code: String!) { reportData { report(code: $code) {
   masterData { abilities { gameID name } actors { id gameID name type subType petOwner server } }
 } } }"""
 
+# The same as the signed-in user, with what tells whether the report is theirs.
+OWN_REPORT = REPORT.replace("{ reportData {", "{ userData { currentUser { id } } reportData {", 1).replace(
+    "  code title", "  owner { id } code title", 1)
+
 UNLISTED_NOTE = ("the report is not public (visibility): keep it out of artifacts, shared documents "
                  "and kb_record")
 
@@ -31,25 +35,58 @@ def _stamp(ms) -> str | None:
     return None if ms is None else datetime.fromtimestamp(ms / 1000).astimezone().isoformat(timespec="seconds")
 
 
+def _read(api: Api, query: str, code: str) -> tuple[dict | None, dict, str]:
+    """The report, the whole answer, and what went wrong."""
+    r = api.query(query, {"code": code})
+    data = r.data or {}
+    return (data.get("reportData") or {}).get("report"), data, "; ".join(r.errors)[:300]
+
+
+def _own(api: Api, ref: refs.ReportRef) -> dict:
+    """A report the public API does not give, read with the user's sign-in.
+    Only their own: the owner of another private report has not agreed that
+    it is shown to anyone. It is never kept."""
+    api.as_user = True
+    report, data, wrong = _read(api, OWN_REPORT, ref.code)
+    if wrong or report is None:
+        api.client.own_reports.discard(ref.code)
+        raise LogsError(f"Warcraft Logs did not give report {ref.code}, also not to the signed-in user: "
+                        + (wrong or "no such report"), "Check the link.")
+    owner = (report.pop("owner", None) or {}).get("id")
+    if report.get("visibility") not in ("public", "unlisted"):
+        me = ((data.get("userData") or {}).get("currentUser") or {}).get("id")
+        if me is None or owner != me:
+            raise LogsError(f"report {ref.code} is private and was not uploaded by the signed-in user: "
+                            "Scryer reads only the user's own private reports",
+                            "Its owner can make it unlisted or public on Warcraft Logs.")
+    api.client.own_reports.add(ref.code)
+    return report
+
+
 def load(api: Api, ref: refs.ReportRef, refresh: bool = False) -> dict:
-    """The report's fields as the API gives them."""
+    """The report's fields as the API gives them. When only the user's sign-in
+    can read it, `api` goes on asking as the user."""
     variables = {"code": ref.code}
     key = api.key(REPORT, variables)
     report = None if refresh else api.kept(key)
     if report is not None:
         return report
-    r = api.query(REPORT, variables)
-    report = ((r.data or {}).get("reportData") or {}).get("report")
-    if r.errors or report is None:
-        if report is None and r.data is not None:
+    if ref.code in api.client.own_reports and api.client.signed_in():
+        report = _own(api, ref)
+    else:
+        report, data, wrong = _read(api, REPORT, ref.code)
+        if report is None and data:
             api.cache.drop_report(ref.code)     # deleted or made private: keep no copy
-        raise LogsError(f"Warcraft Logs did not give report {ref.code}: "
-                        + ("; ".join(r.errors)[:300] or "no such public report"),
-                        "Check the link. A private report needs the owner's sign-in, which Scryer "
-                        "does not have.")
+            if api.client.signed_in():
+                report, wrong = _own(api, ref), ""
+        if wrong or report is None:
+            raise LogsError(f"Warcraft Logs did not give report {ref.code}: "
+                            + (wrong or "no such public report"),
+                            "Check the link. If it is a private report of the user's own, they sign in once "
+                            f"with `{access.SIGN_IN}` from the Scryer folder.")
     if not isinstance(report.get("fights"), list) or not isinstance(report.get("masterData"), dict):
         raise LogsError(f"report {ref.code} holds no fight or player list: it may still be processing")
-    if report["visibility"] == "private":
+    if api.as_user or report["visibility"] == "private":
         api.cache.drop_report(ref.code)
         return report
     api.cache.drop_report(ref.code, keep_revision=report["revision"])
@@ -203,6 +240,6 @@ def logs_report(cfg, link: str, trash: bool = False, refresh: bool = False, full
         notes.append(UNLISTED_NOTE)
     if archive.get("isArchived") and not archive.get("isAccessible"):
         data["archived"] = True
-        notes.append("the report is archived: its tables and events need a subscription and a sign-in")
+        notes.append("the report is archived: its tables need a Warcraft Logs subscription, which Scryer cannot use")
     return envelope(data, source=access.SOURCE, verified="measured", build=None,
                     truncated=cut or c1 or c2, notes=notes)

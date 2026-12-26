@@ -1,4 +1,5 @@
-"""The user's Warcraft Logs API client, in the Windows Credential Manager.
+"""The user's Warcraft Logs API client and own sign-in, in the Windows
+Credential Manager.
 
 One store for Claude Code, Claude Desktop and the command line. Windows
 encrypts it for the signed-in user; the values never enter a file, an
@@ -10,7 +11,10 @@ import ctypes
 import json
 from ctypes import wintypes
 
+from scryer.modules.logs.client import UserToken
+
 TARGET = "Scryer/WarcraftLogs/client"
+USER_TARGET = "Scryer/WarcraftLogs/user"        # the access token; the refresh token has an entry of its own
 _GENERIC, _LOCAL_MACHINE, _NOT_FOUND = 1, 2, 1168
 MAX_BLOB = 2560
 
@@ -52,6 +56,10 @@ def save(client_id: str, client_secret: str, target: str = TARGET) -> None:
     blob = json.dumps({"id": client_id, "secret": client_secret}).encode("utf-8")
     if len(blob) > MAX_BLOB:
         raise CredentialError("the client ID and secret are too long to store")
+    _write(target, blob)
+
+
+def _write(target: str, blob: bytes) -> None:
     cred = _CREDENTIAL(Type=_GENERIC, TargetName=target, Persist=_LOCAL_MACHINE,
                        UserName="Scryer", CredentialBlobSize=len(blob),
                        CredentialBlob=(ctypes.c_ubyte * len(blob)).from_buffer_copy(blob))
@@ -108,3 +116,46 @@ def delete(target: str = TARGET) -> bool:
     if ctypes.get_last_error() == _NOT_FOUND:
         return False
     raise _fail("deleting")
+
+
+class UserStore:
+    """The user's sign-in, tied to the API client it was made with. An entry
+    holds at most MAX_BLOB bytes, so each token has its own; either is of use
+    alone, so a reader between two writes sees a usable sign-in."""
+
+    def __init__(self, target: str = USER_TARGET):
+        self.access, self.refresh = target, f"{target}-refresh"
+
+    @staticmethod
+    def _entry(target: str, client_id: str) -> dict:
+        raw = _read(target)
+        try:
+            d = json.loads(raw) if raw else {}
+            return d if d.get("client") == client_id and isinstance(d.get("token"), str) else {}
+        except (ValueError, AttributeError):
+            return {}
+
+    def load(self, client_id: str) -> UserToken | None:
+        a, r = self._entry(self.access, client_id), self._entry(self.refresh, client_id)
+        if not a and not r:
+            return None
+        expires = a.get("expires")
+        return UserToken(a.get("token", ""), expires if isinstance(expires, (int, float)) else 0, r.get("token"))
+
+    def save(self, client_id: str, token: UserToken) -> None:
+        def blob(**d) -> bytes:
+            return json.dumps({"client": client_id, **d}, separators=(",", ":")).encode("utf-8")
+
+        access = blob(token=token.access, expires=token.expires)
+        refresh = blob(token=token.refresh) if token.refresh else b""
+        if len(access) > MAX_BLOB:
+            raise CredentialError("the sign-in token is too long for the Windows Credential Manager")
+        if refresh and len(refresh) <= MAX_BLOB:
+            _write(self.refresh, refresh)
+        else:                           # then the user signs in again when the access token ends
+            delete(self.refresh)
+        _write(self.access, access)
+
+    def delete(self) -> bool:
+        gone = [delete(self.access), delete(self.refresh)]
+        return any(gone)

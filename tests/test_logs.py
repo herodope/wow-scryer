@@ -1,13 +1,20 @@
 """logs module: report links, the query guard, the API client, stored
-credentials, the point ledger, the tools, the combat log index and logs_local_parse. No live API calls; every combat log line
+credentials, the sign-in, the point ledger, the tools, the combat log index and logs_local_parse. No live API calls; every combat log line
 is synthetic."""
 from __future__ import annotations
 
+import contextlib
 import ctypes
+import io
 import json
 import os
+import socket
 import tempfile
+import threading
 import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,7 +24,7 @@ from unittest import mock
 from scryer.core import registry
 from scryer.modules.logs import client as C
 from scryer.modules import logs
-from scryer.modules.logs import access, cache, combatlog, credentials, ledger, localparse, names, probe, refs, reports, status, tables
+from scryer.modules.logs import access, cache, combatlog, credentials, ledger, localparse, names, probe, refs, reports, signin, status, tables
 
 CODE = "aBcDeFgH12345678"
 SECRET, TOKEN = "s3cr3t-value", "t0ken-value"
@@ -73,6 +80,17 @@ class TestQueryGuard(unittest.TestCase):
                     out = C.with_budget(text)
                     self.assertEqual(out.replace(f"\n{C.BUDGET}\n", ""), text)
                     self.assertNotIn(C.BUDGET, out[out.find(frag):][:len(frag)] if frag in out else "")
+
+    def test_user_points_directive(self):
+        frag = "fragment F on Report { title }"
+        for q, want in (("{ a }", "query @onlySpendUserPoints { a }"),
+                        ("query($v: Int) { a }", "query($v: Int) @onlySpendUserPoints { a }"),
+                        ("query Q($o: In = {a: 1}) { a }", "query Q($o: In = {a: 1}) @onlySpendUserPoints { a }"),
+                        ("# {\nquery { a }", "# {\nquery @onlySpendUserPoints { a }"),
+                        (f"{frag} {{ a }}", f"{frag} query @onlySpendUserPoints {{ a }}")):
+            with self.subTest(q):
+                got = C.with_budget(q, True).replace(C.BUDGET, "")
+                self.assertEqual(got.split(), want.split())
 
     def test_words_are_not_operations(self):
         C.with_budget('query mutation { mutation(subscription: "mutation { x }") } # mutation')
@@ -204,6 +222,223 @@ class TestClient(unittest.TestCase):
 
     def test_client_id_is_not_shown(self):
         self.assertNotIn("my-client", repr(C.Client("my-client", SECRET)))
+
+
+USER, REFRESH = "us3r-token", "r3fresh-token"
+
+
+class Store:
+    """A sign-in store in memory."""
+
+    def __init__(self, token=None):
+        self.token = token
+
+    def load(self, client_id):
+        return self.token
+
+    def save(self, client_id, token):
+        self.token = token
+
+    def delete(self):
+        had, self.token = self.token is not None, None
+        return had
+
+
+def grant(access=USER, life=1000, refresh=REFRESH, status=200):
+    return C.Response(status, {}, json.dumps({"access_token": access, "expires_in": life,
+                                              "refresh_token": refresh}).encode())
+
+
+class TestUserToken(unittest.TestCase):
+    def client(self, store, *responses):
+        """Every response is queued, the token endpoint's too."""
+        self.calls, queue = [], list(responses)
+
+        def send(url, headers, body):
+            self.calls.append((url.rsplit("/", 1)[1], headers, body))
+            got = queue.pop(0)
+            return got() if callable(got) else got
+
+        return C.Client("id", SECRET, transport=send, clock=lambda: T0, user=store)
+
+    def form(self, i=0):
+        return dict(urllib.parse.parse_qsl(self.calls[i][2].decode()))
+
+    def test_code_is_traded_and_stored(self):
+        c = self.client(Store(), grant())
+        c.user_from_code("the code&x", "http://localhost/cb")
+        self.assertEqual(c.user.token, C.UserToken(USER, T0 + 1000, REFRESH))
+        self.assertEqual(self.form(), {"grant_type": "authorization_code", "code": "the code&x",
+                                       "redirect_uri": "http://localhost/cb"})
+        self.assertTrue(self.calls[0][1]["Authorization"].startswith("Basic "))
+        for text in (repr(c), repr(c.user.token)):
+            for word in (USER, REFRESH, SECRET):
+                self.assertNotIn(word, text)
+
+    def test_user_endpoint(self):
+        c = self.client(Store(C.UserToken(USER, T0 + 1000)), answer({"a": 1}))
+        c.query("{ a }", user=True)
+        self.assertEqual((self.calls[0][0], self.calls[0][1]["Authorization"]), ("user", f"Bearer {USER}"))
+        self.assertNotIn(b"onlySpend", self.calls[0][2])
+        with self.assertRaises(ValueError):
+            c.query("{ a }", only_user_points=True)
+
+    def test_renewed_near_its_end(self):
+        for new, kept in (("r2", "r2"), (None, REFRESH)):
+            c = self.client(Store(C.UserToken("old", T0 + C.TOKEN_MARGIN, REFRESH)), grant("new", refresh=new),
+                            answer({}))
+            with self.subTest(new):
+                c.query("{ a }", user=True)
+                self.assertEqual(self.form(), {"grant_type": "refresh_token", "refresh_token": REFRESH})
+                self.assertEqual(self.calls[1][1]["Authorization"], "Bearer new")
+                self.assertEqual(c.user.token, C.UserToken("new", T0 + 1000, kept))
+
+    def test_another_window_renewed_it(self):
+        store = Store(C.UserToken("old", T0, REFRESH))
+
+        def refuse():
+            store.token = C.UserToken("theirs", T0 + 1000, "r2")
+            return grant(status=400)
+
+        c = self.client(store, refuse, answer({}))
+        c.query("{ a }", user=True)
+        self.assertEqual(self.calls[1][1]["Authorization"], "Bearer theirs")
+
+    def test_ended(self):
+        for token, *responses in ((None,), (C.UserToken(USER, T0),),
+                                  (C.UserToken(USER, T0, REFRESH), grant(status=401)),
+                                  (C.UserToken(USER, T0 + 1000), C.Response(401, {}, USER.encode()))):
+            c = self.client(Store(token), *responses)
+            with self.subTest(token), self.assertRaises(C.NotSignedIn) as cm:
+                c.query("{ a }", user=True)
+            self.assertFalse(c.signed_in())
+            self.assertIn("sign-in", access.next_step(cm.exception))
+            for word in (USER, REFRESH, SECRET):
+                self.assertNotIn(word, str(cm.exception))
+
+    def test_a_failed_renewal_keeps_the_sign_in(self):
+        c = self.client(Store(C.UserToken(USER, T0, REFRESH)), C.Response(503, {}, b""))
+        with self.assertRaises(C.ApiError):
+            c.query("{ a }", user=True)
+        self.assertTrue(c.signed_in())
+
+    def test_a_refused_token_is_renewed_by_the_next_query(self):
+        c = self.client(Store(C.UserToken(USER, T0 + 1000, REFRESH)), C.Response(401, {}, b""), grant("new"),
+                        answer({"a": 1}))
+        with self.assertRaisesRegex(C.ApiError, "renews"):
+            c.query("{ a }", user=True)
+        self.assertEqual(len(self.calls), 1, "no retry")
+        self.assertEqual(c.query("{ a }", user=True).data, {"a": 1})
+
+
+class TestSignIn(unittest.TestCase):
+    def setUp(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            self.port = s.getsockname()[1]
+        self.url = f"http://localhost:{self.port}/cb"
+
+    def get(self, query, path="/cb", host="127.0.0.1"):
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            with opener.open(f"http://{host}:{self.port}{path}?{query}", timeout=5) as r:
+                return r.status, r.read().decode(), r.headers
+        except urllib.error.HTTPError as exc:
+            with exc:
+                return exc.code, exc.read().decode(), exc.headers
+
+    def wait(self, *visits, wait=5.0):
+        self.seen, threads = [], []
+
+        def go():
+            for v in visits:
+                self.seen.append(self.get(*v))
+
+        def start():
+            threads.append(threading.Thread(target=go))
+            threads[0].start()
+
+        try:
+            return signin.wait_for_code(signin.redirect(self.url), "st", start, wait)
+        finally:
+            threads[0].join()
+
+    def test_redirect_urls(self):
+        for url, hosts, port, path in (("http://localhost", ("127.0.0.1", "::1"), 80, "/"),
+                                       (signin.REDIRECT, ("127.0.0.1", "::1"), 47615, "/callback"),
+                                       ("http://127.0.0.1:81/a/b", ("127.0.0.1",), 81, "/a/b"),
+                                       ("http://[::1]:81", ("::1",), 81, "/")):
+            self.assertEqual(signin.redirect(url), signin.Redirect(url, hosts, port, path))
+        for url in ("", "localhost", "https://localhost/", "http://example.com/", "http://localhost.example.com/",
+                    "http://localhost@example.com/", "http://x@localhost/", "http://localhost:0/", "http://localhost:x/",
+                    "http://localhost:99999/", "http://localhost/?a=1", "http://localhost/#a", "http://0.0.0.0/"):
+            with self.subTest(url), self.assertRaises(signin.SignInError):
+                signin.redirect(url)
+
+    def test_only_our_answer_counts(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            code = self.wait(("code=evil&state=no",), ("code=evil",), ("code=evil&state=st&state=st",),
+                             ("code=evil&state=%C3%A9",), ("code=evil&state=st", "/other"), ("code=c%2F1&state=st",))
+        self.assertEqual(code, "c/1")
+        self.assertEqual([s for s, _, _ in self.seen], [400, 400, 400, 400, 404, 200])
+        self.assertEqual(self.seen[-1][2]["Cache-Control"], "no-store")
+        self.assertEqual(err.getvalue(), "")
+        for _, body, _ in self.seen:
+            for word in ("evil", "c/1", "st&"):
+                self.assertNotIn(word, body)
+
+    def test_not_allowed(self):
+        with self.assertRaisesRegex(signin.SignInError, "not allowed"):
+            self.wait(("error=access_denied&state=st",))
+
+    def test_no_answer(self):
+        with self.assertRaisesRegex(signin.SignInError, "no answer"):
+            self.wait(wait=0.3)
+        with socket.socket() as s:                  # the port is free again
+            s.bind(("127.0.0.1", self.port))
+
+    def test_port_in_use(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", self.port))
+            s.listen()
+            with self.assertRaisesRegex(signin.SignInError, "--redirect"):
+                signin.wait_for_code(signin.redirect(self.url), "st", self.fail)
+
+    def test_sign_in(self):
+        opened, threads, sent = [], [], []
+
+        def browser(url):
+            opened.append(url)
+            q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
+            threads.append(threading.Thread(target=self.get, args=(f"code=abc&state={q['state']}",)))
+            threads[0].start()
+            return True
+
+        c = C.Client("my-client", SECRET, clock=lambda: T0, user=Store(),
+                     transport=lambda u, h, b: sent.append((u, b)) or grant())
+        got = signin.sign_in(c, self.url, browser, 5)
+        threads[0].join()
+        self.assertEqual(got, c.user.token)
+        url = urllib.parse.urlsplit(opened[0])
+        self.assertEqual((url.scheme, url.netloc, url.path), ("https", C.API_HOST, "/oauth/authorize"))
+        q = dict(urllib.parse.parse_qsl(url.query))
+        self.assertGreater(len(q.pop("state")), 40)
+        self.assertEqual(q, {"client_id": "my-client", "redirect_uri": self.url, "response_type": "code",
+                             "scope": "view-user-profile view-private-reports"})
+        self.assertNotIn(SECRET, opened[0])
+        self.assertIn(b"code=abc", sent[0][1])
+
+    def test_command_shows_no_token(self):
+        c = C.Client("my-client", SECRET, clock=lambda: T0, user=Store())
+        out = io.StringIO()
+        with (mock.patch.object(probe.config_mod, "load", return_value=SimpleNamespace(data_root=".")),
+              mock.patch.object(access, "shared_client", return_value=c),
+              mock.patch.object(signin, "sign_in", return_value=C.UserToken(USER, T0, REFRESH)),
+              contextlib.redirect_stdout(out)):
+            self.assertEqual(probe.main(["sign-in"]), 0)
+        self.assertIn("Signed in until", out.getvalue())
+        for word in (USER, REFRESH, SECRET, "my-client"):
+            self.assertNotIn(word, out.getvalue())
 
 
 T0 = 1.8e9         # Windows cannot turn times near 0 into local time
@@ -371,6 +606,26 @@ class TestStatus(unittest.TestCase):
         d = self.status(C.Response(500, {}, b""), now=T0 + 8000)["data"]
         self.assertEqual(d["points"], {"limit": 1000, "spent": None, "left": None})
         self.assertIsNone(d["resets_at"])
+
+    def test_user_sign_in(self):
+        limits = {"userHasRemainingPoints": True, "userPointsResetIn": 50}
+        for token, resp, want, spent in (
+                (None, None, {"signed_in": False, "sign_in_with": access.SIGN_IN}, 1),
+                (C.UserToken(USER, T0 + 1000, REFRESH), answer({"rateLimitData": limits, C.BUDGET_ALIAS: budget()}),
+                 {"signed_in": True, "until": ledger.clock_time(T0 + 1000), "renews_itself": True,
+                  "has_points_left": True, "points_reset_in_s": 50}, 2),
+                (C.UserToken(USER, T0 + 1000), C.Response(401, {}, USER.encode()),
+                 {"signed_in": False, "error": "the user's sign-in to Warcraft Logs was refused (HTTP 401)",
+                  "sign_in_with": access.SIGN_IN}, 1)):
+            fake = Fake(answer({C.BUDGET_ALIAS: budget()}), resp)
+            c = C.Client("my-client", SECRET, transport=fake, clock=lambda: T0, ledger=ledger.Ledger(self.root),
+                         user=Store(token))
+            out = status.logs_status(self.root, c)
+            with self.subTest(want):
+                self.assertEqual((out["data"]["user"], out["data"]["points_spent"]), (want, spent))
+                self.assertEqual("own private" in out["data"]["access"], want["signed_in"])
+                for word in (USER, REFRESH, SECRET, "my-client"):
+                    self.assertNotIn(word, json.dumps(out))
 
     def test_refused_sign_in(self):
         out = self.status(transport=lambda *a: C.Response(401, {}, SECRET.encode()))
@@ -569,6 +824,69 @@ class TestReport(LogsCase):
         out = self.report(report_answer(report(visibility="unlisted")))
         self.assertTrue(out["data"]["private"])
         self.assertIn(reports.UNLISTED_NOTE, out["notes"])
+
+    def own(self, responses, token=C.UserToken(USER, T0 + 1000), client=None, call=None):
+        api = self.api(*responses)
+        if client:
+            client.transport = self.fake
+            api._client = client
+        api._client.user = Store(token)
+        out = call(api) if call else reports.logs_report(self.cfg, CODE, api=api)
+        for word in (SECRET, TOKEN, USER, REFRESH):
+            self.assertNotIn(word, json.dumps(out))
+        self.paths = [u.rsplit("/", 1)[1] for u, _, _ in self.fake.calls if "/api/" in u]
+        self.c = api._client
+        return out
+
+    @staticmethod
+    def own_answer(owner=5, me=5, **kw):
+        return answer({"userData": {"currentUser": {"id": me}}, C.BUDGET_ALIAS: budget(1, 1.01),
+                       "reportData": {"report": report(owner={"id": owner}, **{"visibility": "private", **kw})}})
+
+    NONE = {"reportData": {"report": None}, C.BUDGET_ALIAS: budget()}
+    REFUSED = [{"message": "You do not have permission to view this report."}]
+
+    def test_own_private_report(self):
+        out = self.own([answer(self.NONE, errors=self.REFUSED), self.own_answer()])
+        d = out["data"]
+        self.assertEqual((self.paths, d["private"], d["visibility"], d["cached"], d["points_spent"]),
+                         (["client", "user"], True, "private", False, 2.01))
+        self.assertIn(reports.UNLISTED_NOTE, out["notes"])
+        self.assertNotIn("owner", json.dumps(d["fights"]) + str(d.keys()))
+        # From now on the public API is not asked, and the table is read as the user too.
+        got = self.own([self.own_answer(), table_answer({"entries": [], "totalTime": 1}, visibility="private")],
+                       client=self.c, call=lambda api: tables.logs_table(self.cfg, CODE, fights="3", api=api))
+        self.assertEqual((self.paths, got["data"]["private"], got["data"]["points_spent"]),
+                         (["user", "user"], True, 3.01))
+        self.assertEqual(cache.Cache(self.root, 5).stats()["entries"], 0)
+
+    def test_private_reports_of_others_are_refused(self):
+        for owner, me in ((6, 5), (6, None), (None, None)):
+            with self.subTest((owner, me)):
+                out = self.own([answer(self.NONE, errors=self.REFUSED), self.own_answer(owner, me)])
+                self.assertIn("not uploaded by the signed-in user", out["data"]["error"])
+                for word in ("Raid", "Ann", "First Boss"):
+                    self.assertNotIn(word, json.dumps(out))
+                self.assertEqual(self.c.own_reports, set())
+
+    def test_nobody_can_read_it(self):
+        out = self.own([answer(self.NONE), answer(self.NONE)])
+        self.assertIn("also not to the signed-in user", out["data"]["error"])
+        out = self.own([answer(self.NONE)], token=None)
+        self.assertIn(access.SIGN_IN, out["next_step"])
+        self.assertEqual(self.paths, ["client"])
+
+    def test_public_reports_do_not_use_the_sign_in(self):
+        self.own([report_answer(report())])
+        self.assertEqual(self.paths, ["client"])
+
+    def test_probe_user_points(self):
+        api = self.api(self.own_answer())
+        api._client.user = Store(C.UserToken(USER, T0 + 1000))
+        out = probe.user_points(api._client, refs.parse(CODE))
+        self.assertEqual((out["report_read"], out["own_report"], out["cost"]["total"]), (True, True, 1.01))
+        self.assertIn(b"@onlySpendUserPoints", self.fake.calls[0][2])
+        self.assertNotIn("Raid", json.dumps(out))
 
     def test_a_report_gone_private_leaves_the_cache(self):
         self.report(report_answer(report()))
@@ -827,6 +1145,24 @@ class TestCredentials(unittest.TestCase):
         self.assertEqual(credentials.load(target), ("id", SECRET))
         self.assertTrue(credentials.delete(target))
         self.assertFalse(credentials.delete(target))
+
+    def test_user_store(self):
+        store = credentials.UserStore(f"Scryer/test/{uuid.uuid4()}")
+        self.addCleanup(store.delete)
+        self.assertIsNone(store.load("id"))
+        long = "x" * 2000
+        for token in (C.UserToken(long, T0 + 0.5, long), C.UserToken("a", T0)):
+            store.save("id", token)
+            self.assertEqual(store.load("id"), token)
+        self.assertIsNone(store.load("other client"))
+        store.save("id", C.UserToken("a", T0, "x" * 3000))      # too long to keep
+        self.assertEqual(store.load("id"), C.UserToken("a", T0))
+        with self.assertRaises(credentials.CredentialError) as cm:
+            store.save("id", C.UserToken("y" * 3000, T0))
+        self.assertNotIn("yyy", str(cm.exception))
+        self.assertTrue(store.delete())
+        self.assertFalse(store.delete())
+        self.assertIsNone(store.load("id"))
 
     def test_entry_made_by_hand(self):
         target = f"Scryer/test/{uuid.uuid4()}"

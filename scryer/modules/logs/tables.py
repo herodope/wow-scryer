@@ -54,7 +54,8 @@ def fetch(api: Api, ref: refs.ReportRef, report: dict, fights: list[dict], varia
     got = ((r.data or {}).get("reportData") or {}).get("report")
     if r.errors or not isinstance(got, dict):
         raise LogsError("Warcraft Logs did not give the table: "
-                        + ("; ".join(r.errors)[:300] or "no report in the answer"))
+                        + ("; ".join(r.errors)[:300] or "no report in the answer"),
+                        None if got else "Call logs_report with refresh=true: the report may be private or gone now.")
     if got.get("revision") != report["revision"]:
         raise LogsError("the report was exported again since its fights were read",
                         "Call logs_report with refresh=true, then this again.")
@@ -62,7 +63,7 @@ def fetch(api: Api, ref: refs.ReportRef, report: dict, fights: list[dict], varia
     table = table.get("data") if isinstance(table, dict) else None
     if not isinstance(table, dict):
         raise LogsError("the table is not in a format this Scryer reads")
-    if got.get("visibility") != "private" and not any(f.get("inProgress") for f in fights):
+    if not api.as_user and got.get("visibility") != "private" and not any(f.get("inProgress") for f in fights):
         api.cache.put(key, table, api.clock(), report=ref.code, revision=report["revision"], ttl=None)
     return table
 
@@ -254,7 +255,8 @@ def logs_table(cfg, link: str, type_: str = "DamageDone", fights: str = "", view
         report = reports.load(api, ref)
         archive = report.get("archiveStatus") or {}
         if archive.get("isArchived") and not archive.get("isAccessible"):
-            raise LogsError("the report is archived: its tables need a subscription and a sign-in")
+            raise LogsError("the report is archived: its tables need a Warcraft Logs subscription, "
+                            "which Scryer cannot use")
         chosen = reports.pick_fights(report, fights, ref.fight)
         variables = {**DEFAULTS, "type": kind, "view": view, "side": "Enemies" if enemies else "Friendlies",
                      "source": reports.actor_id(report, source) if source else 0,

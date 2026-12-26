@@ -2,7 +2,10 @@
 
     python -m scryer.modules.logs.probe set-client      store the API client (asks for it)
     python -m scryer.modules.logs.probe forget-client   delete it and everything stored from the API
-    python -m scryer.modules.logs.probe status          what logs_status returns (one query)
+    python -m scryer.modules.logs.probe sign-in [--redirect URL]   let Scryer read your own private reports
+    python -m scryer.modules.logs.probe sign-out        delete that sign-in
+    python -m scryer.modules.logs.probe status          what logs_status returns (one query, two when signed in)
+    python -m scryer.modules.logs.probe user-points --report URL
     python -m scryer.modules.logs.probe call TOOL [name=value ...]   run a logs tool
     python -m scryer.modules.logs.probe tables --report URL [--fight N]
     python -m scryer.modules.logs.probe run [--host H] [--report URL]
@@ -16,6 +19,13 @@ token, a secret or anything else from the report.
 `tables` reads each kind of table for one fight (the last boss attempt unless
 --fight names one), prints its cost and top-level keys, and leaves the tables in
 the cache.
+
+`sign-in` opens Warcraft Logs' consent page in the browser and waits for its
+answer on this computer. The redirect URL must be registered with the API client
+exactly as it is given here.
+
+`user-points` reads one report as the signed-in user with @onlySpendUserPoints
+and prints what it cost and whose points paid.
 
 The API documentation names www.warcraftlogs.com only, and that is the default
 whatever site a report link is on. --host tries another Warcraft Logs host.
@@ -37,7 +47,7 @@ from scryer.core import registry
 from scryer.modules import logs
 from scryer.modules.logs import access, cache
 from scryer.modules.logs import client as client_mod
-from scryer.modules.logs import credentials, ledger, refs, reports, status, tables
+from scryer.modules.logs import credentials, ledger, refs, reports, signin, status, tables
 
 _REF = "name kind ofType { name kind ofType { name kind ofType { name kind } } }"
 SCHEMA = f"""query {{ __schema {{ queryType {{ name }} mutationType {{ name }}
@@ -137,6 +147,16 @@ def call(cfg, tool: str, pairs: list[str]) -> dict:
     return fns[tool](**args)
 
 
+def user_points(client: client_mod.Client, ref: refs.ReportRef) -> dict:
+    """One report read on the user's points only: what it cost, nothing of the report."""
+    r = client.query(reports.OWN_REPORT, {"code": ref.code}, user=True, only_user_points=True)
+    got = _at(r.data, "reportData", "report")
+    owner, me = _at(got, "owner", "id"), _at(r.data, "userData", "currentUser", "id")
+    return {"report_read": got is not None, "visibility": _at(got, "visibility"),
+            "own_report": None if owner is None or me is None else owner == me,
+            "cost": _at(r.budget, "currentRequest"), "errors": r.errors}
+
+
 def read_tables(api: access.Api, ref: refs.ReportRef, fight: str) -> list[dict]:
     """Reads each kind of table once; what each cost and its top-level keys."""
     report = reports.load(api, ref)
@@ -163,13 +183,19 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("set-client", help="store the API client in the Windows Credential Manager")
     sub.add_parser("forget-client", help="delete the stored API client and everything stored from the API")
+    s = sub.add_parser("sign-in", help="sign in at Warcraft Logs in the browser, for your own private reports")
+    s.add_argument("--redirect", default=signin.REDIRECT, metavar="URL",
+                   help="the redirect URL registered with the API client (default: %(default)s)")
+    sub.add_parser("sign-out", help="delete the sign-in")
+    u = sub.add_parser("user-points", help="read a report on your own points only and print its cost (one query)")
+    u.add_argument("--report", required=True, help="a report link or code")
     c = sub.add_parser("call", help="run a logs tool and print its answer")
     c.add_argument("tool")
     c.add_argument("args", nargs="*", metavar="name=value")
     t = sub.add_parser("tables", help="read each kind of table for one fight (about 17 queries)")
     t.add_argument("--report", required=True, help="a report link or code")
     t.add_argument("--fight", default="", help="a fight ID (default: the link's, else the last boss attempt)")
-    sub.add_parser("status", help="sign-in state, points left and stored files (one query)")
+    sub.add_parser("status", help="sign-in state, points left and stored files (one query, two when signed in)")
     r = sub.add_parser("run", help="query the live API and record what it answers")
     r.add_argument("--host", default=client_mod.API_HOST)
     r.add_argument("--report", help="a report link or code to read")
@@ -181,12 +207,35 @@ def main(argv: list[str] | None = None) -> int:
             secret = typed(getpass.getpass("Client secret (not shown" + (
                 "; press Enter to keep the stored one): " if have else "): ")))
             credentials.save(client_id, secret or have)
+            users = credentials.UserStore()
+            if users.load(client_id) is None:
+                users.delete()                  # the sign-in of another API client
             print("Stored in the Windows Credential Manager.")
             return 0
         if args.cmd == "forget-client":
             print("API client deleted." if credentials.delete() else "No API client was stored.")
+            print("Sign-in deleted." if credentials.UserStore().delete() else "No sign-in was stored.")
             gone = forget(Path(config_mod.load().data_root) / "logs")
             print(f"Files deleted: {', '.join(gone) or 'none'}")
+            return 0
+        if args.cmd == "sign-out":
+            print("Sign-in deleted from this computer. The permission given at Warcraft Logs is not withdrawn." if credentials.UserStore().delete() else "No sign-in was stored.")
+            return 0
+        if args.cmd in ("sign-in", "user-points"):
+            client = access.shared_client(Path(config_mod.load().data_root))
+            if client is None:
+                print("No API client stored: run set-client first.", file=sys.stderr)
+                return 1
+            if args.cmd == "user-points":
+                out = user_points(client, refs.parse(args.report))
+                print(json.dumps(out, indent=2))
+                return 0 if out["report_read"] else 1
+            signin.redirect(args.redirect)      # refused before the browser is announced
+            print("Your browser opens Warcraft Logs: allow the access there. Waiting for up to "
+                  f"{signin.WAIT // 60} minutes, Ctrl+C stops.")
+            got = signin.sign_in(client, args.redirect)
+            print(f"Signed in until {ledger.clock_time(got.expires)}; "
+                  + ("Scryer renews it." if got.refresh else "sign in again after that."))
             return 0
         if args.cmd == "status":
             out = status.logs_status(config_mod.load().data_root)
@@ -213,6 +262,9 @@ def main(argv: list[str] | None = None) -> int:
         found = run(client_mod.Client(*stored, host=args.host, ledger=ledger.Ledger(root)), out, report)
     except (*access.ERRORS, config_mod.ConfigError, ValueError) as exc:
         print(f"probe: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("probe: stopped", file=sys.stderr)
         return 1
     print(json.dumps({k: v for k, v in found.items() if k not in ("limits", "zones")}, indent=2))
     print(f"Written to {out}")

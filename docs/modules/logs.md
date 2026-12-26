@@ -4,11 +4,12 @@ Warcraft Logs reports through its v2 API, with the user's own API client, and
 the combat logs the game writes on this computer, which need neither the API nor
 a client. Set the API up once: make a client in your Warcraft Logs account's API
 settings, then store it with `python -m scryer.modules.logs.probe set-client`
-from the Scryer folder. The skill is `scryer:logs`.
+from the Scryer folder. The user's own private reports also need
+[a sign-in](#private-reports). The skill is `scryer:logs`.
 
 | Tool | Answers |
 |---|---|
-| `logs_status` | sign-in state, points left, what is stored |
+| `logs_status` | state of the API client and the sign-in, points left, what is stored |
 | `logs_report` | a report's boss fights, players, pets and NPCs, with their IDs |
 | `logs_table` | one of the site's tables for chosen fights, with the site's own filters |
 | `logs_local_parse` | damage, healing, damage taken, casts and deaths from a local combat log; free, no API client |
@@ -25,8 +26,9 @@ python -m scryer.modules.logs.probe call logs_local_parse fights=last
 | File | Holds |
 |---|---|
 | `refs.py` | report links and codes to `(code, host, fight)`; only `warcraftlogs.com` hosts |
-| `client.py` | the query guard, the client credentials sign-in, one GraphQL request at a time |
-| `credentials.py` | the API client, stored in the Windows Credential Manager |
+| `client.py` | the query guard, access tokens and their renewal, one GraphQL request at a time |
+| `signin.py` | the user's own sign-in in the browser |
+| `credentials.py` | the API client and the sign-in, stored in the Windows Credential Manager |
 | `ledger.py` | points spent this hour and what each query costs, shared by all Claude windows |
 | `cache.py` | API answers kept on disk, with a size cap |
 | `access.py` | a tool call's reads (cache, then query) and the error answers |
@@ -173,12 +175,50 @@ client may call it, are NOT MEASURED. The schema has no field for pins.
 The client:
 
 - The API client is stored once per Windows user and serves Claude Code,
-  Claude Desktop and the command line. The access token stays in memory.
+  Claude Desktop and the command line. Its access token stays in memory.
 - `with_budget` accepts one read query with its fragments, refuses mutations
   and subscriptions, and adds the rate limit fields.
 - Requests are not retried, redirects are refused, and errors carry no token,
   secret or response body.
 - A refused access token is dropped, and the next query signs in again.
+
+### Private reports
+
+Public and unlisted reports need the API client only. For a private report of
+their own the user signs in once, from the Scryer folder:
+
+```
+python -m scryer.modules.logs.probe sign-in
+python -m scryer.modules.logs.probe sign-out
+```
+
+- `sign-in` opens Warcraft Logs' consent page in the browser and waits up to 5
+  minutes for the answer at `http://localhost:47615/callback`, on this computer
+  only. The API client must have that redirect URL, letter for letter. Another
+  `http://localhost` or `http://127.0.0.1` URL works with `--redirect <URL>`.
+- It asks for the scopes `view-user-profile` (to know who is signed in) and
+  `view-private-reports`. Both names come from other public API clients; the
+  schema names only the first.
+- The access token and the refresh token are two entries of the Windows
+  Credential Manager, tied to the API client ID. An access token that ends within
+  a minute is renewed with the refresh token. When that is refused the sign-in is
+  deleted and the answer says to sign in again. A refresh token over about 2,500
+  characters does not fit an entry and is not kept.
+- `sign-out` and `forget-client` delete them from this computer. The permission
+  given at Warcraft Logs is not withdrawn.
+- The public API is asked first, and the sign-in is used only for a report it does
+  not give. The first private report of a session therefore costs one point more.
+- A private report is shown only when its uploader is the signed-in user. Others
+  that the account can read, such as a guild's, are refused (terms, 5c).
+- Nothing read with the sign-in is kept in the cache.
+- Archived reports stay closed: their tables need a subscription, and Scryer does
+  not use the sign-in for them.
+
+NOT MEASURED: how long a token lasts, whether renewal works, and what a private
+report costs. `python -m scryer.modules.logs.probe user-points --report <link>`
+reads one report with `@onlySpendUserPoints`, a directive that refuses to spend
+the API client's points on any field, and prints the cost. The tools do not set
+it: a user without points left can then still read a report on the client's.
 
 ### Points
 
@@ -200,8 +240,9 @@ same account show up with the next answer. Whether
 `databasePointsSpentThisHour` already counts the running query is NOT MEASURED;
 the ledger adds the query's own database points, so it can only read too high.
 
-`logs_status` sends one query (1 point) and returns whether the API client is
-stored and signs in, both point pools with their reset time, and the files in
+`logs_status` sends one query (1 point), and a second one when the user is signed
+in. It returns whether the API client is stored and signs in, whether the user's
+own sign-in works and has points left, both point pools with their reset time, and the files in
 `data_root\logs`. When no query can be sent it shows the last reading with the
 time it was read (`live` is false).
 
@@ -220,7 +261,8 @@ sends up to five queries and stops at a refused sign-in. It writes `probe.json`
 (rate limit fields, zones, cache headers, points read, how many fights the
 report has and its raid zone) and `schema.json` to `data_root\logs\`.
 `tables` reads every table type for one fight (17 queries) and prints what each
-cost and holds. `forget-client` deletes everything stored from the API too.
+cost and holds. `forget-client` deletes the sign-in and everything stored from the
+API too.
 
 ### Reports and tables
 
@@ -272,7 +314,7 @@ Answers are kept in `data_root\logs\cache.sqlite`, so a repeat costs nothing.
 | a report that ended later than that, or has a fight in progress | 5 minutes |
 | a table of finished fights | until it is purged or the cap removes it |
 | a table with a fight in progress | no |
-| anything of a private report | no |
+| anything of a private report, or read with the sign-in | no |
 
 `refresh=true` on `logs_report` reads a report again. When its revision has
 changed, the tables of the old one are deleted; when Warcraft Logs no longer
@@ -294,14 +336,15 @@ The rules this module keeps (section numbers are the terms'):
 | 2a | personal use only; commercial use needs RPGLogs' approval |
 | 2d, 2e | one API client per user; a reached limit stops the query |
 | 4a | no general pass-through of the API for others to use |
-| 4b | the client ID and secret stay in the Credential Manager and out of the repo |
-| 5c | another user's non-public report is never shown to anyone without their opt-in |
+| 4b | the client ID, the secret and the sign-in stay in the Credential Manager and out of the repo |
+| 5c | another user's private report is refused, also when the signed-in account can read it |
 | 5d | copies are kept only as the [API documentation](https://www.archon.gg/wow/articles/help/api-documentation) ("Caching Responses") advises, in one store the user can delete; analysis, not mirrored tables; no in-game display; the source is always named |
 | 5e | the API only, never pages of an RPGLogs site |
 | 8b | when API access ends, everything stored from it is deleted |
 
 What is sent and stored: queries go to Warcraft Logs with the user's own
-client. Stored on the computer: the API client, the ledger, the kept answers
+client, and with the user's sign-in for their private reports. Stored on the
+computer: the API client, the sign-in, the ledger, the kept answers
 and the two files `run` writes. They hold the names of the players in the
 reports read. A tool's result goes to the Claude app that called it. Combat logs
 are read on the user's computer and are not API content; `logs_local_parse` stores

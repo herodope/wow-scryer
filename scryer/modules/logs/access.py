@@ -15,6 +15,7 @@ from scryer.modules.logs import client as client_mod
 from scryer.modules.logs import credentials, ledger, refs
 
 SET_CLIENT = "python -m scryer.modules.logs.probe set-client"
+SIGN_IN = "python -m scryer.modules.logs.probe sign-in"
 SOURCE = f"Warcraft Logs API v2 ({client_mod.API_HOST})"
 
 _clients: dict[tuple[str, str, str], client_mod.Client] = {}     # keeps the token between calls
@@ -42,7 +43,8 @@ def shared_client(data_root: Path) -> client_mod.Client | None:
     if stored is None:
         return None
     if key not in _clients:
-        _clients[key] = client_mod.Client(*stored, ledger=ledger.Ledger(data_root))
+        _clients[key] = client_mod.Client(*stored, ledger=ledger.Ledger(data_root),
+                                           user=credentials.UserStore())
     return _clients[key]
 
 
@@ -55,6 +57,7 @@ class Api:
         self.clock = clock or (client.clock if client else time.time)
         self.points: float | None = 0       # None: an answer did not say what it cost
         self.sent = 0
+        self.as_user = False                # queries go out with the user's own sign-in
         self.read_at: float | None = None   # the oldest answer used
 
     def key(self, query: str, variables: Mapping, revision: int | None = None) -> str:
@@ -70,12 +73,16 @@ class Api:
         self._seen(hit.stored)
         return hit.value
 
-    def query(self, query: str, variables: Mapping, max_points: float | None = None) -> client_mod.Result:
+    @property
+    def client(self) -> client_mod.Client:
         if self._client is None:
             self._client = shared_client(self.root)
             if self._client is None:
                 raise NoClient("no Warcraft Logs API client is stored")
-        r = self._client.query(query, variables, max_points=max_points)
+        return self._client
+
+    def query(self, query: str, variables: Mapping, max_points: float | None = None) -> client_mod.Result:
+        r = self.client.query(query, variables, max_points=max_points, user=self.as_user)
         self.sent += 1
         self.points = None if self.points is None or r.points is None else round(self.points + r.points, 2)
         self._seen(self.clock())
@@ -95,6 +102,8 @@ def next_step(exc: Exception) -> str | None:
                 "Scryer folder. Never ask for the ID or secret in chat.")
     if isinstance(exc, credentials.CredentialError):
         return f"The user stores the API client again with `{SET_CLIENT}`."
+    if isinstance(exc, client_mod.NotSignedIn):
+        return f"The user signs in again with `{SIGN_IN}` from the Scryer folder."
     if isinstance(exc, client_mod.LimitReached):
         return "Send no more queries before the reset; tell the user when it is."
     if isinstance(exc, client_mod.CostRefused):

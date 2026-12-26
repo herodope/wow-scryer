@@ -32,9 +32,10 @@ def register(host) -> None:
         return fn(cfg)
 
     @host.tool("logs_status", title="Warcraft Logs access", open_world=True, description=(
-        "Warcraft Logs API access: whether an API client is stored and signs in, the hour's points "
-        "and database points (limit, spent, left, reset time), and what Scryer has stored from the "
-        "API. Costs 1 point. Call it when a logs tool reports a limit or a refused sign-in."))
+        "Warcraft Logs API access: whether an API client is stored and works, whether the user has "
+        "signed in for their own private reports, the hour's points and database points (limit, "
+        "spent, left, reset time), and what Scryer has stored from the API. Costs 1 point, 2 when "
+        "the user is signed in. Call it when a logs tool reports a limit or a refused sign-in."))
     def logs_status() -> dict:
         return with_config(lambda c: status.logs_status(c.data_root, cache_mb=c.logs_cache_mb))
 

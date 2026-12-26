@@ -242,8 +242,9 @@ The logs tools read reports through the Warcraft Logs API with your own API
 client. Personal, non-commercial use; the terms and what Scryer keeps are in
 [docs/modules/logs.md](docs/modules/logs.md#api-terms).
 
-1. In your Warcraft Logs account's API settings, create a client. It gives you
-   a client ID and a secret.
+1. In your Warcraft Logs account's API settings, create a client. Give it the
+   redirect URL `http://localhost:47615/callback`: step 3 needs it. You get a
+   client ID and a secret.
 2. Store them, from the clone. The secret is not shown while you paste it, and
    both go into the Windows Credential Manager, never into a file:
 
@@ -254,9 +255,18 @@ client. Personal, non-commercial use; the terms and what Scryer keeps are in
 
    `status` should show `"signed_in": true` and your hourly points. Never paste
    the secret into a chat.
+3. Only for your own private reports: sign in. Your browser asks whether to
+   allow it. Other people's private reports stay closed.
 
-`python -m scryer.modules.logs.probe forget-client` deletes the client and
-everything stored from the API.
+   ```powershell
+   python -m scryer.modules.logs.probe sign-in
+   ```
+
+   If the client has another localhost redirect URL, add `--redirect <URL>`,
+   exactly as registered. `sign-out` deletes the sign-in.
+
+`python -m scryer.modules.logs.probe forget-client` deletes the client, the
+sign-in and everything stored from the API.
 
 ## 9. Check the install
 
