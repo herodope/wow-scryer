@@ -233,7 +233,10 @@ options, consumables, buffs and debuffs the site starts in, and upstream's
 `bis_fury.gear.json` and `fury.apl.json` go over it. The site starts with a simple
 rotation; for its default toggles (Sunder Help, Overpower, Rend, Stance Dance and
 Hamstring on, Recklessness and the book ranks off) the expansion is
-`fury.apl.json` unchanged. The rogue is the same case
+`fury.apl.json` unchanged. `config/presets/fury_2h_warrior.siml` restates the site's
+"Fury 2H" build the same way: its own talents, the same setup without the off-hand
+stone, with `bis_fury_2h.gear.json` and `fury_2h.apl.json` over it; for a two-hander
+the same default toggles expand to `fury_2h.apl.json` unchanged. The rogue is the same case
 (`ui/specs/rogue/dps/presets.ts`, `spec.ts`): `config/presets/sub_rogue.siml`
 restates upstream's "Subtlety Death Mark" build, with upstream's `hemo.gear.json`
 and `default.apl.json` over it. That build's toggles (Slice and Dice, Backstab,
@@ -271,6 +274,7 @@ scryer sim preset warlock.siml ui/specs/warlock/dps/builds/aff_wrack.build.json 
 scryer sim preset shadow_priest.siml > shadow_priest.json
 scryer sim preset enh_shaman.siml > enh_shaman.json
 scryer sim preset fury_warrior.siml ui/specs/warrior/dps/gear_sets/bis_fury.gear.json ui/specs/warrior/dps/apls/fury.apl.json > fury_warrior.json
+scryer sim preset fury_2h_warrior.siml ui/specs/warrior/dps/gear_sets/bis_fury_2h.gear.json ui/specs/warrior/dps/apls/fury_2h.apl.json > fury_2h_warrior.json
 scryer sim preset sub_rogue.siml ui/specs/rogue/dps/gear_sets/hemo/hemo.gear.json ui/specs/rogue/dps/apls/default.apl.json > sub_rogue.json
 scryer sim preset combat_rogue.siml ui/specs/rogue/dps/gear_sets/sinister/sinister_ar.gear.json ui/specs/rogue/dps/apls/default.apl.json --var "Use Slice and Dice=true" > combat_rogue.json
 scryer sim preset mutilate_rogue.siml ui/specs/rogue/dps/gear_sets/muti/muti.gear.json ui/specs/rogue/dps/apls/default.apl.json --var "Use Slice and Dice=true" > mutilate_rogue.json
@@ -335,6 +339,7 @@ and not plate only for a class without plate); `sim_compare` and `close-calls` d
 | `shadow_priest` | priest `defaults.siml` (Shadowform, Mind Flay) | two-hander, or one-hander and held item | `priest_v1` | `dps` | trinkets, main hand, off hand, wand | `t05` (Virtuous, the damage pieces), on |
 | `enh_shaman` | shaman enhancement `defaults.siml` (Windfury Weapon, Stormstrike, Maelstrom Weapon) | two-hander | `shaman_v1` | `dps` | trinkets, two-hander, totem | `t05` (The Five Thunders, the melee pieces), on |
 | `fury_warrior` | `fury_warrior.siml` + upstream's `bis_fury.gear.json` and `fury.apl.json` (Bloodthirst, dual wield) | a one-hander in each hand | `warrior_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Heroism, the damage pieces), on |
+| `fury_2h_warrior` | `fury_2h_warrior.siml` + upstream's `bis_fury_2h.gear.json` and `fury_2h.apl.json` (Bloodthirst, two-hander) | two-hander | `warrior_v1` | `dps` | trinkets, two-hander, ranged | `t05` (Heroism, the damage pieces), on |
 | `sub_rogue` | `sub_rogue.siml` + upstream's `hemo.gear.json` and `default.apl.json` (Hemorrhage, Death Mark) | a one-hander in each hand | `rogue_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Darkmantle), on |
 | `combat_rogue` | `combat_rogue.siml` + upstream's `sinister_ar.gear.json` and `default.apl.json`, Slice and Dice on (Sinister Strike, Venom) | a one-hander in each hand | `rogue_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Darkmantle), on |
 | `mutilate_rogue` | `mutilate_rogue.siml` + upstream's `muti.gear.json` and `default.apl.json`, Slice and Dice on (Mutilate, Venom) | a dagger in each hand | `rogue_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Darkmantle), on |
@@ -736,8 +741,9 @@ off-hand weapon only for a dual-wield spec (shields and held items aside); a
 ranged item by ranged weapon type; armor up to the class's heaviest type, so
 an item the sim's db gives no armor type fits every class. Items with a class
 allowlist fit only those classes. The spec file's hands narrow this: prot
-fills a one-hander and a shield, ret and the hunters a two-hander, so polearms
-are in their pools, and fury and the rogue a one-hander in each hand. `weapon_types`
+fills a one-hander and a shield, ret, the hunters and `fury_2h_warrior` a
+two-hander, so polearms are in their pools, and `fury_warrior` and the rogue a
+one-hander in each hand. `weapon_types`
 narrows it further: `mutilate_rogue` takes daggers only, because Mutilate cannot be
 used without one in each hand. "Plate only" stays a rules choice (`armor_slots_plate_only`): upstream
 lets paladins wear every armor type.
@@ -847,10 +853,10 @@ data_root, with an invented rules profile and invented characters.
 
 ## Limits
 
-- Sixteen specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
+- Seventeen specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
   `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`,
-  `sub_rogue`, `combat_rogue`, `mutilate_rogue`, `ele_shaman`, `balance_druid`,
-  `feral_cat`, `arcane_mage`, `arcane_fire_mage`).
+  `fury_2h_warrior`, `sub_rogue`, `combat_rogue`, `mutilate_rogue`, `ele_shaman`,
+  `balance_druid`, `feral_cat`, `arcane_mage`, `arcane_fire_mage`).
   Others need a preset JSON (`scryer sim preset`) and a spec file in `config/specs/`.
 - A one-slot swap does not move between a two-hander and a one-hander with an
   off hand: placing a two-hander beside an off-hand item, or an off-hand item
@@ -915,11 +921,11 @@ data_root, with an invented rules profile and invented characters.
   each difference is not isolated.
 - `fury_warrior` sims upstream's dual-wield Fury build only (18/33/0: Bloodthirst,
   Whirlwind and Heroic Strike, with Rend, Overpower and Spearing Strike from
-  Battle Stance). Upstream's Fury two-hander and Arms builds use other talents and
-  rotations and have no preset, and neither does Protection. A Fury character
+  Battle Stance). Arms and Protection have no preset. A Fury character
   without Dual Wield Specialization is not matched to the spec: the two-hander
-  talents sim 1077 DPS on it against 1185. `spec="fury_warrior"` then sims its gear
-  on the preset's talents.
+  talents sim 1077 DPS on it against 1185. One with Two-Handed Weapon Specialization is
+  matched to `fury_2h_warrior`, one with neither to no spec; `spec="fury_warrior"` then
+  sims its gear on the preset's talents.
 - `fury_warrior`'s hit weight stays high past the 8 % cap of special attacks,
   since white swings with two weapons go on missing: 2.1 attack power per point on
   the preset gear. +40 rating gains 29 DPS there and +200 gains 80. Below the cap it
@@ -929,6 +935,22 @@ data_root, with an invented rules profile and invented characters.
   that set within 0.1 for Strength, armor penetration, hit, haste and expertise;
   Agility (1.47 against 1.69) and crit (2.01 against 2.21) are lower. The cause is
   not isolated.
+- `fury_2h_warrior` sims upstream's "Fury 2H" build only (20/31/0: Bloodthirst,
+  Whirlwind and Heroic Strike with one two-hander, Rend, Overpower and Spearing Strike
+  from Battle Stance). A Fury character with Two-Handed Weapon Specialization is matched
+  to it. On this rotation and gear the build sims 1122 DPS, without that talent 1066,
+  with the dual-wield talents 1074. `fury_warrior`'s preset sims 1185 on its own gear.
+- `fury_2h_warrior`'s pool holds two-handers only. `fury_warrior`'s two preset weapons
+  sim 1045 DPS on this preset in place of its two-hander.
+- `fury_2h_warrior`'s hit stops at the 8 % cap of special attacks, since one weapon has
+  no dual-wield miss chance: the preset gear is at it, where +200 rating gains 3.5 DPS and
+  40 rating off costs 60. Expertise runs out within 20 rating of the preset gear's: +20
+  gains 9 DPS and more gains nothing.
+- `fury_2h_warrior`'s weights match the site's published EP within 0.15 for Strength,
+  armor penetration, haste, expertise and main-hand DPS, on the preset gear and on
+  upstream's pre-raid gear. Agility (1.67 against 1.87, and 1.77 against 1.94) and, on
+  the preset gear, crit (2.32 against 2.51) are lower. The cause is not isolated. The
+  site's pre-raid hit EP (5.17) is its value below the cap; at the cap a point is worth 0.1.
 - `sub_rogue` sims upstream's "Subtlety Death Mark" build only (13/7/31):
   Hemorrhage and Ghostly Strike for combo points, Garrote out of Ghostly Strike and
   Vanish, Death Mark and Rupture as the finishers, no Slice and Dice, Eviscerate only as the

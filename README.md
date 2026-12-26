@@ -100,6 +100,7 @@ are not configured.
 | `prot_paladin` (default) | Protection Paladin, one-hander and shield; ranks by threat, and can optimize damage taken |
 | `ret_paladin` | Retribution Paladin, Unsealed Wrath |
 | `fury_warrior` | Fury Warrior, dual wield |
+| `fury_2h_warrior` | Fury Warrior, two-hander |
 | `sv_hunter` | Survival Hunter, melee weave, no pet |
 | `mm_hunter` | Marksmanship Hunter, turret, raptor out |
 | `sub_rogue` | Subtlety Rogue, Death Mark with Hemorrhage |

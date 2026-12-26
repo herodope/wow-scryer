@@ -263,6 +263,29 @@ class SpecFileTest(unittest.TestCase):
         c = req["raid"]["parties"][0]["players"][0]["consumables"]
         self.assertEqual(c["mhImbueId"], c["ohImbueId"])
 
+    def test_two_hand_fury_holds_one_weapon(self):
+        from scryer.modules.sim.characters import has_talent
+        specs = harness.load_specs()
+        sd = specs["fury_2h_warrior"]
+        self.assertEqual((sd["pool"]["main_hand"], sd["pool"]["off_hand"]), (["two_hand"], []))
+        self.assertIn(14, sd["screen_slots"])
+        self.assertNotIn(15, sd["enchant_options"])
+        self.assertEqual(sd["weights"]["unit"], {"Tps": 14, "Dps": 14})     # attack power
+        # Each Fury build has a talent the other lacks, so a character fits one spec only.
+        need, dual = sd["character"]["talent"], specs["fury_warrior"]["character"]["talent"]
+        self.assertTrue(has_talent(FURY_2H_TALENTS, need))
+        self.assertFalse(has_talent(FURY_TALENTS, need))
+        self.assertFalse(has_talent(FURY_2H_TALENTS, dual))
+        two, one = (json.loads(harness.preset_path(k).read_text(encoding="utf-8"))["raid"]["parties"][0]["players"][0]
+                    for k in ("fury_2h_warrior", "fury_warrior"))
+        self.assertEqual(two["talentsString"], FURY_2H_TALENTS)
+        # One stone; the rest of the setup is the dual-wield build's.
+        self.assertNotIn("ohImbueId", two["consumables"])
+        self.assertEqual({**two["consumables"], "ohImbueId": one["consumables"]["ohImbueId"]}, one["consumables"])
+        for k in ("race", "buffs", "dpsWarrior"):
+            self.assertEqual(two[k], one[k], k)
+        self.assertNotEqual(two["rotation"], one["rotation"])
+
     def test_subtlety_wields_a_weapon_in_each_hand(self):
         from scryer.modules.sim.characters import has_talent
         sd = harness.load_specs()["sub_rogue"]
@@ -464,6 +487,7 @@ class SpecFileTest(unittest.TestCase):
         got = {k: sd["weights"]["weapons"] for k, sd in harness.load_specs().items()}
         self.assertEqual({k: v for k, v in got.items() if v}, {
             "prot_paladin": [14], "ret_paladin": [14], "enh_shaman": [14], "feral_cat": [14],
+            "fury_2h_warrior": [14],
             "fury_warrior": [14, 15], "sub_rogue": [14, 15], "combat_rogue": [14, 15],
             "mutilate_rogue": [14, 15],
             "sv_hunter": [14, 16], "mm_hunter": [16]})
@@ -843,6 +867,8 @@ class TablesTest(TempRoot):
         self.assertEqual([fits(i, "fury_warrior") for i in DALREND], [[14], [15]])
         self.assertEqual(fits(BLIGHT, "fury_warrior"), [])     # two-handed
         self.assertEqual(fits(SHIELD, "fury_warrior"), [])
+        self.assertEqual(fits(BLIGHT, "fury_2h_warrior"), [14])
+        self.assertEqual([fits(i, "fury_2h_warrior") for i in (*DALREND, FLURRY_AXE, SHIELD)], [[], [], [], []])
         self.assertEqual([fits(i, "sub_rogue") for i in DALREND], [[14], [15]])
         self.assertEqual(fits(BLIGHT, "sub_rogue"), [])        # two-handed
         self.assertEqual(fits(226976, "sub_rogue"), [])        # plate
@@ -1790,8 +1816,13 @@ class CharacterTest(TempRoot):
         self.assertEqual(api.character_setup("character:una steelgrip")[:3],
                          ("fury_warrior", "RaceOrc", FURY_TALENTS))
         self.put(_export("Bram Holt", [], cls="warrior", spec="fury", race="Human", talents=FURY_2H_TALENTS))
-        with self.assertRaisesRegex(ValueError, "no local sim spec for fury warrior.*Dual Wield Specialization"):
-            api.character_setup("character:bram holt")
+        self.assertEqual(api.character_setup("character:bram holt")[:3],
+                         ("fury_2h_warrior", "RaceHuman", FURY_2H_TALENTS))
+        # Neither weapon specialization.
+        self.put(_export("Odo Marsh", [], cls="warrior", spec="fury", race="Human",
+                         talents="30303213002-050500350122110231"))
+        with self.assertRaisesRegex(ValueError, "no local sim spec for fury warrior.*Two-Handed Weapon Specialization"):
+            api.character_setup("character:odo marsh")
         self.put(_export("Nix Shade", [], cls="rogue", spec="subtlety", race="Undead", talents=DEATH_MARK_TALENTS))
         self.assertEqual(api.character_setup("character:nix shade")[:3],
                          ("sub_rogue", "RaceUndead", DEATH_MARK_TALENTS))
