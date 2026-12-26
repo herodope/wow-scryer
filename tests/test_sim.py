@@ -47,6 +47,7 @@ CAT_TALENTS = "050021-53200032123012125001-055"
 CAT_HYBRID_TALENTS = "050012-50230302123110125011-055"
 BEAR_TALENTS = "-50230332123110125511-055"
 ARCANE_TALENTS = "050205223101311531-5500003-003"
+ARCANE_FIRE_TALENTS = "050205203100311531-525000012001-003"
 DALREND = (12940, 12939)    # Dal'Rend's Arms: a main-hand and an off-hand sword
 FELSTRIKER = 12590
 PERSUADER = 22384       # a one-hander, unique
@@ -376,6 +377,25 @@ class SpecFileTest(unittest.TestCase):
         self.assertEqual(p["talentsString"], ARCANE_TALENTS)
         self.assertEqual((p["consumables"]["mhImbueId"], p["consumables"]["mhWeaponImbueId"]), (20750, 277502))
 
+    def test_arcane_fire_needs_heating_up(self):
+        from scryer.modules.sim.characters import has_talent
+        from scryer.modules.sim.consts import STAT_NAMES
+        specs = harness.load_specs()
+        sd = specs["arcane_fire_mage"]
+        self.assertTrue({"ArcaneSP", "FireSP", "Mana"} <= {STAT_NAMES[s] for s in sd["weights"]["stats"]})
+        need = sd["character"]["talent"]
+        self.assertTrue(has_talent(ARCANE_FIRE_TALENTS, need))
+        self.assertFalse(has_talent(ARCANE_TALENTS, need))
+        # The build has Arcane Wrath too, so its spec has to come before arcane_mage.
+        self.assertTrue(has_talent(ARCANE_FIRE_TALENTS, specs["arcane_mage"]["character"]["talent"]))
+        self.assertLess(list(specs).index("arcane_fire_mage"), list(specs).index("arcane_mage"))
+        fire, arcane = (json.loads(harness.preset_path(k).read_text(encoding="utf-8"))["raid"]["parties"][0]["players"][0]
+                        for k in ("arcane_fire_mage", "arcane_mage"))
+        self.assertEqual(fire["talentsString"], ARCANE_FIRE_TALENTS)
+        for k in ("equipment", "consumables", "mage", "buffs"):
+            self.assertEqual(fire[k], arcane[k], k)
+        self.assertNotEqual(fire["rotation"], arcane["rotation"])
+
     def test_every_toggle_seeds_its_set(self):
         # Without on_pieces for the metric a set is only met one piece at a time.
         for spec, sd in harness.load_specs().items():
@@ -406,7 +426,7 @@ class SpecFileTest(unittest.TestCase):
     def test_casters_mix_hands(self):
         from scryer.modules.sim.optimize import mixed_hands
         self.assertEqual(sorted(k for k, sd in harness.load_specs().items() if mixed_hands(sd)),
-                         ["aff_warlock", "arcane_mage", "balance_druid", "ele_shaman", "shadow_priest"])
+                         ["aff_warlock", "arcane_fire_mage", "arcane_mage", "balance_druid", "ele_shaman", "shadow_priest"])
 
     def test_shadow_priest_needs_mind_flay(self):
         from scryer.modules.sim.characters import has_talent
@@ -1806,6 +1826,14 @@ class CharacterTest(TempRoot):
         self.put(_export("Lys Rune", [], cls="mage", spec="arcane", race="Undead", talents=ARCANE_TALENTS))
         self.assertEqual(api.character_setup("character:lys rune")[:3],
                          ("arcane_mage", "RaceUndead", ARCANE_TALENTS))
+        self.put(_export("Cass Embry", [], cls="mage", spec="arcane", race="Undead", talents=ARCANE_FIRE_TALENTS))
+        self.assertEqual(api.character_setup("character:cass embry")[:3],
+                         ("arcane_fire_mage", "RaceUndead", ARCANE_FIRE_TALENTS))
+        # Neither Heating Up nor Arcane Wrath.
+        self.put(_export("Orin Pale", [], cls="mage", spec="arcane", race="Undead",
+                         talents="050205223101301531-5500003-003"))
+        with self.assertRaisesRegex(ValueError, "no local sim spec for arcane mage.*Heating Up"):
+            api.character_setup("character:orin pale")
         self.put(_export("Bo Fletch", [], cls="hunter", spec="beast_mastery", race="Orc"))
         with self.assertRaisesRegex(ValueError, "no local sim spec for beast_mastery hunter"):
             api.character_setup("character:bo fletch")

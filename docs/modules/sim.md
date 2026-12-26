@@ -247,7 +247,9 @@ declare. The spec file repeats it in `preset_vars`.
 with `muti.gear.json` and Slice and Dice on.
 The mage's defaults are in TypeScript too (`ui/specs/mage/dps/presets.ts`):
 `config/presets/arcane_mage.siml` restates upstream's "Arcane" build, with
-upstream's `raidArcane.gear.json` and `arcane.apl.json` over it. The cat druid's
+upstream's `raidArcane.gear.json` and `arcane.apl.json` over it, and
+`config/presets/arcane_fire_mage.siml` its "Arcane Fire" build, with the same gear and
+`arcaneFireFill.apl.json`. The cat druid's
 defaults are in `ui/specs/druid/feralcat/presets.ts` and `spec.ts`:
 `config/presets/feral_cat.siml` restates them, its gear rows (upstream's
 `cat.gear.siml`) and its swap set, and uses upstream's `adaptive.apl.siml`. After
@@ -276,6 +278,7 @@ scryer sim preset ele_shaman.siml > ele_shaman.json
 scryer sim preset balance_druid.siml > balance_druid.json
 scryer sim preset feral_cat.siml > feral_cat.json
 scryer sim preset arcane_mage.siml ui/specs/mage/dps/gear_sets/raidArcane.gear.json ui/specs/mage/dps/apls/arcane.apl.json > arcane_mage.json
+scryer sim preset arcane_fire_mage.siml ui/specs/mage/dps/gear_sets/raidArcane.gear.json ui/specs/mage/dps/apls/arcaneFireFill.apl.json > arcane_fire_mage.json
 ```
 
 Go's JSON output varies its whitespace from run to run, so compare a
@@ -339,6 +342,7 @@ and not plate only for a class without plate); `sim_compare` and `close-calls` d
 | `balance_druid` | druid balance `defaults.siml` (Moonkin Form, Eclipse) | two-hander, or one-hander and held item | `druid_v1` | `dps` | trinkets, main hand, off hand, idol | `t05` (Feralheart, the damage caster pieces), on |
 | `feral_cat` | `feral_cat.siml` (upstream's Cat build, Manual Crowd Pummeler opener) | two-hander | `druid_v1` | `dps` | trinkets, two-hander, idol | `t05` (Feralheart, the cat pieces), on |
 | `arcane_mage` | `arcane_mage.siml` + upstream's `raidArcane.gear.json` and `arcane.apl.json` (Arcane) | two-hander, or one-hander and held item | `mage_v1` | `dps` | trinkets, main hand, off hand, wand | `t05` (Sorcerer's Regalia), on |
+| `arcane_fire_mage` | `arcane_fire_mage.siml` + upstream's `raidArcane.gear.json` and `arcaneFireFill.apl.json` (Arcane Fire: Arcane Wrath, Pyroblast, Scorch) | two-hander, or one-hander and held item | `mage_v1` | `dps` | trinkets, main hand, off hand, wand | `t05` (Sorcerer's Regalia), on |
 
 A set toggle leaves a set in or out of the items the optimizer and
 `sim_compare`'s `top_n` consider: `sets={"t05": "off"}` on the MCP tools,
@@ -843,16 +847,17 @@ data_root, with an invented rules profile and invented characters.
 
 ## Limits
 
-- Fifteen specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
+- Sixteen specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
   `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`,
   `sub_rogue`, `combat_rogue`, `mutilate_rogue`, `ele_shaman`, `balance_druid`,
-  `feral_cat`, `arcane_mage`).
+  `feral_cat`, `arcane_mage`, `arcane_fire_mage`).
   Others need a preset JSON (`scryer sim preset`) and a spec file in `config/specs/`.
 - A one-slot swap does not move between a two-hander and a one-hander with an
   off hand: placing a two-hander beside an off-hand item, or an off-hand item
   beside a two-hander, is refused. `sim_optimize` does weigh one against the
   other for a spec that takes both
-  (`aff_warlock`, `shadow_priest`, `ele_shaman`, `balance_druid`, `arcane_mage`),
+  (`aff_warlock`, `shadow_priest`, `ele_shaman`, `balance_druid`, `arcane_mage`,
+  `arcane_fire_mage`),
   and `sim_upgrades` tries a two-hander over a worn pair.
 - `ret_paladin` sims the Unsealed Wrath build only. The Holy Shock build
   (`builds/holy_shock.siml` upstream) uses another APL and an item-swap set,
@@ -1009,11 +1014,22 @@ data_root, with an invented rules profile and invented characters.
   preset gear against 1034 for the best two-hander tried. EP counts neither Feral
   Combat skill (six items in the phase 1 pool carry it) nor Wolfshead Helm's energy,
   and the head slot is not screened: sim those with `sim_compare`.
-- `arcane_mage` sims upstream's "Arcane" build only, in Mage Armor. Arcane Fire,
-  Frostfire Bolt, Fire and Frost have no preset. An Arcane Fire character has Arcane
-  Wrath too, so it is matched to the spec and sims this rotation, not its own.
-- `arcane_mage`'s Scroll of Imbue Precision (14 hit rating) goes on a staff only. A
-  one-hander sims without it and without another scroll in its place.
+- `arcane_mage` sims upstream's "Arcane" build only, in Mage Armor. Frostfire Bolt,
+  Fire and Frost have no preset.
+- `arcane_fire_mage` sims upstream's "Arcane Fire" build only (32/16/3), in Mage Armor:
+  Arcane Wrath, Pyroblast at three stacks of Heating Up, Fire Blast on cooldown, Arcane
+  Blast for its stacks and Scorch as the filler. An Arcane character with Heating Up is
+  matched to it, one without it but with Arcane Wrath to `arcane_mage`: both builds have
+  Arcane Wrath, and the spec whose file name sorts first wins. On this rotation and gear
+  the build sims 1089 DPS and the Arcane build's talents 957; without Heating Up it
+  sims 575. On `arcane_mage`'s rotation the two builds' talents sim 969 and 971.
+- `arcane_fire_mage`'s hit stops at the spell hit cap: the preset gear is at it, where
+  more hit gains nothing and 40 rating off costs 43 DPS. On upstream's pre-raid gear,
+  below the cap, a point is worth 1.65 spell damage. Of a point of spell damage there,
+  0.62 comes through Arcane and 0.38 through Fire.
+- The Scroll of Imbue Precision (14 hit rating) of `arcane_mage` and `arcane_fire_mage`
+  goes on a staff only. A one-hander sims without it and without another scroll in its
+  place.
 - The climb changes one weapon at a time. Replayed on a table of 165 simmed
   weapon pairs with weapons left out at random, that missed the best pair by more
   than 1 DPS in 6 of 2,000 cases, by 4.8 at most. It may put two copies of a

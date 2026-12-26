@@ -110,6 +110,7 @@ are not configured.
 | `feral_cat` | Feral Druid in Cat Form |
 | `balance_druid` | Balance Druid, Moonkin Form |
 | `arcane_mage` | Arcane Mage, Arcane Wrath |
+| `arcane_fire_mage` | Arcane Mage, Arcane Fire: Arcane Wrath with Pyroblast and Scorch |
 | `aff_warlock` | Affliction Warlock, Wrack |
 | `shadow_priest` | Shadow Priest |
 

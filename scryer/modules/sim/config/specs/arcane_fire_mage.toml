@@ -1,0 +1,57 @@
+# Arcane Mage, upstream's "Arcane Fire" build (Arcane Wrath on cooldown, Arcane
+# Missiles under Missile Barrage, Pyroblast at three stacks of Heating Up, Fire
+# Blast on cooldown, Arcane Blast for its stacks, Scorch as the filler; Mage
+# Armor). Only choices live here: what the class can equip, its races and whether
+# the spec dual wields come from the sim's own tables (bisrun tables). Slot names
+# as in prot_paladin.toml.
+
+label = "Arcane Mage (Arcane Fire)"
+preset = "arcane_fire_mage.json"
+# Talents, options, consumables and buffs, then upstream's gear and rotation (paths in the sim checkout).
+preset_source = ["arcane_fire_mage.siml", "ui/specs/mage/dps/gear_sets/raidArcane.gear.json",
+                 "ui/specs/mage/dps/apls/arcaneFireFill.apl.json"]
+# The rotation casts Pyroblast only at three stacks of Heating Up. The build has
+# Arcane Wrath too, which arcane_mage asks for: the first spec by file name that fits
+# a character is its spec, and arcane_fire_mage sorts before arcane_mage.
+character = { class = "mage", spec = "arcane", talent = { name = "Heating Up", tree = 2, index = 12 } }
+default_rules = "mage_v1"
+default_metric = "dps"
+
+[pool]
+phase = 1
+max_req_level = 60
+min_quality = 2
+min_ilvl = 45
+main_hand = ["one_hand", "two_hand"]    # a staff, or a one-hander and a held item
+off_hand = ["held"]
+
+[weights]
+# The stats the site weighs for the spec (spec.ts epStats) less frost damage: the
+# rotation casts no Frost spell.
+stats = ["Int", "Spirit", "SP", "ArcaneSP", "FireSP", "SpellPen", "Hit", "Crit", "Haste", "Mana", "MP5"]
+unit = { tps = "SP", dps = "SP" }
+
+[enchants]
+head = [2544, 2543, 1509]
+legs = [2544, 2543, 1509]
+neck = [8218]
+chest = [1893, 8492, 1891]
+wrist = [7665, 1901]
+hands = [7647, 8492, 931]
+feet = [8492, 8737]
+main_hand = [7662, 2504, 8217, 8211, 2568]    # the first that fits is the default: two-hand, then one-hand
+off_hand = [7659, 7661]
+
+[optimizer]
+screen_slots = ["trinket1", "main_hand", "off_hand", "ranged"]
+close_call_slots = ["neck", "back", "finger1", "finger2", "trinket1", "trinket2", "main_hand", "off_hand", "ranged"]
+seed_sets = { manaflare = 2098, pvp6_warlord = 387, pvp6_field_marshal = 388, pvp6_champion = 546, pvp6_lt_commander = 343 }
+climb_set_ids = [1671, 2098, 387, 388, 546, 343, 181, 122, 81]
+
+[toggles.t05]
+label = "T0.5"
+set_id = 1671                       # Sorcerer's Regalia
+default = "on"
+off_seed_sets = { magister = 181 }
+on_pieces.dps = ["Sorcerer's Crown", "Sorcerer's Mantle", "Sorcerer's Robes", "Sorcerer's Bindings",
+                 "Sorcerer's Gauntlets", "Sorcerer's Belt", "Sorcerer's Leggings", "Sorcerer's Sandals"]

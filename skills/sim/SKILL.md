@@ -69,7 +69,7 @@ this trinket"), start from the character, not the preset:
 ## Specs
 
 - Pass `spec=` on **every** call about a spec other than the default
-  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`, `sub_rogue`, `combat_rogue`, `mutilate_rogue`, `ele_shaman`, `balance_druid`, `feral_cat` and `arcane_mage`), results aside. Without it a tool sims the default spec,
+  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`, `sub_rogue`, `combat_rogue`, `mutilate_rogue`, `ele_shaman`, `balance_druid`, `feral_cat`, `arcane_mage` and `arcane_fire_mage`), results aside. Without it a tool sims the default spec,
   and its gear, rules and results do not carry over.
 - `preset` gear is the spec's upstream default set: raid drops for every
   spec but `prot_paladin`, `feral_cat` and the hunters. It ignores the rules, so do
@@ -143,9 +143,13 @@ this trinket"), start from the character, not the preset:
   Pummeler from the swap set (8 DPS); say so when the user has none. Weights are per
   point of Strength.
 - `arcane_mage` is upstream's Arcane build only (Arcane Wrath, Arcane Blast, Arcane
-  Missiles, Fire Blast; Mage Armor). An Arcane Fire mage is matched to it and sims the
-  Arcane rotation: say so. A one-hander loses the staff-only Scroll of Imbue
+  Missiles, Fire Blast; Mage Armor). A one-hander loses the staff-only Scroll of Imbue
   Precision.
+- `arcane_fire_mage` is upstream's Arcane Fire build only (Arcane Wrath, Pyroblast at
+  three stacks of Heating Up, Fire Blast, Arcane Blast, Scorch as the filler; Mage
+  Armor). An Arcane mage with the Heating Up talent is matched to it, any other with
+  Arcane Wrath to `arcane_mage`: say which build a result used. Frostfire Bolt, Fire and
+  Frost are not configured. A one-hander loses the scroll here too.
 
 ## Metrics
 
