@@ -69,7 +69,7 @@ this trinket"), start from the character, not the preset:
 ## Specs
 
 - Pass `spec=` on **every** call about a spec other than the default
-  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`, `sub_rogue`, `ele_shaman` and `balance_druid`), results aside. Without it a tool sims the default spec,
+  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`, `sub_rogue`, `ele_shaman`, `balance_druid` and `feral_cat`), results aside. Without it a tool sims the default spec,
   and its gear, rules and results do not carry over.
 - `preset` gear is the spec's upstream default set. It ignores the rules, so
   do not compare it with an optimized set as if the optimized set were worse.
@@ -122,6 +122,14 @@ this trinket"), start from the character, not the preset:
   healing ones.
 - `balance_druid` is Moonkin Balance. Feralheart is one set id for four roles: only
   the damage caster pieces are its T0.5 pieces.
+- `feral_cat` is upstream's Cat build only: Hybrid, Bear and Restoration are not
+  configured, and a Feral druid without Blood Frenzy is refused as the warlock without
+  Wrack is. Weapon damage per second counts in Cat Form but is not in the weights:
+  compare weapons by sims, never by weights. The setup opens with a Manual Crowd
+  Pummeler from the swap set (8 DPS); say so when the user has none. Weights are per
+  point of Strength.
+  Its optimized set can be about 0.5 % short (measured in a ring slot): always run
+  `sim_upgrades` on it and pass on what is ahead.
 
 ## Metrics
 

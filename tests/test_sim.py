@@ -38,6 +38,9 @@ FURY_2H_TALENTS = "30303213032-050500350122110231"
 DEATH_MARK_TALENTS = "005320012-320002-025210231321101151"
 ELEMENTAL_TALENTS = "3500331023101351-04-053150001001"
 BALANCE_TALENTS = "5532220115001321--5553"
+CAT_TALENTS = "050021-53200032123012125001-055"
+CAT_HYBRID_TALENTS = "050012-50230302123110125011-055"
+BEAR_TALENTS = "-50230332123110125511-055"
 DALREND = (12940, 12939)    # Dal'Rend's Arms: a main-hand and an off-hand sword
 PERSUADER = 22384       # a one-hander, unique
 FLURRY_AXE = 871        # a one-hander, not unique
@@ -257,10 +260,24 @@ class SpecFileTest(unittest.TestCase):
 
     def test_roles_sharing_a_set_id_name_their_own_pieces(self):
         specs = harness.load_specs()
-        for a, b in (("enh_shaman", "ele_shaman"),):
+        for a, b in (("enh_shaman", "ele_shaman"), ("balance_druid", "feral_cat")):
             (x, y) = (specs[k]["toggles"]["t05"] for k in (a, b))
             self.assertEqual(x["set_id"], y["set_id"])
             self.assertFalse(set(x["on_pieces"]["dps"]) & set(y["on_pieces"]["dps"]))
+
+    def test_the_cat_needs_blood_frenzy_and_its_opener(self):
+        from scryer.modules.sim.characters import has_talent
+        sd = harness.load_specs()["feral_cat"]
+        self.assertEqual((sd["pool"]["main_hand"], sd["pool"]["off_hand"]), (["two_hand"], []))
+        self.assertEqual(sd["weights"]["unit"], {"Tps": 0, "Dps": 0})       # Strength
+        need = sd["character"]["talent"]
+        self.assertTrue(has_talent(CAT_TALENTS, need))
+        for other in (CAT_HYBRID_TALENTS, BEAR_TALENTS):
+            self.assertFalse(has_talent(other, need))
+        p = json.loads(harness.preset_path("feral_cat").read_text(encoding="utf-8"))["raid"]["parties"][0]["players"][0]
+        self.assertEqual(p["talentsString"], CAT_TALENTS)
+        self.assertTrue(p["enableItemSwap"])
+        self.assertEqual(p["itemSwap"]["items"][14]["id"], 9449)            # Manual Crowd Pummeler
 
     def test_every_toggle_seeds_its_set(self):
         # Without on_pieces for the metric a set is only met one piece at a time.
@@ -1312,6 +1329,12 @@ class CharacterTest(TempRoot):
         self.put(_export("Fern Hollow", [], cls="druid", spec="balance", race="Tauren", talents=BALANCE_TALENTS))
         self.assertEqual(api.character_setup("character:fern hollow")[:3],
                          ("balance_druid", "RaceTauren", BALANCE_TALENTS))
+        self.put(_export("Tuft Longpaw", [], cls="druid", spec="feral", race="Tauren", talents=CAT_TALENTS))
+        self.assertEqual(api.character_setup("character:tuft longpaw")[:3],
+                         ("feral_cat", "RaceTauren", CAT_TALENTS))
+        self.put(_export("Gruff Ironhide", [], cls="druid", spec="feral", race="Tauren", talents=CAT_HYBRID_TALENTS))
+        with self.assertRaisesRegex(ValueError, "no local sim spec for feral druid.*Blood Frenzy"):
+            api.character_setup("character:gruff ironhide")
         self.put(_export("Bo Fletch", [], cls="hunter", spec="beast_mastery", race="Orc"))
         with self.assertRaisesRegex(ValueError, "no local sim spec for beast_mastery hunter"):
             api.character_setup("character:bo fletch")

@@ -1,0 +1,76 @@
+siml 1
+spec feral_cat_druid
+// Source of feral_cat.json: the setup the site starts a Feral Cat druid in, its
+// "Cat" build (not "Hybrid"). Upstream has no .siml of the whole setup; its
+// defaults are in TypeScript (feralcat/presets.ts and feralcat/spec.ts), which
+// this file restates: talents, options, consumables, buffs, debuffs and the item
+// swap set. The site switches that set on: a Manual Crowd Pummeler is worn for
+// the pull, used once, and swapped for the main hand 30 seconds in. The gear
+// rows are upstream's gear_sets/cat.gear.siml, written out because the line that
+// switches the swap set on belongs to the same section; the rotation is
+// upstream's adaptive.apl.siml, used as it stands. The encounter is the site's
+// default fight.
+//   scryer sim preset feral_cat.siml > feral_cat.json
+// The path below resolves from data_root/sim/build/presets/, where that
+// command runs this file.
+use "../../vendor/forever/ui/specs/druid/feralcat/apls/adaptive.apl.siml"
+
+talents "050021-53200032123012125001-055"
+
+settings:
+  race tauren
+  profession1 engineering
+  profession2 enchanting
+  reaction_time 150ms 350ms
+  distance_from_target 25
+  assume_bleed_active
+
+gear:
+  head       feralheart_cap + lesser_arcane_amalgamation_1508
+  neck       amulet_of_the_darkmoon + necklace_agility
+  shoulder   feralheart_epaulets + chromatic_mantle_of_the_dawn
+  back       cape_of_the_black_baron + cloak_agility
+  chest      timbermaw_tunic + chest_greater_stats
+  wrist      feralheart_bands + bracer_agility_7656
+  hands      timbermaw_brawlers + gloves_greater_agility
+  waist      shifters_belt
+  legs       warbear_woolies + lesser_arcane_amalgamation_1508
+  feet       feralheart_walkers + boots_greater_agility
+  finger1    don_julios_band
+  finger2    cutthroats_signet
+  trinket1   blackhands_breadth
+  trinket2   behemoth_bones
+  main_hand  the_unstoppable_force + enchant_2h_weapon_superior_impact
+  ranged     idol_of_the_dream
+  enable_item_swap
+
+item_swap:
+  main_hand manual_crowd_pummeler + enchant_2h_weapon_superior_impact
+
+consumables:
+  flask flask_of_natural_aggression
+  food swiftstrike_steak
+  conjured demonic_rune
+  explosive ez_thro_dark_bomb
+  mh_imbue dense_weightstone
+  swap_mh_imbue dense_weightstone
+  extra juju_might, ground_scorpok_assay, goblin_sapper_charge, juju_power, rumsey_rum_black_label, dragonbreath_chili
+  elixir elixir_of_the_mongoose, elixir_of_the_phalanx, greater_mageblood_elixir, gift_of_arthas, elixir_of_minor_force, greater_arcane_elixir, elixir_of_fire_power
+  resource_pot major_mana_potion
+  offensive_pot mighty_rage_potion
+
+buffs:
+  greater_blessing_of_kings
+  greater_blessing_of_might 1
+
+party_buffs: mana_spring_totem
+
+raid_buffs:
+  arcane_intellect, prayer_of_spirit, mark_of_the_wild, power_word_fortitude
+  strength_of_earth_totem 1
+  grace_of_air_totem 1
+  windfury_totem
+  battle_shout 1
+
+debuffs:
+  judgement_of_wisdom, sunder_armor, gift_of_arthas, vindication

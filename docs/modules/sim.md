@@ -236,8 +236,13 @@ Hamstring on, Recklessness and the book ranks off) the expansion is
 restates upstream's "Subtlety Death Mark" build, with upstream's `hemo.gear.json`
 and `default.apl.json` over it. That build's toggles (Slice and Dice, Backstab,
 Expose Armor, a stealth start and the book ranks all off) leave `default.apl.json`
-unchanged. After moving `SIM_PIN`, compare both `.siml` files with their
-`presets.ts`: a change there does not show in a regenerated preset.
+unchanged. The cat druid's
+defaults are in `ui/specs/druid/feralcat/presets.ts` and `spec.ts`:
+`config/presets/feral_cat.siml` restates them, its gear rows (upstream's
+`cat.gear.siml`) and its swap set, and uses upstream's `adaptive.apl.siml`. After
+moving `SIM_PIN`, compare these `.siml` files with their TypeScript (and
+`feral_cat.siml` with `cat.gear.siml`): a change there does not show in a
+regenerated preset.
 `config/presets/prot_paladin.siml`, `config/presets/shadow_priest.siml`,
 `config/presets/enh_shaman.siml`, `config/presets/ele_shaman.siml` and
 `config/presets/balance_druid.siml` use their spec's `defaults.siml` unchanged; all
@@ -256,6 +261,7 @@ scryer sim preset fury_warrior.siml ui/specs/warrior/dps/gear_sets/bis_fury.gear
 scryer sim preset sub_rogue.siml ui/specs/rogue/dps/gear_sets/hemo/hemo.gear.json ui/specs/rogue/dps/apls/default.apl.json > sub_rogue.json
 scryer sim preset ele_shaman.siml > ele_shaman.json
 scryer sim preset balance_druid.siml > balance_druid.json
+scryer sim preset feral_cat.siml > feral_cat.json
 ```
 
 Go's JSON output varies its whitespace from run to run, so compare a
@@ -315,6 +321,7 @@ and not plate only for a class without plate); `sim_compare` and `close-calls` d
 | `sub_rogue` | `sub_rogue.siml` + upstream's `hemo.gear.json` and `default.apl.json` (Hemorrhage, Death Mark) | a one-hander in each hand | `rogue_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Darkmantle), on |
 | `ele_shaman` | shaman elemental `defaults.siml` (Lightning Bolt, Chain Lightning, Flame Shock) | two-hander, or one-hander and shield or held item | `shaman_v1` | `dps` | trinkets, main hand, off hand, totem | `t05` (The Five Thunders, the damage caster pieces), on |
 | `balance_druid` | druid balance `defaults.siml` (Moonkin Form, Eclipse) | two-hander, or one-hander and held item | `druid_v1` | `dps` | trinkets, main hand, off hand, idol | `t05` (Feralheart, the damage caster pieces), on |
+| `feral_cat` | `feral_cat.siml` (upstream's Cat build, Manual Crowd Pummeler opener) | two-hander | `druid_v1` | `dps` | trinkets, two-hander, idol | `t05` (Feralheart, the cat pieces), on |
 
 A set toggle leaves a set in or out of the items the optimizer and
 `sim_compare`'s `top_n` consider: `sets={"t05": "off"}` on the MCP tools,
@@ -738,9 +745,9 @@ data_root, with an invented rules profile and invented characters.
 
 ## Limits
 
-- Eleven specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
+- Twelve specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
   `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`,
-  `sub_rogue`, `ele_shaman`, `balance_druid`).
+  `sub_rogue`, `ele_shaman`, `balance_druid`, `feral_cat`).
   Others need a preset JSON (`scryer sim preset`) and a spec file in `config/specs/`.
 - A one-slot swap does not move between a two-hander and a one-hander with an
   off hand: placing a two-hander beside an off-hand item, or an off-hand item
@@ -846,6 +853,29 @@ data_root, with an invented rules profile and invented characters.
 - `balance_druid` sims upstream's one Balance setup (Moonkin Form, Starfire under
   Eclipse, Wrath otherwise). A Balance character without Moonkin Form is matched to
   it too, and sims in caster form.
+- `feral_cat` sims upstream's Cat build only: Shred, Rip, Rake, Ferocious Bite and
+  Shifting Power, never in Bear Form. Upstream's Hybrid and Bear builds have no
+  preset, and neither does Restoration. A Feral character without Blood Frenzy, which
+  neither of those builds takes, is not matched to the spec: on the cat's rotation
+  and gear Hybrid's talents sim 952 DPS and Bear's 921 against 1009.
+- `feral_cat` opens with a Manual Crowd Pummeler from the swap set, as the site
+  does, and changes to the simmed main hand about 30 s in. That is worth 8 DPS on the
+  preset gear, so a character without one reads that much high, and a main hand counts
+  for the rest of the fight only. The optimizer never changes the swap set.
+- `feral_cat`'s pool holds two-handers only: in Cat Form the paw takes the weapon's
+  damage per second, and the best one-hander tried with a held item sims 993 DPS on the
+  preset gear against 1034 for the best two-hander tried. EP counts neither Feral
+  Combat skill (six items in the phase 1 pool carry it) nor Wolfshead Helm's energy,
+  and the head slot is not screened: sim those with `sim_compare`.
+- **`feral_cat`'s optimized set can be about 0.5 % short.** On a pre-raid Horde set the
+  `quick` optimize (T0.5 on) ends at 1025.5 DPS, and Don Julio's Band for its Band of
+  the Cultist is 4.7 ±0.3 DPS better. Two more rings are ahead in that slot,
+  Cutthroat's Signet by 2.8 and Warden's Signet of Ferocity by 1.7. The cause is
+  the double count of attack power (the known defect below): in Cat Form both Strength
+  and Agility turn into it, and rings are not screened, so EP alone picks the ones that
+  are simmed. With the converted attack power taken out, the same run ends at 1031.0
+  with Don Julio's Band and Cutthroat's Signet on, and no single item in the pool is
+  ahead of it. Run `sim_upgrades` on an optimized cat set and take what is ahead.
 - The optimizer changes one weapon at a time. Replayed on a table of 165 simmed
   weapon pairs with weapons left out at random, that missed the best pair by more
   than 1 DPS in 6 of 2,000 cases, by 4.8 at most. It may put two copies of a
@@ -857,13 +887,13 @@ data_root, with an invented rules profile and invented characters.
   sim's GearStats, which already hold the attack power an item's Strength and
   Agility turn into; the weights of Strength and Agility count that attack power too.
   Every spec that weighs attack power (the paladins, hunters, `enh_shaman`,
-  `fury_warrior` and `sub_rogue`) therefore ranks
+  `fury_warrior`, `sub_rogue` and `feral_cat`) therefore ranks
   Strength and Agility items too high by EP: in the optimizer's shortlist for the
   slots it does not screen, in `sim_compare`'s `top_n` and in the excluded list. Simmed numbers are right; what can
   happen is that a better item is never simmed. After an optimize, `sim_upgrades`
   over the whole pool sims every item, by no shortlist, and shows what was missed.
   Taking the converted amounts out makes the pool's stats equal the item database's,
-  but measured on `quick` it moves the optimized sets both ways:
+  but measured on `quick` it moves the optimized sets both ways: `feral_cat` +5.5 DPS,
   `enh_shaman` +5.5 DPS, `fury_warrior` +5.0, `sub_rogue` +1.0, `prot_paladin` threat 0,
   `sv_hunter` -5.4, `ret_paladin` -6.6, `mm_hunter` -6.8. The fix
   waits until no spec loses by it. On `ret_paladin` the better set's items are

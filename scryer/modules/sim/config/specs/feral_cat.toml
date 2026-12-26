@@ -1,0 +1,58 @@
+# Feral Druid in Cat Form, upstream's "Cat" build (Rip and Rake kept up, Shred
+# with Shredding Attacks, Ferocious Bite from spare energy, Shifting Power for
+# energy). Upstream's "Hybrid" build has other talents and gear and is not this
+# spec. Only choices live here: what the class can equip, its races and whether
+# the spec dual wields (it does not) come from the sim's own tables (bisrun
+# tables). Slot names as in prot_paladin.toml.
+
+label = "Feral Druid (Cat)"
+preset = "feral_cat.json"
+preset_source = "feral_cat.siml"        # restates upstream's TypeScript defaults and gear; uses its adaptive.apl.siml
+# Upstream's Bear and Hybrid builds, in the same tree, have no point here.
+character = { class = "druid", spec = "feral", talent = { name = "Blood Frenzy", tree = 2, index = 14 } }
+default_rules = "druid_v1"
+default_metric = "dps"
+
+[pool]
+phase = 1
+max_req_level = 60
+min_quality = 2
+min_ilvl = 45
+# In Cat Form the paw takes the weapon's DPS and swings once a second, so a
+# two-hander's higher DPS counts in full and its slow swing costs nothing.
+main_hand = ["two_hand"]
+off_hand = []
+
+[weights]
+# The stats the site weighs for the spec (spec.ts epStats). Weapon DPS and Feral
+# Combat skill are not in EP: the main hand is screened by full sims.
+stats = ["Str", "Agi", "AP", "ArPen", "Hit", "Crit", "Haste", "Exp", "PhysDmg"]
+unit = { tps = "Str", dps = "Str" }
+
+[enchants]
+head = [1508, 1506, 2543]
+legs = [1508, 1506, 2543]
+neck = [904, 856]
+back = [7667]
+chest = [1891]
+wrist = [7656, 1885]
+hands = [8206, 2563, 931]
+feet = [1887, 8737]
+# Flat weapon damage adds to every paw swing and strike whatever the weapon's
+# speed; weapon procs come from the paw's white swings only.
+main_hand = [1896, 2646, 8215, 1900]
+
+[optimizer]
+screen_slots = ["trinket1", "main_hand", "ranged"]
+close_call_slots = ["neck", "back", "finger1", "finger2", "trinket1", "trinket2", "main_hand", "ranged"]
+seed_sets = { grovekeeper = 2115, devilsaur = 143, pvp6_warlord = 398, pvp6_field_marshal = 397, pvp6_champion = 382, pvp6_lt_commander = 381 }
+climb_set_ids = [1667, 2115, 143, 142, 398, 397, 382, 381, 185]
+
+[toggles.t05]
+label = "T0.5"
+set_id = 1667                       # Feralheart Raiment
+default = "on"
+off_seed_sets = { wildheart = 185 }
+# The cat's quarter of the 32 pieces; the others are for casting, healing and tanking.
+on_pieces.dps = ["Feralheart Cap", "Feralheart Epaulets", "Feralheart Tunic", "Feralheart Bands",
+                 "Feralheart Fists", "Feralheart Girdle", "Feralheart Trousers", "Feralheart Walkers"]
