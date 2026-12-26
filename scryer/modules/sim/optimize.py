@@ -204,6 +204,26 @@ class Context:
         g.ench = {s: e for s, e in g.ench.items() if s not in (14, 15)}
         return self.fit_ench(g)
 
+    def rehand(self, g, worn):
+        """g, made from the set worn by changing its hands, with weapon enchants
+        that suit them: one that does not fit, and all of them when the hands
+        changed kind, gives way to the spec's first that fits. A hand worn without
+        an enchant stays without; no other slot is touched."""
+        two = lambda s: bool(s.items[14]) and _two_hand(s.items[14][0])
+        changed = two(g) != two(worn)
+        had = {s for s in (14, 15) if worn.ench.get(s)}
+        ench = {s: e for s, e in g.ench.items() if s not in (14, 15)}
+        for s in (14, 15):
+            if not g.items[s] or not (had if changed else s in had):
+                continue
+            e = g.ench.get(s)
+            if changed or not e or not db().enchant_fits(e, s, g.items[s][0]):
+                e = self.default_ench(g).get(s)
+            if e:
+                ench[s] = e
+        g.ench = ench
+        return g
+
     def fit_ench(self, g):
         """g with every weapon enchant its item cannot take replaced by the
         spec's first that fits, and empty slots given theirs."""

@@ -92,8 +92,12 @@ this trinket"), start from the character, not the preset:
 - `aff_warlock` is the Affliction Wrack build only; SM/Ruin, Demonology and
   Destruction are not configured. A warlock without the Wrack talent is refused:
   passing `spec="aff_warlock"` sims its gear on the preset's Wrack talents, so
-  say that. To weigh a staff against a one-hander and off hand use
-  `sim_optimize`; `sim_compare` refuses that swap, for every spec that takes both.
+  say that.
+- A staff against a one-hander and off hand, for every spec that takes both:
+  `sim_compare` with `slot="main_hand"` and `items=["<one-hander> + <off-hand item>"]`.
+  A one-hander named alone gets the best off hand the rules allow (with `owned=true`
+  the best the character has): name the off hand the row shows. A two-hander
+  replaces a worn pair.
 - `shadow_priest` is Shadow only (Holy, Discipline and Smite are not
   configured), and needs the Mind Flay talent as the warlock needs Wrack. Spell
   penetration is its best stat per point and haste is worth about nothing: quote

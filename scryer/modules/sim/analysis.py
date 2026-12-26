@@ -1,5 +1,6 @@
 """One-off sim questions: a set's metrics, item comparisons, close calls."""
 
+from . import tables
 from . import weights as W
 from .consts import (BUDGETS, DEFAULT_TARGET, ENCOUNTERS, METRICS, PAIRED, SEED_COMPARE, SEED_SCREEN,
                      SETTLE_Z, SLOTS, SPELL_SCHOOLS)
@@ -34,46 +35,135 @@ def sim_gear(ctx, gear, iterations=10000, seed=SEED_COMPARE, target=None, metric
     return o
 
 
+def halves(alt):
+    """(key, off-hand key or None) of an alternative: an item's (id, suffix), or a
+    pair of them, a main hand and the off hand beside it."""
+    if isinstance(alt[0], (tuple, list)):
+        return tuple(alt[0]), tuple(alt[1])
+    return tuple(alt), None
+
+
+def _wears_two_hander(gear):
+    return bool(gear.items[14]) and _two_hand(gear.items[14][0])
+
+
+def placed(ctx, gear, slot, alt):
+    """(gear with alt in slot, None), or (None, why it cannot be worn).
+
+    A two-hander in the main hand empties the off hand, and a pair fills both.
+    The other slots keep their items; weapon enchants follow the hands (rehand)."""
+    key, off = halves(alt)
+    why = tables.cannot_wear(db().item(key[0]) or {}, ctx.spec, slot)
+    if why:
+        return None, why
+    g = gear.copy()
+    if slot == 14 and (off or _two_hand(key[0])):
+        if off and _two_hand(key[0]):
+            return None, "it is two-handed: no off hand goes with it"
+        g.items[15] = None
+    if slot == 15 and _wears_two_hander(gear):
+        return None, (f"the main hand, {gear.item_label(14)}, is two-handed: compare in main_hand, "
+                      "with 'one-hander + off-hand item' as the item")
+    why = ctx.limits.placing(g.items, slot, key[0])
+    if not why:
+        g.items[slot] = key
+        if off:
+            why = (tables.cannot_wear(db().item(off[0]) or {}, ctx.spec, 15)
+                   or ctx.limits.placing(g.items, 15, off[0]))
+            why = why and f"{db().name(off[0])}: {why}"
+            g.items[15] = off
+    if why:
+        return None, f"cannot be worn with the rest of the set: {why}"
+    return (ctx.rehand(g, gear) if slot in (14, 15) else g), None
+
+
+def screen_sets(ctx, gear, slot, alts, objective, iterations=1000, **enc):
+    """[(alternative, out)] best first: each in slot of gear by a short sim, one seed."""
+    named = {}
+    for i, alt in enumerate(alts):
+        g, why = placed(ctx, gear, slot, alt)
+        if not why:
+            named[str(i)] = g
+    r = ctx.run([g.job(n, iterations=iterations, seed=SEED_SCREEN, **enc) for n, g in named.items()])
+    out = [(alts[int(n)], o) for n, o in r.items() if not o["Err"]]
+    out.sort(key=lambda t: -objective.score(t[1]))
+    return out
+
+
 def screen_slot(ctx, gear, slot, tog, iterations=1000, objective=None, **enc):
     """Sim every allowed candidate for a slot in gear, one seed. [(key, out)] best first."""
     pick = {}
     for c in ctx.pool:
         if slot in c["slots"] and ctx.allowed(c, tog):
             pick.setdefault(c["id"], (c["id"], c["suffix"]))
-    named = {}
-    for key in pick.values():
-        if key == gear.items[slot]:
-            continue
-        if not ctx.fits(gear.items, slot, key[0]):
-            continue
-        named[f"{key[0]}|{key[1]}"] = gear.with_slot(slot, key)
-    jobs = [g.job(n, iterations=iterations, seed=SEED_SCREEN, **enc) for n, g in named.items()]
-    r = ctx.run(jobs)
-    out = [(tuple(int(x) for x in n.split("|")), o) for n, o in r.items() if not o["Err"]]
-    out.sort(key=lambda t: -objective.score(t[1]))
+    return screen_sets(ctx, gear, slot, [k for k in pick.values() if k != gear.items[slot]],
+                       objective, iterations, **enc)
+
+
+def with_off_hands(ctx, gear, alts, objective, tog, offs=None, **enc):
+    """alts for the main hand, each one-hander paired with an off hand when gear
+    wears a two-hander and the spec takes either: a one-hander alone would be
+    weighed with an empty hand. The off hand is the best that fits of offs
+    (default: the items the rules allow), by a short sim beside the first
+    one-hander. One with nothing to go beside it stays alone."""
+    if not ctx.mixed or not _wears_two_hander(gear):
+        return list(alts)
+    alone = [a for a in alts if not halves(a)[1] and not _two_hand(halves(a)[0][0])
+             and placed(ctx, gear, 14, a)[1] is None]
+    if not alone:
+        return list(alts)
+    if offs is None:
+        offs = list({c["id"]: (c["id"], c["suffix"]) for c in reversed(ctx.pool)
+                     if 15 in c["slots"] and ctx.allowed(c, tog)}.values())
+    ranked = [halves(p)[1] for p, _ in
+              screen_sets(ctx, gear, 14, [(tuple(alone[0]), k) for k in offs], objective, **enc)]
+    out = []
+    for a in alts:
+        pairs = ((tuple(a), k) for k in ranked) if a in alone else ()
+        out.append(next((p for p in pairs if placed(ctx, gear, 14, p)[1] is None), a))
     return out
 
 
-def top_candidates(ctx, gear, slot, n, objective, tog, **enc):
-    """The n most promising alternatives: a full-sim screen for the spec's screen
-    slots and their pairs, EP otherwise."""
+def ep_vectors(ctx, gear, objective, **enc):
+    """The EP vectors a slot's candidates are picked by: the stat weights at gear
+    and, where a rating is worth more below its cap, those with it (below_caps):
+    a hit item would else be missed for the slot that holds the set's hit."""
+    q, sd = BUDGETS["quick"], ctx.sd["weights"]
+
+    def weigh(stats, bonus=None):
+        return W.for_ep(gear, ctx.base, ctx.race, stats, objective.metric, sd["unit"],
+                        target=q["weight_target"] * (3 if bonus else 1), iterations=q["weight_iters"],
+                        extra={**enc, "bonus": bonus} if bonus else enc, talents=ctx.talents)
+
+    r = weigh(sd["stats"])
+    low, _ = W.below_caps(r, sd["stats"], objective.metric, weigh)
+    return [W.ep_vector(w, objective.metric) for w in (r["w"], low) if w]
+
+
+def top_candidates(ctx, gear, slot, n, objective, tog, vecs=None, **enc):
+    """The most promising alternatives, at most n of each list: a full-sim screen
+    for the spec's screen slots and their pairs (a main hand of each kind when the
+    spec takes both), else EP at the gear and EP below its caps. vecs: ep_vectors'
+    result, when already measured."""
     screened = ctx.sd["screen_slots"]
     if slot in screened or PAIRED.get(slot) in screened:
-        return [k for k, _ in screen_slot(ctx, gear, slot, tog, objective=objective, **enc)[:n]]
-    q = BUDGETS["quick"]
-    w = W.for_ep(gear, ctx.base, ctx.race, ctx.sd["weights"]["stats"], objective.metric,
-                 ctx.sd["weights"]["unit"], target=q["weight_target"], iterations=q["weight_iters"],
-                 extra=enc, talents=ctx.talents)["w"]
-    vec = W.ep_vector(w, objective.metric)
-    best = {}
-    for c in ctx.pool:
-        if slot in c["slots"] and ctx.allowed(c, tog) and (c["id"], c["suffix"]) != gear.items[slot]:
-            e = W.ep(c, vec)
-            if c["id"] not in best or e > best[c["id"]][0]:
-                best[c["id"]] = (e, (c["id"], c["suffix"]))
-    ranked = [k for _, k in sorted(best.values(), key=lambda t: -t[0])
-              if ctx.fits(gear.items, slot, k[0])]
-    return ranked[:n]
+        keys = [k for k, _ in screen_slot(ctx, gear, slot, tog, objective=objective, **enc)]
+        if slot != 14 or not ctx.mixed:
+            return keys[:n]
+        both = [k for two in (True, False) for k in [k for k in keys if _two_hand(k[0]) == two][:n]]
+        return with_off_hands(ctx, gear, both, objective, tog, **enc)
+    out = []
+    for vec in vecs or ep_vectors(ctx, gear, objective, **enc):
+        best = {}
+        for c in ctx.pool:
+            if slot in c["slots"] and ctx.allowed(c, tog) and (c["id"], c["suffix"]) != gear.items[slot]:
+                e = W.ep(c, vec)
+                if c["id"] not in best or e > best[c["id"]][0]:
+                    best[c["id"]] = (e, (c["id"], c["suffix"]))
+        ranked = [k for _, k in sorted(best.values(), key=lambda t: -t[0])
+                  if ctx.fits(gear.items, slot, k[0])]
+        out += [k for k in ranked[:n] if k not in out]
+    return out
 
 
 def verdict(diff, se, mean_row, mean_base, margin_pct, lower_better):
@@ -108,9 +198,10 @@ def ranking_info(r, to_baseline=True):
 
 
 def compare(ctx, gear, slot, alts, objective, target=DEFAULT_TARGET, iterations=None,
-            seed=SEED_COMPARE, **enc):
-    """Swap each alternative into slot and rank it against the current gear on
-    upstream's Batch ranking at common seeds.
+            seed=SEED_COMPARE, keep=None, **enc):
+    """Swap each alternative (placed) into slot and rank it against the current gear
+    on upstream's Batch ranking at common seeds. keep: only the best that many rows
+    are returned.
 
     target: Target ± in percent of the mean; iterations instead: a fixed count.
     DPS and TPS rank to the baseline (rank_to_baseline): the current gear runs
@@ -125,43 +216,53 @@ def compare(ctx, gear, slot, alts, objective, target=DEFAULT_TARGET, iterations=
     if iterations:
         target = None
     skipped, named = [], {}
-    for key in alts:
-        key = tuple(key)
-        if key == gear.items[slot]:
-            skipped.append({"id": key[0], "name": db().name(key[0]),
-                            "why": f"already worn in {SLOTS[slot]}"})
+
+    def skip(alt, why):
+        key, off = halves(alt)
+        skipped.append({"id": key[0], "why": why,
+                        "name": db().name(key[0]) + (f" + {db().name(off[0])}" if off else "")})
+
+    for alt in alts:
+        key, off = halves(alt)
+        if key == gear.items[slot] and off in (None, gear.items[15]):
+            skip(alt, f"already worn in {SLOTS[slot]}")
             continue
-        why = ctx.limits.placing(gear.items, slot, key[0])
+        g, why = placed(ctx, gear, slot, alt)
         if why:
-            skipped.append({"id": key[0], "name": db().name(key[0]),
-                            "why": f"cannot be worn with the rest of the set: {why}"})
+            skip(alt, why)
             continue
-        named[f"{key[0]}|{key[1]}"] = (key, gear.with_slot(slot, key))
+        named["|".join(map(str, key + (off or ())))] = (alt, g)
     m = objective.metric
     to_base = m in TO_BASELINE
     r = ctx.bulk(gear.job("base", **enc), [g.job(n, **enc) for n, (_, g) in named.items()], m,
                  rank_to_baseline=to_base, top_results=0, target=target, iterations=iterations,
                  seed=seed)
     for s in r.get("Skipped") or []:
-        key = named[s["Name"]][0]
-        skipped.append({"id": key[0], "name": db().name(key[0]), "why": s["Err"][:120]})
+        skip(named[s["Name"]][0], s["Err"][:120])
     b = r["Baseline"]["Metrics"]
     margin = target or DEFAULT_TARGET
     rows = []
     for row in r["Rows"]:
-        key = named[row["Name"]][0]
+        alt, g = named[row["Name"]]
+        key, off = halves(alt)
         rm = row["Metrics"]
-        rows.append({"id": key[0], "suffix": key[1], "name": db().name(key[0]),
+        name, source = db().name(key[0]), db().sources(key[0], ctx.rules.faction)
+        if off:
+            name += f" + {db().name(off[0])}"
+            source += f" + {db().sources(off[0], ctx.rules.faction)}"
+        elif slot == 14 and _wears_two_hander(gear) and not g.items[15] and not _two_hand(key[0]):
+            name += " (off hand empty)"
+        rows.append({"id": key[0], "suffix": key[1], "off_id": off and off[0], "name": name,
                      "delta": rm[m]["Diff"], "noise": rm[m]["DiffSe"],
                      "deltas": {mm: rm[mm]["Diff"] for mm in METRICS},
                      "noises": {mm: rm[mm]["DiffSe"] for mm in METRICS},
                      "iterations": row["Iterations"], "tie_group": row["TieGroup"],
                      "verdict": verdict(rm[m]["Diff"], rm[m]["DiffSe"], rm[m]["Mean"], b[m]["Mean"],
                                         margin, objective.lower_better),
-                     "source": db().sources(key[0], ctx.rules.faction)})
+                     "source": source})
     base = {mm: b[mm]["Mean"] for mm in METRICS}
     return {"slot": SLOTS[slot], "current": gear.item_label(slot), "metric": m,
-            "base": base, "rows": rows, "skipped": skipped,
+            "base": base, "rows": rows[:keep], "simmed": len(rows), "skipped": skipped,
             "ranking": ranking_info(r, to_base)}
 
 
@@ -216,7 +317,7 @@ def upgrade_candidates(ctx, gear, tog, slots=None, source=None, ep_vec=None):
             g = gear.copy()
             g.items = items
             if s == 14 and gear.items[14] and not two_worn and _two_hand(c["id"]) and gear.ench.get(14):
-                ctx.other_hands(g)
+                ctx.rehand(g, gear)
             sets.append({"key": key, "slot": s, "gear": g})
     return sets, len(best)
 
@@ -284,10 +385,11 @@ def close_calls(ctx, gear, objective, tog, slots=None, n=4, target=DEFAULT_TARGE
     """Per slot (default: the spec's close_call_slots), the best alternatives and
     how far behind the current item they are."""
     out = []
+    vecs = ep_vectors(ctx, gear, objective, **enc)
     for s in ctx.sd["close_call_slots"] if slots is None else slots:
         if not gear.items[s]:
             continue
-        alts = top_candidates(ctx, gear, s, n, objective, tog, **enc)
+        alts = top_candidates(ctx, gear, s, n, objective, tog, vecs, **enc)
         out.append(compare(ctx, gear, s, alts, objective, target=target, iterations=iterations,
-                           **enc))
+                           keep=n, **enc))
     return out

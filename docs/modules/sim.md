@@ -342,7 +342,19 @@ tools say so and how to make one.
   standard error of its mean, the iterations run and the ± reached; a run that
   stops at the cap says the target was not reached.
 - `sim_compare` and `close-calls` rank each alternative against the current
-  item on the sim's own Batch ranking (see Ranking).
+  item on the sim's own Batch ranking (see Ranking). The lists they pick
+  themselves (`top_n`, close-calls) can hold more candidates than rows: all are
+  simmed, the best are shown.
+- Hands change as a whole in `sim_compare` and `close-calls`. A two-hander in `main_hand`
+  empties the off hand. `"<one-hander> + <off-hand item>"` in `items` puts a
+  pair in. For the specs that take both kinds, a one-hander named alone against a
+  worn two-hander gets an off hand beside it: the best the rules allow by a short sim,
+  or with `owned` the best the character has stored. The new weapons carry
+  the spec's first enchants that fit, if the worn ones are enchanted. An off-hand
+  item alone against a worn two-hander is not simmed: name the pair.
+- An item named in `items` is simmed only if the class can wear it in that slot,
+  by the sim's own class rules; it is listed as not simmed otherwise. A weapon
+  kind that the class can use and the spec's pool leaves out is simmed.
 - `sim_weights` runs the sim's own stat weights (see Stat weights).
 - The MCP server runs these tools in worker threads (the `mcp` package calls
   a plain function through `anyio.to_thread.run_sync`; source-read), so a
@@ -504,9 +516,11 @@ point over both sides.
   second list: `enh_shaman` 1033.3 and 1055.8 DPS, `ret_paladin` 928.0 and 946.2,
   `mm_hunter` 1011.2 and 1024.6, `sv_hunter` 1076.1 and 1080.2 (±0.5 each);
   `shadow_priest` and `prot_paladin` (TPS) the same, for 6 to 45 s more.
-  `sim_compare`'s `top_n` and close-calls do not do this: on gear at the cap
-  their EP lists can leave out a hit item that would replace a worn one, which
-  `sim_upgrades`, simming every item, does not.
+  `sim_compare`'s `top_n` and close-calls pick their EP candidates from both
+  lists too, so an item with hit is tried where the worn one holds the set's hit.
+  Measured on the optimized `ret_paladin` set: the best neck, cloak and ring to
+  replace the worn ones come from the second list, 8 to 11 DPS ahead of the best of
+  the first.
 
 Measured on a 12-thread desktop, prot preset, 18 stats:
 

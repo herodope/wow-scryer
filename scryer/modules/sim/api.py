@@ -452,17 +452,23 @@ def compare_items(gear, slot, items=None, top_n=None, metric=None, iterations=No
                 + (f" (stored: {C.owned_source(prof)})" if stored else
                    ": no bags or bank are stored. In game (ScryerSnapshot addon): /snapshot, at "
                    "an open bank for the bank, then /reload"))
-    if items:
-        for q in items:
-            iid = db().resolve(q)
-            if (iid, 0) not in alts:
-                alts.append((iid, 0))
-    elif not owned:
-        alts = analysis.top_candidates(ctx, g, s, int(top_n or 5), obj, tog, **enc)
+    keep = None
+    for q in items or []:
+        alt = _alternative(q, s)
+        if alt not in alts:
+            alts.append(alt)
+    if not items and not owned:
+        keep = int(top_n or 5)
+        alts = analysis.top_candidates(ctx, g, s, keep, obj, tog, **enc)
+    elif s == 14:
+        # A character's own one-handers go beside its own off-hand items.
+        offs = C.owned(prof, 15, ctx.spec)[0] if owned else None
+        alts = analysis.with_off_hands(ctx, g, alts, obj, tog, offs, **enc)
     t, its = _precision(target, iterations)
-    r = analysis.compare(ctx, g, s, alts, obj, target=t, iterations=None if t else its, **enc)
+    r = analysis.compare(ctx, g, s, alts, obj, target=t, iterations=None if t else its, keep=keep,
+                         **enc)
     mu = obj.metric.upper()
-    rows = [[x["name"], x["id"], delta_pm(x['delta'], x['noise']), x["verdict"],
+    rows = [[x["name"], f"{x['id']} + {x['off_id']}" if x["off_id"] else x["id"], delta_pm(x['delta'], x['noise']), x["verdict"],
              x["tie_group"], x["iterations"],
              *(signed(x["deltas"][m]) for m in METRICS if m != obj.metric), x["source"]]
             for x in r["rows"]]
@@ -475,6 +481,12 @@ def compare_items(gear, slot, items=None, top_n=None, metric=None, iterations=No
                  + [f"Δ{m}" for m in other] + ["Source"], rows)]
     if r["skipped"]:
         out.append("\nNot simmed: " + "; ".join(f"{x['name']} ({x['why']})" for x in r["skipped"]))
+    if len(r["rows"]) < r["simmed"]:
+        out.append(f"\nThe best {len(r['rows'])} of {r['simmed']} candidates simmed.")
+    if any(x["off_id"] for x in r["rows"]) and g.items[14] and not g.items[15]:
+        out.append("\nA one-hander is simmed as a pair with an off hand, against the worn two-hander: the "
+                   "one named with it, else the best " + ("the character owns" if owned else "the rules allow")
+                   + " by a short sim.")
     if owned:
         out.append(f"\nOwned: {len(alts)} stored bag and bank items fit {SLOTS[s]} for {ctx.spec} "
                    f"(stored: {C.owned_source(prof)})."
@@ -482,6 +494,17 @@ def compare_items(gear, slot, items=None, top_n=None, metric=None, iterations=No
                       if missing else ""))
     out.append("\n" + ranking_note(r["ranking"], mu, obj.lower_better))
     return "\n".join(out)
+
+
+def _alternative(text, slot):
+    """An item name or id as (id, suffix); 'main hand + off hand' as the two."""
+    parts = [p.strip() for p in str(text).split(" + ")]
+    keys = [(db().resolve(p), 0) for p in parts]
+    if len(keys) == 1:
+        return keys[0]
+    if len(keys) > 2 or slot != 14:
+        raise ValueError(f"{text!r}: 'one-hander + off-hand item' names a pair for the slot main_hand")
+    return tuple(keys)
 
 
 def ranking_note(ri, mu, lower_better):

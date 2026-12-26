@@ -1263,6 +1263,129 @@ class HarnessTest(TempRoot):
 
 
 @unittest.skipUnless(HAVE_SIM, "no built sim in the user's data_root")
+class CompareTest(TempRoot):
+    """What sim_compare and close-calls put against the worn gear."""
+
+    real_sim = True
+    _ctx = None     # made once: its pool takes a while
+
+    def setUp(self):
+        super().setUp()
+        from scryer.modules.sim import analysis, api
+        from scryer.modules.sim.gear import Gear
+        self.a = analysis
+        cls = CompareTest
+        cls._ctx = cls._ctx or api.context("aff_warlock", "test_rules", log=lambda m: None)
+        self.ctx = cls._ctx
+        self.addCleanup(self.ctx.__dict__.pop, "run", None)
+        self.staff = Gear.from_preset(self.ctx.base)
+        self.assertEqual(self.staff.items[14], (CHARGE, 0))
+
+    def score_by_id(self, value):
+        """Made-up sims: value(item ids of the job) is a set's DPS."""
+        self.ctx.run = lambda jobs, **kw: {j["name"]: {"Err": "", "Dps": float(value({i["id"] for i in j["items"]}))}
+                                           for j in jobs}
+
+    def test_what_a_class_cannot_wear(self):
+        from scryer.modules.sim.simdb import db
+        from scryer.modules.sim.tables import cannot_wear
+        why = lambda iid, spec, slot: cannot_wear(db().item(iid), spec, slot)
+        self.assertEqual(why(GREATHELM, "aff_warlock", 0), "a Warlock cannot wear it")
+        self.assertEqual(why(HOTS, "aff_warlock", 0), "it goes in trinket1 or trinket2")
+        self.assertEqual(why(PREMIER_CHAIN_HEAD, "enh_shaman", 0), "a Shaman cannot wear it")
+        self.assertIsNone(why(PREMIER_CHAIN_HEAD, "mm_hunter", 0))
+        # The spec's pool holds two-handers only; the class can still try a shield.
+        self.assertIsNone(why(SHIELD, "ret_paladin", 15))
+        g, reason = self.a.placed(self.ctx, self.staff, 0, (GREATHELM, 0))
+        self.assertEqual((g, reason), (None, "a Warlock cannot wear it"))
+
+    def test_hands_change_as_a_whole(self):
+        from scryer.modules.sim.simdb import db
+        pair, why = self.a.placed(self.ctx, self.staff, 14, ((DAGGER, 0), (TOME, 0)))
+        self.assertIsNone(why)
+        self.assertEqual(pair.items[14:16], [(DAGGER, 0), (TOME, 0)])
+        for s in (14, 15):
+            self.assertTrue(db().enchant_fits(pair.ench[s], s, pair.items[s][0]))
+        back, why = self.a.placed(self.ctx, pair, 14, (CHARGE, 0))
+        self.assertIsNone(why)
+        self.assertEqual((back.items[14:16], back.ench.get(15)), ([(CHARGE, 0), None], None))
+        self.assertEqual(back.ench[14], self.ctx.default_ench(back)[14])
+        for alt, slot, text in ((((CHARGE, 0), (TOME, 0)), 14, "no off hand goes with it"),
+                                ((TOME, 0), 15, "compare in main_hand"),
+                                (((DAGGER, 0), (SHIELD, 0)), 14, "a Warlock cannot wear it"),
+                                ((TOME, 0), 14, "it goes in off_hand")):
+            g, why = self.a.placed(self.ctx, self.staff, slot, alt)
+            self.assertIsNone(g)
+            self.assertIn(text, why)
+
+    def test_new_hands_enchant_no_other_slot(self):
+        from scryer.modules.sim.optimize import _two_hand
+        pair, _ = self.a.placed(self.ctx, self.staff, 14, ((DAGGER, 0), (TOME, 0)))
+        self.assertIn(0, pair.ench)
+        del pair.ench[0]                                # a character with no head enchant
+        sets, _ = self.a.upgrade_candidates(self.ctx, pair, self.ctx.toggles(None), slots=[14])
+        two = [x["gear"] for x in sets if _two_hand(x["key"][0])]
+        self.assertTrue(two)
+        for g in [*two, self.a.placed(self.ctx, pair, 14, (CHARGE, 0))[0]]:
+            self.assertNotIn(0, g.ench)
+            self.assertIn(14, g.ench)
+        del pair.ench[14], pair.ench[15]                # nor one on its weapons
+        self.assertNotIn(14, self.a.placed(self.ctx, pair, 14, (CHARGE, 0))[0].ench)
+
+    def test_a_one_hander_gets_an_off_hand(self):
+        obj, tog = parse("dps"), self.ctx.toggles(None)
+        other = next(c["id"] for c in self.ctx.pool if 15 in c["slots"] and c["id"] != TOME)
+        self.score_by_id(lambda ids: 9 * (TOME in ids) + 5 * (other in ids))
+        pair = lambda *a, **k: self.a.with_off_hands(self.ctx, self.staff, a, obj, tog, **k)
+        staff, named = (STAFF, 0), ((DAGGER, 0), (other, 0))
+        self.assertEqual(pair((DAGGER, 0), staff, named, offs=[(other, 0), (TOME, 0)]),
+                         [((DAGGER, 0), (TOME, 0)), staff, named])
+        self.assertEqual(pair((DAGGER, 0), offs=[]), [(DAGGER, 0)])
+        # Beside a worn off hand a one-hander takes the main hand alone.
+        worn, _ = self.a.placed(self.ctx, self.staff, 14, named)
+        self.assertEqual(self.a.with_off_hands(self.ctx, worn, [(DAGGER, 0)], obj, tog), [(DAGGER, 0)])
+
+    def test_the_best_weapons_of_both_kinds(self):
+        from scryer.modules.sim.optimize import _two_hand
+        self.score_by_id(lambda ids: sum(ids) % 1009)
+        obj, tog = parse("dps"), self.ctx.toggles(None)
+        pair, _ = self.a.placed(self.ctx, self.staff, 14, ((DAGGER, 0), (TOME, 0)))
+        for g, offs in ((self.staff, 3), (pair, 0)):
+            alts = self.a.top_candidates(self.ctx, g, 14, 3, obj, tog)
+            self.assertEqual(sum(_two_hand(self.a.halves(x)[0][0]) for x in alts), 3)
+            self.assertEqual((len(alts), sum(self.a.halves(x)[1] is not None for x in alts)), (6, offs))
+
+    def test_a_hit_item_is_a_candidate_at_the_cap(self):
+        obj, tog = parse("dps"), self.ctx.toggles(None)
+        at_cap = [0.0] * 39
+        at_cap[5] = 1.0                                 # spell damage; hit is worth nothing at the cap
+        below = [*at_cap]
+        below[17] = 50.0
+        one, two = (self.a.top_candidates(self.ctx, self.staff, 1, 4, obj, tog, v)
+                    for v in ([at_cap], [at_cap, below]))
+        hit = lambda keys: max(self.ctx.cand(k)["st"][17] for k in keys)
+        self.assertEqual(two[:4], one)
+        self.assertGreater(hit(two), hit(one))
+        self.assertLessEqual(len(two), 8)
+
+    def test_compare_text(self):
+        from scryer.modules.sim import api
+        text = api.compare_items("preset", "main_hand", [f"{DAGGER} + {TOME}", str(STAFF), str(FLURRY_AXE)],
+                                 iterations=100, spec="aff_warlock", rules="test_rules")
+        self.assertRegex(text, rf"\| Witchblade \+ Book of the Dead \| {DAGGER} \+ {TOME} \| ")
+        self.assertIn("Not simmed: Flurry Axe (a Warlock cannot wear it)", text)
+        self.assertIn("simmed as a pair with an off hand", text)
+        with self.assertRaisesRegex(ValueError, "for the slot main_hand"):
+            api.compare_items("preset", "head", [f"{DAGGER} + {TOME}"], spec="aff_warlock", rules="test_rules")
+
+    def test_only_the_best_rows_are_kept(self):
+        alts = [(c["id"], c["suffix"]) for c in self.ctx.pool if 1 in c["slots"]][:4]
+        r = self.a.compare(self.ctx, self.staff, 1, alts, parse("dps"), iterations=100, keep=2)
+        self.assertEqual((len(r["rows"]), r["simmed"] + len(r["skipped"])), (2, 4))
+        self.assertGreaterEqual(r["rows"][0]["delta"], r["rows"][1]["delta"])
+
+
+@unittest.skipUnless(HAVE_SIM, "no built sim in the user's data_root")
 class FinishTest(TempRoot):
     """The optimizer's finishing pass, on made-up scores: no fight is simmed."""
 

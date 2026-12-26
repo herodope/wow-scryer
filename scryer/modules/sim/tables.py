@@ -16,7 +16,7 @@ import subprocess
 import tomllib
 
 from . import harness
-from .consts import (HAND_MAIN, HAND_OFF, HAND_ONE, HAND_TWO, ITEM_TYPE_SLOTS, WT_OFF_HAND,
+from .consts import (HAND_MAIN, HAND_OFF, HAND_ONE, HAND_TWO, ITEM_TYPE_SLOTS, SLOTS, WT_OFF_HAND,
                      WT_SHIELD)
 from .paths import CONFIG_DIR, PRESETS_DIR, current
 
@@ -88,12 +88,13 @@ def new_in_forever(class_name, race):
     return race not in _classic.get(class_name, [])
 
 
-def slots_for(it, spec):
+def slots_for(it, spec, any_hands=False):
     """The slots a db.json item fits for this spec, or [].
 
     The class rules are upstream's; the spec file's pool.main_hand and
     pool.off_hand say which of them the spec fills (one_hand, two_hand; shield,
-    held, one_hand). Class-restricted items of another class fit nowhere.
+    held, one_hand). any_hands: every hand the class can fill instead.
+    Class-restricted items of another class fit nowhere.
     """
     from . import specs
     sd = specs.load()[spec]
@@ -112,6 +113,8 @@ def slots_for(it, spec):
             return []
         hand = it.get("handType", 0)
         mh, oh = sd["pool"]["main_hand"], sd["pool"]["off_hand"]
+        if any_hands:
+            mh, oh = ("one_hand", "two_hand"), ("shield", "held", "one_hand")
         if wt == WT_SHIELD:
             return [15] if "shield" in oh else []
         if wt == WT_OFF_HAND:
@@ -130,3 +133,14 @@ def slots_for(it, spec):
         armor = caps["armor"]
         return ITEM_TYPE_SLOTS[t] if armor and armor[0] >= it.get("armorType", 0) else []
     return []
+
+
+def cannot_wear(it, spec, slot):
+    """Why the spec's class cannot wear a db.json item in this slot, or None.
+    The spec's own choice of hands does not count: a class may try a weapon its
+    spec's pool leaves out."""
+    fits = slots_for(it, spec, any_hands=True)
+    if slot in fits:
+        return None
+    who = player(spec)["className"].removeprefix("Class")
+    return f"it goes in {' or '.join(SLOTS[s] for s in fits)}" if fits else f"a {who} cannot wear it"

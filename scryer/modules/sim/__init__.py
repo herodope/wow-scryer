@@ -138,11 +138,13 @@ def register(host):
         "per row, the other metrics' deltas and each item's source. Runs to a Target ± (target, "
         "percent of the mean, default 0.1; cap 40000 iterations per row); iterations alone runs "
         "that fixed count. DPS/TPS rows stop once settled (seconds); DTPS/TMI rows run together "
-        "with no early stop (about 40 s for five items). Give items (names or ids), top_n (best "
-        "allowed under the rules "
+        "with no early stop (about 40 s for five items). Give items (names or ids; in main_hand "
+        "also 'one-hander + off-hand item' as one entry), top_n (best allowed under the rules "
         "profile: a full-sim screen for the spec's proc slots such as trinkets and weapons, EP "
         "otherwise), or owned=true with gear='character:<name>' to try the items in that "
         "character's stored bags and bank that fit the slot (rules do not filter owned items). "
+        "A two-hander replaces a worn pair; against a worn two-hander a one-hander is simmed "
+        "with an off hand. Items the class cannot wear are listed as not simmed. "
         "Slot: head, neck, ..., finger1, finger2, trinket1, trinket2, main_hand, off_hand, ranged "
         "(libram, idol, totem, wand, bow, gun also name ranged). metric defaults to the spec's. "
         "sets: the spec's set toggles for top_n, e.g. {\"t05\": \"off\"} (sim_status lists "
@@ -292,7 +294,7 @@ def add_cli(sub, ctx):
     q = add("compare", "compare items in one slot")
     q.add_argument("--gear", required=True)
     q.add_argument("--slot", required=True)
-    q.add_argument("--items")
+    q.add_argument("--items", help="names or ids, comma-separated; 'one-hander + off-hand item' is a pair")
     q.add_argument("--top-n", type=int)
     q.add_argument("--metric", help="default: the spec's default_metric")
     _precision_args(q)
