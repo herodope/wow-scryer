@@ -10,7 +10,7 @@
        "items": [
         {
          "id": 280455,
-         "enchant": 2544
+         "enchant": 2543
         },
         {
          "id": 278495,
@@ -39,7 +39,7 @@
         },
         {
          "id": 278520,
-         "enchant": 2544
+         "enchant": 2543
         },
         {
          "id": 280452,
@@ -70,7 +70,11 @@
       "consumables": {
        "flaskId": 13512,
        "foodId": 13933,
+       "explosiveId": 277499,
        "mhImbueId": 20750,
+       "extraIds": [
+        277493
+       ],
        "elixirIds": [
         13454,
         250348,

@@ -20,10 +20,11 @@
          "id": 278946
         },
         {
-         "id": 278270
+         "id": 278270,
+         "enchant": 804
         },
         {
-         "id": 278236,
+         "id": 278541,
          "enchant": 8492
         },
         {
@@ -46,10 +47,10 @@
          "enchant": 8492
         },
         {
-         "id": 275982
+         "id": 278981
         },
         {
-         "id": 278981
+         "id": 275982
         },
         {
          "id": 272438
@@ -105,6 +106,39 @@
        "prepullActions": [
         {
          "action": {
+          "condition": {
+           "targetIsMobType": {
+            "mobType": "MobTypeElemental"
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "itemId": 250954
+           }
+          }
+         },
+         "doAtValue": {
+          "const": {
+           "val": "-120s"
+          }
+         }
+        },
+        {
+         "action": {
+          "castSpell": {
+           "spellId": {
+            "spellId": 15473
+           }
+          }
+         },
+         "doAtValue": {
+          "const": {
+           "val": "-60s"
+          }
+         }
+        },
+        {
+         "action": {
           "castSpell": {
            "spellId": {
             "itemId": 13937
@@ -156,77 +190,9 @@
        "priorityList": [
         {
          "action": {
-          "condition": {
-           "not": {
-            "val": {
-             "auraIsActive": {
-              "auraId": {
-               "spellId": 15473
-              }
-             }
-            }
-           }
-          },
-          "castSpell": {
-           "spellId": {
-            "spellId": 15473
-           }
-          }
-         }
-        },
-        {
-         "action": {
-          "condition": {
-           "variableRef": {
-            "name": "Dark Sac"
-           }
-          },
-          "castSpell": {
-           "spellId": {
-            "spellId": 1277328,
-            "rank": 5
-           }
-          }
-         }
-        },
-        {
-         "action": {
-          "condition": {
-           "variableRef": {
-            "name": "Night Elf"
-           }
-          },
-          "castSpell": {
-           "spellId": {
-            "spellId": 1259799
-           }
-          }
-         }
-        },
-        {
-         "action": {
-          "condition": {
-           "variableRef": {
-            "name": "Gnome"
-           }
-          },
-          "castSpell": {
-           "spellId": {
-            "spellId": 1259823
-           }
-          }
-         }
-        },
-        {
-         "action": {
           "groupReference": {
            "groupName": "Cooldowns"
           }
-         }
-        },
-        {
-         "action": {
-          "autocastOtherCooldowns": {}
          }
         },
         {
@@ -262,6 +228,22 @@
            "spellId": {
             "spellId": 19280,
             "rank": 6
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "multidot": {
+           "spellId": {
+            "spellId": 10894,
+            "rank": 8
+           },
+           "maxDots": 5,
+           "maxOverlap": {
+            "const": {
+             "val": "0ms"
+            }
            }
           }
          }
@@ -426,6 +408,49 @@
          "actions": [
           {
            "action": {
+            "condition": {
+             "variableRef": {
+              "name": "Gnome"
+             }
+            },
+            "castSpell": {
+             "spellId": {
+              "spellId": 1259823
+             }
+            }
+           }
+          },
+          {
+           "action": {
+            "condition": {
+             "variableRef": {
+              "name": "Night Elf"
+             }
+            },
+            "castSpell": {
+             "spellId": {
+              "spellId": 1259799
+             }
+            }
+           }
+          },
+          {
+           "action": {
+            "condition": {
+             "variableRef": {
+              "name": "Undead"
+             }
+            },
+            "castSpell": {
+             "spellId": {
+              "spellId": 1277328,
+              "rank": 5
+             }
+            }
+           }
+          },
+          {
+           "action": {
             "castSpell": {
              "spellId": {
               "itemId": 272438
@@ -441,166 +466,87 @@
              }
             }
            }
+          },
+          {
+           "action": {
+            "condition": {
+             "variableRef": {
+              "name": "Mana Potion"
+             }
+            },
+            "castSpell": {
+             "spellId": {
+              "itemId": 13444
+             }
+            }
+           }
+          },
+          {
+           "action": {
+            "condition": {
+             "variableRef": {
+              "name": "Elemental Potion"
+             }
+            },
+            "castSpell": {
+             "spellId": {
+              "itemId": 250954
+             }
+            }
+           }
+          },
+          {
+           "action": {
+            "condition": {
+             "variableRef": {
+              "name": "Spellblasting Potion"
+             }
+            },
+            "castSpell": {
+             "spellId": {
+              "itemId": 250937
+             }
+            }
+           }
+          },
+          {
+           "action": {
+            "autocastOtherCooldowns": {}
+           }
           }
          ]
         }
        ],
        "valueVariables": [
         {
-         "name": "Dark Sac",
-         "value": {
-          "cmp": {
-           "op": "OpLe",
-           "lhs": {
-            "currentMana": {}
-           },
-           "rhs": {
-            "const": {
-             "val": "2000"
-            }
-           }
-          }
-         }
-        },
-        {
-         "name": "Inner Focus Rules",
+         "name": "Elemental Potion",
          "value": {
           "and": {
            "vals": [
             {
-             "not": {
-              "val": {
-               "spellIsReady": {
-                "spellId": {
-                 "spellId": 10947,
-                 "rank": 9
-                }
-               }
-              }
+             "targetIsMobType": {
+              "mobType": "MobTypeElemental"
+             }
+            },
+            {
+             "auraIsInactive": {
+              "auraId": {
+               "spellId": 1252558
+              },
+              "includeReactionTime": true
              }
             },
             {
              "cmp": {
               "op": "OpGe",
               "lhs": {
-               "currentTime": {}
+               "remainingTime": {}
               },
               "rhs": {
                "const": {
-                "val": "4.5s"
+                "val": "15s"
                }
               }
-             }
-            }
-           ]
-          }
-         }
-        },
-        {
-         "name": "SWP Refresh",
-         "value": {
-          "not": {
-           "val": {
-            "dotIsActive": {
-             "spellId": {
-              "spellId": 10894,
-              "rank": 8
-             }
-            }
-           }
-          }
-         }
-        },
-        {
-         "name": "Troll",
-         "value": {
-          "spellIsKnown": {
-           "spellId": {
-            "spellId": 19312,
-            "rank": 6
-           }
-          }
-         }
-        },
-        {
-         "name": "Night Elf",
-         "value": {
-          "and": {
-           "vals": [
-            {
-             "spellIsKnown": {
-              "spellId": {
-               "spellId": 1259799
-              }
-             }
-            },
-            {
-             "and": {
-              "vals": [
-               {
-                "gcdIsReady": {}
-               },
-               {
-                "cmp": {
-                 "op": "OpGe",
-                 "lhs": {
-                  "dotRemainingTime": {
-                   "spellId": {
-                    "spellId": 10894,
-                    "rank": 8
-                   }
-                  }
-                 },
-                 "rhs": {
-                  "const": {
-                   "val": "10s"
-                  }
-                 }
-                }
-               },
-               {
-                "or": {
-                 "vals": [
-                  {
-                   "cmp": {
-                    "op": "OpGe",
-                    "lhs": {
-                     "dotRemainingTime": {
-                      "spellId": {
-                       "spellId": 19280,
-                       "rank": 6
-                      }
-                     }
-                    },
-                    "rhs": {
-                     "const": {
-                      "val": "10s"
-                     }
-                    }
-                   }
-                  },
-                  {
-                   "cmp": {
-                    "op": "OpGe",
-                    "lhs": {
-                     "spellTimeToReady": {
-                      "spellId": {
-                       "spellId": 19280,
-                       "rank": 6
-                      }
-                     }
-                    },
-                    "rhs": {
-                     "const": {
-                      "val": "8s"
-                     }
-                    }
-                   }
-                  }
-                 ]
-                }
-               }
-              ]
              }
             }
            ]
@@ -693,6 +639,134 @@
          }
         },
         {
+         "name": "Inner Focus Rules",
+         "value": {
+          "and": {
+           "vals": [
+            {
+             "not": {
+              "val": {
+               "spellIsReady": {
+                "spellId": {
+                 "spellId": 10947,
+                 "rank": 9
+                }
+               }
+              }
+             }
+            },
+            {
+             "cmp": {
+              "op": "OpGe",
+              "lhs": {
+               "currentTime": {}
+              },
+              "rhs": {
+               "const": {
+                "val": "4.5s"
+               }
+              }
+             }
+            }
+           ]
+          }
+         }
+        },
+        {
+         "name": "Mana Potion",
+         "value": {
+          "or": {
+           "vals": [
+            {
+             "and": {
+              "vals": [
+               {
+                "cmp": {
+                 "op": "OpLe",
+                 "lhs": {
+                  "currentManaPercent": {}
+                 },
+                 "rhs": {
+                  "const": {
+                   "val": "25%"
+                  }
+                 }
+                }
+               },
+               {
+                "cmp": {
+                 "op": "OpEq",
+                 "lhs": {
+                  "numberTargets": {}
+                 },
+                 "rhs": {
+                  "const": {
+                   "val": "1"
+                  }
+                 }
+                }
+               }
+              ]
+             }
+            },
+            {
+             "and": {
+              "vals": [
+               {
+                "cmp": {
+                 "op": "OpGe",
+                 "lhs": {
+                  "numberTargets": {}
+                 },
+                 "rhs": {
+                  "const": {
+                   "val": "2"
+                  }
+                 }
+                }
+               },
+               {
+                "cmp": {
+                 "op": "OpLe",
+                 "lhs": {
+                  "currentManaPercent": {}
+                 },
+                 "rhs": {
+                  "const": {
+                   "val": "50%"
+                  }
+                 }
+                }
+               }
+              ]
+             }
+            }
+           ]
+          }
+         }
+        },
+        {
+         "name": "MF2",
+         "value": {
+          "cmp": {
+           "op": "OpEq",
+           "lhs": {
+            "spellChanneledTicks": {
+             "spellId": {
+              "spellId": 18807,
+              "rank": 6
+             }
+            }
+           },
+           "rhs": {
+            "const": {
+             "val": "2"
+            }
+           }
+          }
+         }
+        },
+        {
          "name": "MF3",
          "value": {
           "cmp": {
@@ -714,21 +788,181 @@
          }
         },
         {
-         "name": "MF2",
+         "name": "Night Elf",
          "value": {
-          "cmp": {
-           "op": "OpEq",
-           "lhs": {
-            "spellChanneledTicks": {
-             "spellId": {
-              "spellId": 18807,
-              "rank": 6
+          "and": {
+           "vals": [
+            {
+             "spellIsKnown": {
+              "spellId": {
+               "spellId": 1259799
+              }
+             }
+            },
+            {
+             "and": {
+              "vals": [
+               {
+                "gcdIsReady": {}
+               },
+               {
+                "cmp": {
+                 "op": "OpGe",
+                 "lhs": {
+                  "dotRemainingTime": {
+                   "spellId": {
+                    "spellId": 10894,
+                    "rank": 8
+                   }
+                  }
+                 },
+                 "rhs": {
+                  "const": {
+                   "val": "10s"
+                  }
+                 }
+                }
+               },
+               {
+                "or": {
+                 "vals": [
+                  {
+                   "cmp": {
+                    "op": "OpGe",
+                    "lhs": {
+                     "dotRemainingTime": {
+                      "spellId": {
+                       "spellId": 19280,
+                       "rank": 6
+                      }
+                     }
+                    },
+                    "rhs": {
+                     "const": {
+                      "val": "10s"
+                     }
+                    }
+                   }
+                  },
+                  {
+                   "cmp": {
+                    "op": "OpGe",
+                    "lhs": {
+                     "spellTimeToReady": {
+                      "spellId": {
+                       "spellId": 19280,
+                       "rank": 6
+                      }
+                     }
+                    },
+                    "rhs": {
+                     "const": {
+                      "val": "8s"
+                     }
+                    }
+                   }
+                  }
+                 ]
+                }
+               }
+              ]
              }
             }
+           ]
+          }
+         }
+        },
+        {
+         "name": "Spellblasting Potion",
+         "value": {
+          "or": {
+           "vals": [
+            {
+             "not": {
+              "val": {
+               "targetIsMobType": {
+                "mobType": "MobTypeElemental"
+               }
+              }
+             }
+            },
+            {
+             "and": {
+              "vals": [
+               {
+                "cmp": {
+                 "op": "OpGe",
+                 "lhs": {
+                  "auraRemainingTime": {
+                   "auraId": {
+                    "spellId": 1252558
+                   }
+                  }
+                 },
+                 "rhs": {
+                  "const": {
+                   "val": "60s"
+                  }
+                 }
+                }
+               },
+               {
+                "cmp": {
+                 "op": "OpGe",
+                 "lhs": {
+                  "remainingTime": {}
+                 },
+                 "rhs": {
+                  "const": {
+                   "val": "30s"
+                  }
+                 }
+                }
+               }
+              ]
+             }
+            }
+           ]
+          }
+         }
+        },
+        {
+         "name": "SWP Refresh",
+         "value": {
+          "not": {
+           "val": {
+            "dotIsActive": {
+             "spellId": {
+              "spellId": 10894,
+              "rank": 8
+             }
+            }
+           }
+          }
+         }
+        },
+        {
+         "name": "Troll",
+         "value": {
+          "spellIsKnown": {
+           "spellId": {
+            "spellId": 19312,
+            "rank": 6
+           }
+          }
+         }
+        },
+        {
+         "name": "Undead",
+         "value": {
+          "cmp": {
+           "op": "OpLe",
+           "lhs": {
+            "currentMana": {}
            },
            "rhs": {
             "const": {
-             "val": "2"
+             "val": "2000"
             }
            }
           }

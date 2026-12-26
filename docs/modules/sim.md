@@ -707,18 +707,17 @@ A template excludes the enemy faction's items by name
 and the sim db's unsourced epics, and allows everything else; add the
 exclusions you want (raid zones, reputations, crafts, random suffixes). The
 patterns are substrings, or match the start of the name with a leading `^`
-(`^Champion's` leaves the Alliance rank Knight-Champion's alone): at a7ab36f9
+(`^Champion's` leaves the Alliance rank Knight-Champion's alone): at f93a4906
 the horde list matches 610 items, 26 of them without a PvP source (crafted
 Sentinel's plate among them), and the alliance list 593, 9 without one (such as
-Champion's Legplates). The sim db marks no
-faction on Premier rank gear; the `Premier <material>` patterns come from the
-sets' names (Champion's and Warlord's are Horde, Lieutenant Commander's and
-Field Marshal's Alliance). Remove a
-pattern to keep such items.
+Champion's Legplates). The sim db names the
+faction that Premier rank gear is sold to, and the other side's is excluded by
+that as well as by the `Premier <material>` patterns. Remove a pattern to keep the
+other items it matches.
 
 The sim's item database lists no source for some items, including new raid
-loot it has not sourced yet: at a7ab36f9, 46 epics of item level 70-75, such
-as Umbrinoth's Heart. `allow_unknown_source` (on by default) admits every
+loot it has not sourced yet: at f93a4906, 22 epics of item level 70-75, such
+as Gloves of the Fallen Prophet. `allow_unknown_source` (on by default) admits every
 unsourced item, so zone and difficulty exclusions do not reach these.
 `exclude_world_boe_epics` with a `max_unsourced_id` above every item id
 excludes all unsourced epics; check `sim_job_result`'s "source unknown" rows
@@ -818,40 +817,40 @@ data_root, with an invented rules profile and invented characters.
   with that APL and no oil they are 0.75 and 0.59.
 - `aff_warlock` sims upstream's Wrack build only: Wrack channelled over
   Corruption, Bane of Agony and Siphon Life, a succubus out. Upstream's other
-  warlock builds (SM/Ruin, both Demonology builds, Destruction) have no preset,
+  warlock builds (both Demonology builds, Destruction) have no preset,
   and an Affliction character without the Wrack talent is not matched to the
-  spec: the rotation fills with Wrack, and SM/Ruin talents sim 357 DPS on it
-  against 958. `spec="aff_warlock"` then sims its gear on the preset's talents.
+  spec: the rotation fills with Wrack, and SM/Ruin talents sim 399 DPS on it
+  against 1099. `spec="aff_warlock"` then sims its gear on the preset's talents.
   Stamina and fire damage weigh 0 for the build and are not measured.
 - `shadow_priest` sims upstream's Shadow setup only: Shadow Word: Pain,
   Devouring Plague, Mind Blast and Shadow Word: Death over Mind Flay in
   Shadowform. Holy and Discipline have no preset, and neither does Smite. A
   Shadow character without Mind Flay is not matched to the spec: the preset's
-  talents less Mind Flay sim 611 DPS against 1029. Without Shadowform they sim
-  720, which the sim runs as it stands.
-- `shadow_priest`'s haste weight is slightly negative (-0.14 ±0.05 of a spell
+  talents less Mind Flay sim 613 DPS against 1032. Without Shadowform they sim
+  771, which the sim runs as it stands.
+- `shadow_priest`'s haste weight is slightly negative (-0.17 ±0.05 of a spell
   damage at +10 rating on the preset gear; the site publishes -0.09). It is a
-  slope, not a rule: +40 rating gains 6.5 DPS there. Its hit weight falls with
-  the hit already worn: 1.06 on upstream's pre-raid gear, 0.60 on the preset's.
+  slope, not a rule: +40 rating gains 7.3 DPS there. Its hit weight falls with
+  the hit already worn: 1.06 on upstream's pre-raid gear, 0.69 on the preset's.
 - `shadow_priest`'s weights on upstream's pre-raid gear match the site's
   published Shadow EP within 0.15 for every stat but spell penetration (3.21
   against 2.49). Upstream changed how spell penetration works after publishing
   those; whether that is the whole difference is not measured.
 - `enh_shaman` sims upstream's Enhancement setup only: a two-hander with Windfury
-  Weapon and a Shadow Oil, Stormstrike, Lightning Bolt at five Maelstrom Weapon
+  Weapon and an Elemental Sharpening Stone, Stormstrike, Lightning Bolt at five Maelstrom Weapon
   stacks, shocks and Fire Nova. Restoration has no preset.
   Upstream's setup carries a Manual Crowd Pummeler swap set, switched off.
 - `enh_shaman`'s pool holds two-handers only. The sim's table lets no shaman dual
   wield, and on a pre-raid set the best one-hander with a shield or held item sims
   73 DPS below the best two-hander.
-- `enh_shaman`'s hit weight is 0 on the preset gear and on upstream's pre-raid
-  gear, both at the hit cap. Below it 10 rating is worth 15 to 18 DPS, 6 to 7
-  attack power per point. On the pre-raid gear Strength, Agility, Intellect,
-  armor penetration and expertise match the site's published EP within 0.2; spell
-  damage (1.97 against 1.38), spell penetration (4.57 against 3.09), haste (3.67
-  against 2.52) and crit (3.21 against 2.91) are higher, and
-  Spirit (0.03 against 0.28) is lower. The site measured its
-  EP on an earlier default build; the cause of each difference is not isolated.
+- `enh_shaman`'s preset gear is about 11 rating below the hit cap: +10 rating gains
+  19 DPS there, +20 gains 21 and more gains nothing; 10 rating off costs 17. Below
+  the cap a point is worth 7 to 8 attack power, at it 0. On upstream's pre-raid gear
+  Strength, Agility, Intellect, armor penetration, hit, haste, crit and expertise
+  match the site's published EP within 0.2; spell penetration (4.75 against 3.09),
+  nature damage (1.00 against 0.69) and spell damage (1.57 against 1.38) are higher,
+  Spirit (-0.05 against 0.28) and fire damage (0.57 against 0.69) lower. The cause of
+  each difference is not isolated.
 - `fury_warrior` sims upstream's dual-wield Fury build only (18/33/0: Bloodthirst,
   Whirlwind and Heroic Strike, with Rend, Overpower and Spearing Strike from
   Battle Stance). Upstream's Fury two-hander and Arms builds use other talents and
@@ -891,7 +890,7 @@ data_root, with an invented rules profile and invented characters.
 - `ele_shaman` sims the site's default Elemental setup on one target, with Wizard
   Oil on the weapon and no shaman imbue: Flametongue Weapon adds damage on melee
   hits, and the setup does not melee. Upstream's other talents (Shamanistic Focus)
-  sim 1020 DPS on its preset gear against the default's 1009. Shields and held items
+  sim 1029 DPS on its preset gear against the default's 1016. Shields and held items
   are both in its off-hand pool.
 - `balance_druid` sims upstream's one Balance setup (Moonkin Form, Starfire under
   Eclipse, Wrath otherwise). A Balance character without Moonkin Form is matched to

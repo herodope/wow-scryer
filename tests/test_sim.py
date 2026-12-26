@@ -1072,7 +1072,7 @@ class HarnessTest(TempRoot):
         vec = [0.0] * 39
         vec[5] = 1.0                                    # spell damage
         staff = Gear.from_preset(ctx.base)
-        self.assertEqual(staff.items[14], (CHARGE, 0))
+        staff.items[14] = (CHARGE, 0)
         pairs = opt.hand_swaps(staff, vec)
         self.assertEqual(len(pairs), 9)
         for g in pairs:
@@ -1279,7 +1279,7 @@ class CompareTest(TempRoot):
         self.ctx = cls._ctx
         self.addCleanup(self.ctx.__dict__.pop, "run", None)
         self.staff = Gear.from_preset(self.ctx.base)
-        self.assertEqual(self.staff.items[14], (CHARGE, 0))
+        self.staff.items[14] = (CHARGE, 0)
 
     def score_by_id(self, value):
         """Made-up sims: value(item ids of the job) is a set's DPS."""

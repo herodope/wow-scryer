@@ -11,7 +11,7 @@ for these exact files; the build refuses any download that differs.
 
 SIM_REPO_URL = "https://github.com/wowsims/forever.git"
 SIM_SITE = "https://www.wowsims.com/forever/"
-SIM_PIN = "a7ab36f97602f194a3e91378d6ad7e82f8ed7527"
+SIM_PIN = "f93a49063371fca6ffd103c916e86085a5de4e9d"
 
 GO_VERSION = "1.27.3"
 GO_ZIP = {"name": "go1.27.3.windows-amd64.zip",

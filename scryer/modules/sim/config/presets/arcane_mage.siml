@@ -29,7 +29,9 @@ consumables:
       elixir_of_the_whale,
       greater_mageblood_elixir,
       elixir_of_the_phalanx
+  explosive scroll_of_greater_cryoblast
   resource_pot major_mana_potion
+  extra scroll_of_cat_familiar
 
 buffs:
   greater_blessing_of_kings

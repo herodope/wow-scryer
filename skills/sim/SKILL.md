@@ -71,8 +71,9 @@ this trinket"), start from the character, not the preset:
 - Pass `spec=` on **every** call about a spec other than the default
   (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`, `sub_rogue`, `ele_shaman`, `balance_druid`, `feral_cat` and `arcane_mage`), results aside. Without it a tool sims the default spec,
   and its gear, rules and results do not carry over.
-- `preset` gear is the spec's upstream default set. It ignores the rules, so
-  do not compare it with an optimized set as if the optimized set were worse.
+- `preset` gear is the spec's upstream default set: raid drops for every
+  spec but `prot_paladin`, `feral_cat` and the hunters. It ignores the rules, so do
+  not compare it with an optimized set as if the optimized set were worse.
 - Race/class pairs new in WoW Forever (such as Undead paladins) are valid:
   never flag them or re-sim as another race unless asked. The tools print
   such a race with a note, and refuse a race the class cannot be.
@@ -105,8 +106,8 @@ this trinket"), start from the character, not the preset:
 - `enh_shaman` is a two-hander with Windfury Weapon: shamans cannot dual wield in
   Forever, and a one-hander with a shield or held item sims far behind. Spell
   damage, spell penetration and Intellect count for it. Restoration is not
-  configured. Its hit weight on the preset gear is 0 because that gear is
-  at the cap: never read it as "hit is worthless" for gear below it.
+  configured. Its hit weight is the highest of all just below the cap (the preset
+  gear is 11 rating short) and 0 at it: say where the gear stands.
 - `fury_warrior` is dual-wield Fury only: Fury with a two-hander, Arms and
   Protection are not configured, and a Fury warrior without the Dual Wield
   Specialization talent is refused as the warlock without Wrack is. Hit stays worth
