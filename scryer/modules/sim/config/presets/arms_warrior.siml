@@ -1,0 +1,49 @@
+siml 1
+spec dps_warrior
+// Source of arms_warrior.json, with upstream's gear_sets/bis_arms.gear.json and
+// apls/arms.apl.json laid over it: the site's "Arms" build.
+// Upstream has no .siml for the warrior; its defaults are in TypeScript
+// (dps/presets.ts and shared/presets.ts), which this file restates: the build's
+// talents ("Arms") and consumables (the site's defaults without the off-hand
+// stone), and the options, buffs and debuffs of fury_warrior.siml. The build starts
+// with a simple rotation, which the site expands in TypeScript (spec.ts
+// simpleRotation) and the sim does not run. For the default toggles (Sunder Help,
+// Stance Dance and Hamstring on, Recklessness and the book ranks off) that expansion
+// is arms.apl.json unchanged. The encounter is the site's default fight.
+//   scryer sim preset arms_warrior.siml ui/specs/warrior/dps/gear_sets/bis_arms.gear.json ui/specs/warrior/dps/apls/arms.apl.json > arms_warrior.json
+talents "30303213132215201-05050005012-1"
+
+settings:
+  race orc
+  profession1 engineering
+  profession2 blacksmithing
+  reaction_time 150ms 350ms
+  distance_from_target 25
+  default_stance berserker
+  starting_rage 50
+  stance_snapshot
+  use_battle_shout
+  queue_delay 250
+
+consumables:
+  flask flask_of_natural_aggression
+  food smoked_desert_dumplings
+  explosive saf_t_clever_dynamite
+  mh_imbue elemental_sharpening_stone
+  extra goblin_sapper_charge, juju_power, juju_might, bogling_root, r_o_i_d_s, dragonbreath_chili
+  elixir elixir_of_the_mongoose
+  resource_pot mighty_rage_potion
+
+buffs:
+  greater_blessing_of_kings
+  greater_blessing_of_might 1
+
+raid_buffs:
+  power_word_fortitude, mark_of_the_wild
+  strength_of_earth_totem 1
+  grace_of_air_totem 1
+  windfury_totem
+  leader_of_the_pack
+
+debuffs:
+  gift_of_arthas, expose_armor, faerie_fire, sunder_armor, curse_of_recklessness

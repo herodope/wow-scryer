@@ -69,7 +69,7 @@ this trinket"), start from the character, not the preset:
 ## Specs
 
 - Pass `spec=` on **every** call about a spec other than the default
-  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`, `fury_2h_warrior`, `sub_rogue`, `combat_rogue`, `mutilate_rogue`, `ele_shaman`, `balance_druid`, `feral_cat`, `arcane_mage` and `arcane_fire_mage`), results aside. Without it a tool sims the default spec,
+  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`, `fury_2h_warrior`, `arms_warrior`, `sub_rogue`, `combat_rogue`, `mutilate_rogue`, `ele_shaman`, `balance_druid`, `feral_cat`, `arcane_mage` and `arcane_fire_mage`), results aside. Without it a tool sims the default spec,
   and its gear, rules and results do not carry over.
 - `preset` gear is the spec's upstream default set: raid drops for every
   spec but `prot_paladin`, `feral_cat` and the hunters. It ignores the rules, so do
@@ -108,14 +108,17 @@ this trinket"), start from the character, not the preset:
   damage, spell penetration and Intellect count for it. Restoration is not
   configured. Its hit weight is the highest of all just below the cap (the preset
   gear is 11 rating short) and 0 at it: say where the gear stands.
-- `fury_warrior` is dual-wield Fury, `fury_2h_warrior` Fury with a two-hander; Arms and
-  Protection are not configured. A Fury warrior is matched by Dual Wield Specialization
+- `fury_warrior` is dual-wield Fury, `fury_2h_warrior` Fury with a two-hander;
+  Protection is not configured. A Fury warrior is matched by Dual Wield Specialization
   or Two-Handed Weapon Specialization, and one with neither is refused as the warlock
   without Wrack is: say which build a result used. For `fury_warrior`, hit stays worth
   about as much as Strength past the 8 % special cap, because white swings with two
   weapons go on missing: do not tell the user to stop at 8 %. For `fury_2h_warrior`
   hit is worth almost nothing past 8 % and the most of all below it: say where the gear
   stands.
+- `arms_warrior` is Arms with a two-hander only (Mortal Strike, Slam, Overpower, Rend); an
+  Arms warrior without the Mortal Strike talent is refused as the warlock without Wrack
+  is. Hit behaves as for `fury_2h_warrior`: nothing past 8 %, the most of all below it.
 - `sub_rogue` is Subtlety with Death Mark and Hemorrhage only: Hemo Seal Fate
   is not configured, and a Subtlety rogue without the Death Mark
   talent is refused as the warlock without Wrack is. It casts no Slice and Dice and

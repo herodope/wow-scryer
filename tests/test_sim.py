@@ -36,6 +36,7 @@ WRACK_TALENTS = "25500020135201351-0050203001-05"
 MIND_FLAY_TALENTS = "00530200103-3-50042201251312051"
 FURY_TALENTS = "30303213102-050530035122100231"
 FURY_2H_TALENTS = "30303213032-050500350122110231"
+ARMS_TALENTS = "30303213132215201-05050005012-1"
 DEATH_MARK_TALENTS = "005320012-320002-025210231321101151"
 VENOM_TALENTS = "00530320241001-320013220201232115"
 COMBAT_SS_TALENTS = "00530320201-3200132202012321551"
@@ -286,6 +287,23 @@ class SpecFileTest(unittest.TestCase):
             self.assertEqual(two[k], one[k], k)
         self.assertNotEqual(two["rotation"], one["rotation"])
 
+    def test_arms_needs_mortal_strike(self):
+        from scryer.modules.sim.characters import has_talent
+        sd = harness.load_specs()["arms_warrior"]
+        self.assertEqual((sd["pool"]["main_hand"], sd["pool"]["off_hand"]), (["two_hand"], []))
+        self.assertIn(14, sd["screen_slots"])
+        self.assertEqual(sd["weights"]["unit"], {"Tps": 14, "Dps": 14})     # attack power
+        need = sd["character"]["talent"]
+        self.assertTrue(has_talent(ARMS_TALENTS, need))
+        for other in (FURY_TALENTS, FURY_2H_TALENTS):
+            self.assertFalse(has_talent(other, need))
+        arms, fury = (json.loads(harness.preset_path(k).read_text(encoding="utf-8"))["raid"]["parties"][0]["players"][0]
+                      for k in ("arms_warrior", "fury_2h_warrior"))
+        self.assertEqual(arms["talentsString"], ARMS_TALENTS)
+        for k in ("race", "consumables", "buffs", "dpsWarrior"):
+            self.assertEqual(arms[k], fury[k], k)
+        self.assertNotEqual(arms["rotation"], fury["rotation"])
+
     def test_subtlety_wields_a_weapon_in_each_hand(self):
         from scryer.modules.sim.characters import has_talent
         sd = harness.load_specs()["sub_rogue"]
@@ -487,7 +505,7 @@ class SpecFileTest(unittest.TestCase):
         got = {k: sd["weights"]["weapons"] for k, sd in harness.load_specs().items()}
         self.assertEqual({k: v for k, v in got.items() if v}, {
             "prot_paladin": [14], "ret_paladin": [14], "enh_shaman": [14], "feral_cat": [14],
-            "fury_2h_warrior": [14],
+            "fury_2h_warrior": [14], "arms_warrior": [14],
             "fury_warrior": [14, 15], "sub_rogue": [14, 15], "combat_rogue": [14, 15],
             "mutilate_rogue": [14, 15],
             "sv_hunter": [14, 16], "mm_hunter": [16]})
@@ -869,6 +887,7 @@ class TablesTest(TempRoot):
         self.assertEqual(fits(SHIELD, "fury_warrior"), [])
         self.assertEqual(fits(BLIGHT, "fury_2h_warrior"), [14])
         self.assertEqual([fits(i, "fury_2h_warrior") for i in (*DALREND, FLURRY_AXE, SHIELD)], [[], [], [], []])
+        self.assertEqual([fits(i, "arms_warrior") for i in (BLIGHT, FLURRY_AXE, SHIELD)], [[14], [], []])
         self.assertEqual([fits(i, "sub_rogue") for i in DALREND], [[14], [15]])
         self.assertEqual(fits(BLIGHT, "sub_rogue"), [])        # two-handed
         self.assertEqual(fits(226976, "sub_rogue"), [])        # plate
@@ -1823,6 +1842,13 @@ class CharacterTest(TempRoot):
                          talents="30303213002-050500350122110231"))
         with self.assertRaisesRegex(ValueError, "no local sim spec for fury warrior.*Two-Handed Weapon Specialization"):
             api.character_setup("character:odo marsh")
+        self.put(_export("Hale Brandt", [], cls="warrior", spec="arms", race="Orc", talents=ARMS_TALENTS))
+        self.assertEqual(api.character_setup("character:hale brandt")[:3],
+                         ("arms_warrior", "RaceOrc", ARMS_TALENTS))
+        self.put(_export("Wyn Torrel", [], cls="warrior", spec="arms", race="Orc",
+                         talents=ARMS_TALENTS.replace("5201-", "5200-")))
+        with self.assertRaisesRegex(ValueError, "no local sim spec for arms warrior.*Mortal Strike"):
+            api.character_setup("character:wyn torrel")
         self.put(_export("Nix Shade", [], cls="rogue", spec="subtlety", race="Undead", talents=DEATH_MARK_TALENTS))
         self.assertEqual(api.character_setup("character:nix shade")[:3],
                          ("sub_rogue", "RaceUndead", DEATH_MARK_TALENTS))
@@ -1871,8 +1897,8 @@ class CharacterTest(TempRoot):
 
     def test_unsupported_class_and_spec(self):
         from scryer.modules.sim import api
-        self.put(_export("Ada Quill", [], cls="warrior", spec="arms", race="Orc"))
-        with self.assertRaisesRegex(ValueError, "no local sim spec for arms warrior"):
+        self.put(_export("Ada Quill", [], cls="warrior", spec="protection", race="Orc"))
+        with self.assertRaisesRegex(ValueError, "no local sim spec for protection warrior"):
             api.character_setup("character:ada quill")
         with self.assertRaisesRegex(ValueError, "is a warrior; spec prot_paladin sims a paladin"):
             api.character_setup("character:ada quill", spec="prot_paladin")

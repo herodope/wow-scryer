@@ -101,6 +101,7 @@ are not configured.
 | `ret_paladin` | Retribution Paladin, Unsealed Wrath |
 | `fury_warrior` | Fury Warrior, dual wield |
 | `fury_2h_warrior` | Fury Warrior, two-hander |
+| `arms_warrior` | Arms Warrior, two-hander with Mortal Strike and Slam |
 | `sv_hunter` | Survival Hunter, melee weave, no pet |
 | `mm_hunter` | Marksmanship Hunter, turret, raptor out |
 | `sub_rogue` | Subtlety Rogue, Death Mark with Hemorrhage |

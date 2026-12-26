@@ -1,0 +1,55 @@
+# Arms Warrior, upstream's "Arms" build (a two-hander; Mortal Strike, Slam after a
+# swing, Overpower, Rend and Spearing Strike in Battle Stance). Only choices live
+# here: what the class can equip and its races come from the sim's own tables
+# (bisrun tables). Slot names as in prot_paladin.toml.
+
+label = "Arms Warrior"
+preset = "arms_warrior.json"
+# Talents, options, consumables and buffs, then upstream's gear and rotation (paths in the sim checkout).
+preset_source = ["arms_warrior.siml", "ui/specs/warrior/dps/gear_sets/bis_arms.gear.json",
+                 "ui/specs/warrior/dps/apls/arms.apl.json"]
+# The rotation is built around Mortal Strike.
+character = { class = "warrior", spec = "arms", talent = { name = "Mortal Strike", tree = 1, index = 17 } }
+default_rules = "warrior_v1"
+default_metric = "dps"
+
+[pool]
+phase = 1
+max_req_level = 60
+min_quality = 2
+min_ilvl = 45
+main_hand = ["two_hand"]
+off_hand = []
+
+[weights]
+# The stats the site weighs for the spec (spec.ts epStats) with physical damage.
+# Weapon damage is not in EP: the main hand is screened by full sims.
+stats = ["Str", "Agi", "AP", "ArPen", "Hit", "Crit", "Haste", "Exp", "PhysDmg"]
+unit = { tps = "AP", dps = "AP" }
+weapons = ["main_hand"]
+
+[enchants]
+head = [2543, 1506, 1508]
+legs = [2543, 1506, 1508]
+neck = [856, 904]
+back = [7667]
+chest = [1891]
+wrist = [1885, 7656]
+hands = [2563, 8206, 931]
+feet = [1887, 8737]
+main_hand = [1900, 8215, 2646, 1896, 803]
+
+[optimizer]
+screen_slots = ["trinket1", "main_hand", "ranged"]
+close_call_slots = ["neck", "back", "finger1", "finger2", "trinket1", "trinket2", "main_hand", "ranged"]
+seed_sets = { glory = 2102, devilsaur = 143, pvp6_warlord = 383, pvp6_field_marshal = 384, pvp6_champion = 281, pvp6_lt_commander = 282 }
+climb_set_ids = [1778, 2102, 143, 383, 384, 281, 282, 189]
+
+[toggles.t05]
+label = "T0.5"
+set_id = 1778                       # Battlegear of Heroism
+default = "on"
+off_seed_sets = { valor = 189 }
+# The damage half of the 16 pieces; the others are for tanking.
+on_pieces.dps = ["Crown of Heroism", "Spaulders of Heroism", "Breastplate of Heroism", "Bracers of Heroism",
+                 "Gauntlets of Heroism", "Belt of Heroism", "Legplates of Heroism", "Battleboots of Heroism"]
