@@ -102,7 +102,7 @@
     "module_logs": {
       "type": "boolean",
       "title": "Warcraft Logs",
-      "description": "logs_status, logs_report, logs_table, logs_cache_purge: Warcraft Logs reports through its API. They need your own Warcraft Logs API client, stored once from a clone of Scryer, and are the only tools that call a website. logs_local_parse reads your own combat log files on this computer and needs no API client.",
+      "description": "logs_status, logs_report, logs_table, logs_events, logs_rankings, logs_character, logs_guild, logs_cache_purge: Warcraft Logs reports, rankings, characters and guilds through its API. They need your own Warcraft Logs API client, stored once from a clone of Scryer, and are the only tools that call a website. logs_local_parse reads your own combat log files on this computer and needs no API client.",
       "default": true
     },
     "module_addon": {

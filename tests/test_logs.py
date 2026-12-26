@@ -24,7 +24,7 @@ from unittest import mock
 from scryer.core import registry
 from scryer.modules.logs import client as C
 from scryer.modules import logs
-from scryer.modules.logs import access, cache, combatlog, credentials, ledger, localparse, names, probe, refs, reports, signin, status, tables
+from scryer.modules.logs import access, cache, combatlog, credentials, events, formats, ledger, localparse, names, people, probe, rankings, refs, reports, signin, status, tables
 
 CODE = "aBcDeFgH12345678"
 SECRET, TOKEN = "s3cr3t-value", "t0ken-value"
@@ -41,7 +41,9 @@ class TestModule(unittest.TestCase):
         logs.register(host)
         self.assertEqual([(t.name, t.read_only, t.open_world, t.destructive) for t in host.tools],
                          [("logs_status", True, True, False), ("logs_report", True, True, False),
-                          ("logs_table", True, True, False), ("logs_local_parse", True, False, False),
+                          ("logs_table", True, True, False), ("logs_events", True, True, False),
+                          ("logs_rankings", True, True, False), ("logs_character", True, True, False),
+                          ("logs_guild", True, True, False), ("logs_local_parse", True, False, False),
                           ("logs_cache_purge", False, False, True)])
         self.assertEqual(host.tools[0].fn()["data"], {"error": "no config"})
 
@@ -186,6 +188,7 @@ class TestClient(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             found = probe.run(c, Path(tmp), refs.parse(CODE))
             text = "".join(p.read_text(encoding="utf-8") for p in Path(tmp).iterdir())
+            (Path(tmp) / "formats.json").write_text("{}", encoding="utf-8")
             self.assertEqual(probe.forget(Path(tmp)), list(probe.FILES))
             self.assertEqual(list(Path(tmp).iterdir()), [])
         self.assertEqual((len(found["zones"]["worldData"]["zones"]), found["fight_count"]), (1, 3))
@@ -1127,6 +1130,53 @@ class TestTables(LogsCase):
                          (n + 1, 2, {"entries": "list[1]", "totalTime": "int"}))
         self.assertEqual(self.queries, n + 1)
 
+    def test_probe_formats(self):
+        who = {"id": 70, "name": "Ann Ace", "classID": 4, "hidden": False, "guilds": [{"id": 90}],
+               "server": {"slug": "here", "region": {"slug": "US"}}}
+        page = lambda after: {"reportData": {"report": {"events": {  # noqa: E731
+            "data": [{"timestamp": 80005, "type": "cast", "sourceID": 1}], "nextPageTimestamp": after}}}}
+        api = self.api(
+            report_answer(report()),
+            answer({"worldData": {"encounter": {"characterRankings": {"rankings": [
+                {"name": "Ann Ace", "class": "Mage", "spec": "Frost", "amount": 5.5}]}}},
+                C.BUDGET_ALIAS: budget(1, 3)}),
+            *[answer({})] * 3, answer(None, errors=[{"message": "no classes"}]),
+            answer({"reportData": {"report": {"guild": None, "rankedCharacters": [{**who, "id": 69, "hidden": True},
+                                                                                  who]}}}),
+            *[answer({})] * 5,
+            answer({"guildData": {"guild": {"name": "Us", "server": who["server"]}}}),
+            *[answer({})] * 5, answer(page(80100)), answer(page(None)), answer({}))
+        got = formats.run(api, refs.parse(CODE), "3")
+        self.assertEqual(self.fake.queue, [])
+        sent = [json.loads(b)["variables"] for u, _, b in self.fake.calls[2:]]
+        self.assertEqual((sent[1]["class"], sent[1]["spec"]), ("Mage", "Frost"))
+        self.assertEqual(sent[6], {"a": "Ann Ace", "b": "Ann-Ace", "c": "AnnAce", "server": "here", "region": "US"})
+        self.assertEqual([v["id"] for v in sent if "id" in v], [70] * 4 + [90] * 5)
+        self.assertEqual([v["start"] for v in sent if "start" in v], [80000, 80100, 80000])
+        self.assertEqual(got["calls"]["top"]["cost"]["total"], 3)
+        self.assertEqual(got["calls"]["classes"]["errors"], ["no classes"])
+        self.assertNotIn("Ann", json.dumps(got))
+
+    def test_probe_formats_stops_and_skips(self):
+        out = formats.run(self.api(report_answer(report()), answer({"worldData": None, C.BUDGET_ALIAS: budget(1, 50)})),
+                          refs.parse(CODE), "3")
+        self.assertIn("points are spent", out["stopped"])
+        self.assertEqual(self.queries, 2)
+        # No ranked character, no guild: what needs one is not asked for.
+        out = formats.run(self.api(*[answer({})] * 9), refs.parse(CODE), "1")
+        self.assertIn("skipped", out["calls"]["guild"])
+        self.assertIn("skipped", out["calls"]["top"])
+        api = self.api(report_answer(report(visibility="unlisted")))
+        api.cache.purge_all()
+        with self.assertRaises(access.LogsError):
+            formats.run(api, refs.parse(CODE))
+
+    def test_shape(self):
+        self.assertEqual(formats.shape([{"a": 1, "name": "Ann"}, {"a": None, "type": "x"}]),
+                         {"a": "int 1 | null", "name?": "str", "type?": 'str "x"'})
+        self.assertEqual(formats.shape([[], [{"type": "a", "n": 1}, {"type": "b"}]]),
+                         {"list of 0 to 2": {"a x1": {"type": 'str "a"', "n": "int 1"}, "b x1": {"type": 'str "b"'}}})
+
     def test_probe_call(self):
         for bad in (("logs_nothing", []), ("logs_report", ["link=x"]), ("logs_report", ["report"])):
             with self.subTest(bad), self.assertRaises(ValueError):
@@ -1134,6 +1184,273 @@ class TestTables(LogsCase):
         with mock.patch.object(reports, "logs_report", return_value={}) as f:
             probe.call(self.cfg, "logs_report", [f"report={CODE}", "trash=true"])
         f.assert_called_once_with(self.cfg, CODE, True, False, False)
+
+
+def variables(fake, i=-1):
+    return json.loads(fake.calls[i][2])["variables"]
+
+
+class TestEvents(LogsCase):
+    def page(self, *rows, after=None, revision=1):
+        return report_answer({"revision": revision, "visibility": "public",
+                              "events": {"data": list(rows), "nextPageTimestamp": after}}, 1)
+
+    def ask(self, *responses, **kw):
+        self.last = self.api(*responses)
+        return events.logs_events(self.cfg, CODE, api=self.last, **{"fight": "3", **kw})
+
+    HIT = {"timestamp": 81500, "type": "damage", "sourceID": 1, "targetID": 5, "abilityGameID": 116, "fight": 3,
+           "hitType": 2, "amount": 50, "unmitigatedAmount": 60, "isAoE": False, "sourceMarker": 6}
+
+    def test_rows(self):
+        out = self.ask(report_answer(report()), self.page(
+            self.HIT, {"timestamp": 82000, "type": "cast", "sourceID": 2, "targetID": -1, "abilityGameID": 999},
+            {"timestamp": 83000, "type": "absorbed", "sourceID": 2, "targetID": 2, "attackerID": 5, "amount": 7,
+             "abilityGameID": 133, "extraAbilityGameID": 116, "odd": {"x": 1}}))
+        d = out["data"]
+        self.assertEqual(d["events"], [
+            {"at_s": 1.5, "event": "damage", "source": "Ann", "target": "First Boss", "ability": "Frostbolt",
+             "spell_id": 116, "hit": "crit", "amount": 50, "unmitigated_amount": 60},
+            {"at_s": 2.0, "event": "cast", "source": "Bob", "ability": "spell 999", "spell_id": 999},
+            {"at_s": 3.0, "event": "absorbed", "source": "Bob", "target": "Bob", "attacker": "First Boss",
+             "ability": "Fireball", "spell_id": 133, "extra_ability": "Frostbolt", "extra_ability_id": 116, "amount": 7}])
+        self.assertEqual((d["events_read_by_type"], d["source_url"][-8:]), ({"damage": 1, "cast": 1, "absorbed": 1},
+                                                                            "#fight=3"))
+        self.assertTrue(any("not shown: odd" in n for n in out["notes"]))
+        self.assertNotIn("truncated", out)
+
+    def test_paging(self):
+        many = [{**self.HIT, "timestamp": 80000 + i} for i in range(150)]
+        out = self.ask(report_answer(report()), self.page(*many, after=80150))
+        self.assertEqual((len(out["data"]["events"]), out["data"]["next_offset"], out["data"]["next_from_s"],
+                          out["truncated"]), (100, 100, 0.15, True))
+        # The rest of a page is read from the kept answer.
+        out = self.ask(offset=100)["data"]
+        self.assertEqual((len(out["events"]), out["cached"], "next_offset" in out), (50, True, False))
+        out = self.ask(self.page(), from_s=0.15)["data"]
+        self.assertEqual((variables(self.fake)["start"], variables(self.fake)["end"], out["events"]), (80150, 170000, []))
+
+    def test_window_and_filters(self):
+        self.ask(report_answer(report()), self.page(), type_="damage taken", from_s=10, to_s=500, target="Ann",
+                 filter_=" x = 1 ")
+        got = variables(self.fake)
+        self.assertEqual((got["type"], got["start"], got["end"], got["target"], got["filter"]),
+                         ("DamageTaken", 90000, 170000, 1, "x = 1"))
+        for bad in ({"from_s": 5, "to_s": 4}, {"from_s": 91}, {"offset": -1}, {"fight": "all"}, {"type_": "x"}):
+            with self.subTest(bad):
+                self.assertIn("error", self.ask(**bad)["data"])
+                self.assertEqual(self.queries, 0)
+
+    def test_refused(self):
+        self.assertIn("format", self.ask(report_answer(report()), self.page({"type": "cast"}))["data"]["error"])
+        self.last.cache.purge_all()
+        self.assertIn("exported again", self.ask(report_answer(report()), self.page(revision=2))["data"]["error"])
+        self.last.cache.purge_all()
+        shut = report(archiveStatus={"isArchived": True, "isAccessible": False})
+        self.assertIn("archived", self.ask(report_answer(shut))["data"]["error"])
+
+    def test_combatants(self):
+        out = self.ask(report_answer(report()), self.page(
+            {"timestamp": 80001, "type": "combatantinfo", "fight": 3, "sourceID": 1, "specID": 9, "stamina": 204,
+             "dodge": 0, "gear": [{"id": 18723, "itemLevel": 62, "permanentEnchant": 1510}, {"id": 0}],
+             "auras": [{"source": 2, "ability": 5, "stacks": 1, "name": "Spirit"}], "talentTree": [{"id": 1}]}),
+            type_="CombatantInfo")["data"]["events"][0]
+        self.assertEqual(out, {"at_s": 0.001, "event": "combatantinfo", "source": "Ann", "stats": {"stamina": 204},
+                               "gear": [{"slot": "head", "item_id": 18723, "item_level": 62, "enchant_id": 1510}],
+                               "buffs": [{"name": "Spirit", "spell_id": 5, "from": "Bob"}]})
+
+
+SERVER = {"name": "PvP", "slug": "pvp", "region": {"slug": "US"}}
+ANN_ACE = {"id": 70, "name": "Ann Ace", "level": 60, "classID": 4, "hidden": False, "guildRank": 2,
+       "faction": {"name": "Horde"}, "server": SERVER, "guilds": [{"id": 90, "name": "Us"}]}
+CLASSES = [{"id": 4, "name": "Mage", "slug": "Mage", "specs": [{"id": 1, "name": "Frost", "slug": "Frost"}]},
+           {"id": 5, "name": "Priest", "slug": "Priest", "specs": [{"id": 1, "name": "Holy", "slug": "Holy"}]}]
+
+
+def classes_answer():
+    return answer({"gameData": {"classes": CLASSES}})
+
+
+def character_answer(**fields):
+    return answer({"characterData": {"character": fields}, C.BUDGET_ALIAS: budget(1, 1, database=1)})
+
+
+def links_answer(*who, guild=None):
+    return report_answer({"region": {"slug": "US"}, "guild": guild, "rankedCharacters": list(who)})
+
+
+class TestPeople(LogsCase):
+    def test_references(self):
+        W, site = refs.Who, "https://forever.warcraftlogs.com"
+        for text, want in (("70", W(ident=70)), (f"{site}/character/id/70", W(ident=70)),
+                           (f"{site}/character/us/king's-row/Ann%20Ace", W(name="Ann Ace", server="kings-row", region="US")),
+                           ("Ann Ace", W(name="Ann Ace", server="kings-row", region="US"))):
+            with self.subTest(text):
+                self.assertEqual(refs.who("character", text, "King's Row", "us"), want)
+        for bad in ("", f"{site}/guild/id/70", "https://example.com/character/id/70", f"{site}/character/us/x"):
+            with self.subTest(bad), self.assertRaises(refs.RefError):
+                refs.who("character", bad)
+
+    def test_by_name(self):
+        got = {"a": None, "b": ANN_ACE, "c": ANN_ACE}
+        api = self.api(answer({"characterData": got}))
+        self.assertEqual(people.find_character(api, "Ann Ace", "PvP", "us")["id"], 70)
+        self.assertEqual(variables(self.fake), {"a": "Ann Ace", "b": "Ann-Ace", "c": "AnnAce", "server": "pvp",
+                                                "region": "US"})
+        for third, want in (({**ANN_ACE, "id": 71}, "several"), (None, "did not find")):
+            with self.subTest(want), self.assertRaisesRegex(access.LogsError, want):
+                people.find_character(self.api(answer({"characterData": {**got, "b": third and ANN_ACE, "c": third}})),
+                                      "Bob Boe" if third else "Cat Coe", "PvP", "us")
+        with self.assertRaisesRegex(access.LogsError, "server and region"):
+            people.find_character(self.api(), "Ann Ace")
+
+    def test_in_a_report(self):
+        api = self.api(report_answer(report()), links_answer({**ANN_ACE, "name": "ann"}))
+        self.assertEqual(people.find_character(api, "Ann", report=CODE)["id"], 70)
+        # Bob has no ranked kill: asked for by name, on the server given.
+        api = self.api(answer({"characterData": {"a": {**ANN_ACE, "id": 72}, "b": None, "c": None}}))
+        self.assertEqual(people.find_character(api, "Bob", "Here", report=CODE)["id"], 72)
+        self.assertEqual((variables(self.fake)["server"], variables(self.fake)["region"]), ("here", "US"))
+        with self.assertRaisesRegex(access.LogsError, "no player"):
+            people.find_character(self.api(), "Zed", report=CODE)
+
+    def test_character(self):
+        pages = {"data": [{"code": CODE, "title": "Raid", "startTime": T0 * 1000, "endTime": T0 * 1000 + 6e6,
+                           "visibility": v, "zone": {"name": "Den"}} for v in ("public", "unlisted")]}
+        api = self.api(character_answer(**ANN_ACE), classes_answer(), character_answer(recentReports=pages))
+        d = people.logs_character(self.cfg, "70", api=api)["data"]
+        self.assertEqual((d["name"], d["class"], d["faction"], d["guild_rank"]), ("Ann Ace", "Mage", "Horde", 2))
+        self.assertEqual([(r["title"], r["duration_min"]) for r in d["recent_reports"]], [("Raid", 100)])
+        self.assertEqual(people.logs_character(self.cfg, "70", api=self.api())["data"]["cached"], True)
+        # Kept for hours, not for good.
+        self.now[0] += access.KEPT_FOR + 1
+        api = self.api(answer({"characterData": {"character": None}}))
+        self.assertIn("no character", people.logs_character(self.cfg, "70", api=api)["data"]["error"])
+
+    def test_spent_database_points_leave_the_reports_out(self):
+        api = self.api(character_answer(**ANN_ACE), answer({"gameData": {"classes": CLASSES},
+                                                        C.BUDGET_ALIAS: budget(1, 1, db_spent=200)}))
+        api.client.ledger = ledger.Ledger(self.root)
+        out = people.logs_character(self.cfg, "70", api=api)
+        self.assertEqual((out["data"]["name"], out["data"]["recent_reports"]), ("Ann Ace", None))
+        self.assertTrue(any("left out" in n for n in out["notes"]))
+        # Rankings are refused, and nothing is sent.
+        sent = len(self.fake.calls)
+        out = rankings.logs_rankings(self.cfg, character="70", zone=7, api=api)["data"]
+        self.assertIn("database points", out["error"])
+        self.assertGreater(out["retry_in_s"], 0)
+        self.assertEqual(len(self.fake.calls), sent)
+
+    def test_guild(self):
+        guild = {"id": 90, "name": "Us", "server": SERVER, "faction": {"name": "Horde"}, "description": "",
+                 "stealthMode": True, "tags": [], "teams": []}
+        night = lambda *who: {"code": CODE, "startTime": T0 * 1000, "zone": {"name": "Den"}, "players": [  # noqa: E731
+            {"name": n, "type": "Mage", "presence": p} for n, p in who]}
+        api = self.api(
+            report_answer(report()), links_answer(guild={"id": 90, "name": "Us"}),
+            answer({"guildData": {"guild": guild}}),
+            answer({"guildData": {"guild": {"zoneRanking": {"progress": {"worldRank": {"number": 5}}, "speed": None}}}}),
+            answer({"reportData": {"reports": {"data": []}}}),
+            answer({"guildData": {"guild": {"attendance": {"data": [night(("Ann", 1), ("Bob", 2)), night(("Ann", 1))]}}}}),
+            classes_answer(),
+            answer({"guildData": {"guild": {"members": {"total": 1, "has_more_pages": False, "data": [
+                {"id": 70, "name": "Ann", "classID": 4, "level": 60, "guildRank": 1}]}}}}))
+        out = people.logs_guild(self.cfg, report=CODE, zone=7, nights=2, members=True, api=api)
+        d = out["data"]
+        self.assertEqual(d["ranks"]["progress"], {"world": 5, "region": None, "server": None})
+        self.assertEqual(d["attendance"]["players"], [
+            {"name": "Ann", "class": "Mage", "present": 2, "missed": []},
+            {"name": "Bob", "class": "Mage", "present": 0, "bench": 1, "missed": [2]}])
+        self.assertEqual((d["members"][0]["class"], d["member_total"]), ("Mage", 1))
+        self.assertTrue(any("stealth" in n for n in out["notes"]))
+        self.assertIn("nights", people.logs_guild(self.cfg, "90", nights=26, api=self.api())["data"]["error"])
+
+
+class TestRankings(LogsCase):
+    def ask(self, *responses, **kw):
+        return rankings.logs_rankings(self.cfg, api=self.api(*responses), **kw)
+
+    @staticmethod
+    def parses(healer, damage):
+        one = lambda name, pct: {"id": 1, "name": name, "class": "Mage", "spec": "Frost", "amount": 5.55,  # noqa: E731
+                                 "rankPercent": pct, "rank": "~9", "totalParses": 80, "bracketData": 62}
+        return {"data": [{"fightID": 3, "duration": 90000, "deaths": 1, "speed": {"rankPercent": 90, "rank": 3},
+                          "execution": None, "roles": {"tanks": {"characters": []},
+                                                       "healers": {"characters": [one("Heal", healer)]},
+                                                       "dps": {"characters": [one("Hit", damage)]}}}]}
+
+    def test_report(self):
+        out = self.ask(report_answer(report()), report_answer({"dps": self.parses(1, 50), "hps": self.parses(88, 2)}),
+                       report=CODE)
+        fight = out["data"]["fights"][0]
+        self.assertEqual([(p["name"], p["metric"], p["percentile"]) for p in fight["players"]],
+                         [("Heal", "hps", 88), ("Hit", "dps", 50)])
+        self.assertEqual((fight["speed"], fight["duration_s"], "execution" in fight),
+                         ({"percentile": 90, "rank": 3}, 90, False))
+        self.assertEqual(variables(self.fake)["fights"], [3])
+        out = self.ask(report_answer({"rankings": self.parses(1, 50)}), report=CODE, metric="dps", fights="3")
+        self.assertEqual([p["percentile"] for p in out["data"]["fights"][0]["players"]], [50, 1])
+        # A purge of the report takes its rankings with it.
+        self.assertEqual(cache.Cache(self.root, 5).drop_report(CODE), 3)
+
+    def test_report_refused(self):
+        self.assertIn("only kills", self.ask(report_answer(report()), report=CODE, fights="2")["data"]["error"])
+        out = self.ask(report_answer({"dps": {"data": []}, "hps": {"data": []}}), report=CODE)["data"]
+        self.assertTrue(out["fights"][0]["not_ranked"])
+        cache.Cache(self.root, 5).drop_report(CODE)
+        for got, want in (({"dps": {"error": "no zone"}, "hps": None}, "no zone"), ({"dps": {"data": 1}, "hps": {}}, "format")):
+            with self.subTest(want):
+                out = self.ask(report_answer(report()), report_answer(got), report=CODE)["data"]
+                self.assertIn(want, out["error"])
+                cache.Cache(self.root, 5).drop_report(CODE)
+
+    def test_character_zone(self):
+        zone = {"bestPerformanceAverage": 67.65, "medianPerformanceAverage": 60, "metric": "dps", "difficulty": 3,
+                "allStars": [{"spec": "Frost", "points": 9.5, "possiblePoints": 20, "rank": 4, "total": 80}],
+                "rankings": [{"encounter": {"id": 11, "name": "First Boss"}, "rankPercent": 85.72, "medianPercent": 80,
+                              "totalKills": 1, "fastestKill": 102461, "bestAmount": 671.67, "spec": "Frost",
+                              "allStars": {"points": 9, "rank": 4, "serverRank": 1, "total": 80}},
+                             {"encounter": {"id": 12, "name": "Second Boss"}, "rankPercent": None, "medianPercent": None,
+                              "totalKills": 0, "fastestKill": 0, "bestAmount": 0, "spec": None, "allStars": None}]}
+        out = self.ask(character_answer(**ANN_ACE), classes_answer(), character_answer(zoneRankings=zone), character="70",
+                       zone=7, spec="frost")
+        d = out["data"]
+        self.assertEqual(d["encounters"][0]["percentile"], 85.7)
+        self.assertEqual(d["encounters"][1], {"encounter": "Second Boss", "encounter_id": 12, "kills": 0})
+        self.assertEqual((d["metric"], variables(self.fake)["spec"]), ("dps", "Frost"))
+        self.assertTrue(any("metric=hps" in n for n in out["notes"]))
+        self.assertIn("which raid", self.ask(character="70")["data"]["error"])
+
+    def test_character_encounter(self):
+        kill = {"rankPercent": 86.77, "todayPercent": 84.4, "amount": 499.7, "duration": 264755, "startTime": T0 * 1000,
+                "spec": "Frost", "report": {"code": CODE, "fightID": 42}, "guild": None}
+        got = {"totalKills": 1, "metric": "hps", "difficulty": 3, "ranks": [kill]}
+        out = self.ask(report_answer(report()), links_answer({**ANN_ACE, "name": "Ann"}),
+                       character_answer(encounterRankings=got), report=CODE, character="Ann", encounter="first boss")
+        self.assertEqual(variables(self.fake)["encounter"], 11)
+        row = out["data"]["ranked_kills"][0]
+        self.assertEqual((row["percentile"], row["source_url"][-9:]), (86.8, "#fight=42"))
+        self.assertFalse(any("metric=hps" in n for n in out["notes"]))
+        out = self.ask(character_answer(**ANN_ACE), character_answer(encounterRankings={"error": "Invalid encounter"}),
+                       character="70", encounter="99")
+        self.assertIn("Invalid encounter", out["data"]["error"])
+
+    def test_top(self):
+        row = {"name": "Ann", "class": "Mage", "spec": "Frost", "amount": 897.2, "duration": 233017, "startTime": T0 * 1000,
+               "report": {"code": CODE, "fightID": 12}, "server": {"name": "PvP", "region": "US"}, "bracketData": 62}
+        top = {"id": 11, "name": "First Boss", "zone": {"id": 7, "name": "Den"},
+               "characterRankings": {"page": 2, "hasMorePages": True, "rankings": [row] * 30}}
+        out = self.ask(classes_answer(), answer({"worldData": {"encounter": top}}), encounter="11", page=2,
+                       player_class="mage", spec="frost", region="us")
+        self.assertEqual((len(out["data"]["rankings"]), out["data"]["rankings"][0]["place"], out["truncated"]),
+                         (25, 101, True))
+        self.assertEqual({k: variables(self.fake)[k] for k in ("class", "spec", "region")},
+                         {"class": "Mage", "spec": "Frost", "region": "US"})
+        for bad in ({}, {"encounter": "First Boss"}, {"encounter": "11", "spec": "frost"}, {"encounter": "11", "page": 0},
+                    {"encounter": "11", "player_class": "mage", "spec": "holy"}, {"encounter": "11", "metric": "x"}):
+            with self.subTest(bad):
+                self.assertIn("error", self.ask(**bad)["data"])
+                self.assertEqual(self.queries, 0)
 
 
 class TestCredentials(unittest.TestCase):

@@ -12,6 +12,10 @@ from the Scryer folder. The user's own private reports also need
 | `logs_status` | state of the API client and the sign-in, points left, what is stored |
 | `logs_report` | a report's boss fights, players, pets and NPCs, with their IDs |
 | `logs_table` | one of the site's tables for chosen fights, with the site's own filters |
+| `logs_events` | the events of one fight in order; each player's gear and buffs at the pull |
+| `logs_rankings` | percentiles of a report's players or of one character; the top of a boss |
+| `logs_character` | a character's class, level, guilds and newest reports |
+| `logs_guild` | a guild's newest reports, ranks in a zone, attendance, members |
 | `logs_local_parse` | damage, healing, damage taken, casts and deaths from a local combat log; free, no API client |
 | `logs_cache_purge` | deletes the kept answers of one report, or all |
 
@@ -36,8 +40,12 @@ python -m scryer.modules.logs.probe call logs_local_parse fights=last
 | `status.py` | `logs_status`, `logs_cache_purge` |
 | `reports.py` | `logs_report`, and which fights, players and spells a text names |
 | `tables.py` | `logs_table` |
+| `events.py` | `logs_events` |
+| `rankings.py` | `logs_rankings` |
+| `people.py` | `logs_character`, `logs_guild`, and finding a character or guild |
 | `combatlog.py` | which combat logs exist, their format, their encounters |
 | `localparse.py` | `logs_local_parse` |
+| `formats.py` | what the API's untyped answers hold, for `probe formats` |
 | `probe.py` | live checks of the API, run by the user |
 
 ## Local combat logs
@@ -151,7 +159,7 @@ client uses it. Measured 2026-12-25 on that address:
 - `worldData { zones }` lists 44 zones, all retail, none of Forever, but
   `zone(id:)` answers for a Forever zone: 3003 is Barrow Deeps, expansion 3001
   "Forever", with its 9 encounters. Take the zone ID from a report, never from
-  the list. Rankings of a Forever encounter are NOT MEASURED.
+  the list. It serves the rankings of Forever encounters too.
 - Every answer carries `Cache-Control: no-cache, private`.
 - A report with its fight list cost 1.01 points, the full zone list 2.21, a
   zone by ID 1 (the minimum for any query).
@@ -256,6 +264,7 @@ python -m scryer.modules.logs.probe set-client
 python -m scryer.modules.logs.probe status
 python -m scryer.modules.logs.probe run --report <report link>
 python -m scryer.modules.logs.probe tables --report <report link>
+python -m scryer.modules.logs.probe formats --report <report link>
 python -m scryer.modules.logs.probe forget-client
 ```
 
@@ -264,7 +273,10 @@ sends up to five queries and stops at a refused sign-in. It writes `probe.json`
 (rate limit fields, zones, cache headers, points read, how many fights the
 report has and its raid zone) and `schema.json` to `data_root\logs\`.
 `tables` reads every table type for one fight (17 queries) and prints what each
-cost and holds. `forget-client` deletes the sign-in and everything stored from the
+cost and holds. `formats` sends each query of the rankings, character, guild and event
+tools once for a public report's fight (about 20 queries, none after 40 points)
+and writes their costs, keys, types and sample numbers to `formats.json`
+in the same folder, without the names of players or guilds. `forget-client` deletes the sign-in and everything stored from the
 API too.
 
 ### Reports and tables
@@ -307,6 +319,55 @@ Names are the report's own. A spell or boss is marked `name_from: report` when
 the extracted client data lacks it, and `client_name` shows the client's name
 where it differs.
 
+### Events
+
+`logs_events` reads one fight. `from_s` and `to_s` are seconds into it, and the
+filters are those of `logs_table`. Measured 2026-12-25 on one boss fight:
+
+- A page holds up to 10,000 events and cost 1 point, as a page of 100 did. So
+  Scryer reads a whole page, keeps it, and shows 100 events of it at a time:
+  `next_offset` goes on in the page at no points, `next_from_s` reads the next
+  page. The page's 10,001 events covered 218 of the fight's 265 seconds.
+- `events_read_by_type` counts the page, also what is not shown.
+- `hit` names the API's undocumented `hitType` number (hit, crit, glancing, dodge
+  and so on). The names were matched line by line with the combat log of the
+  fight; an unknown number is shown as it is.
+- Each player's damage events add up to the player's total in the DamageDone
+  table, without pets and totems: those are events of their own source.
+- `CombatantInfo` holds each player's gear with enchants, buffs and stats at the
+  pull. Item and enchant names come from the client data. The talents are IDs
+  only and are not shown.
+
+### Rankings, characters and guilds
+
+`logs_rankings` answers one of three questions:
+
+| Pass | Answer |
+|---|---|
+| `report` | every player's percentile on the report's kills (or `fights`), and the raid's speed and execution |
+| `character` with `zone`, `encounter` or `report` | the character's percentiles per boss of the zone, or for each ranked kill of one boss |
+| `encounter` alone | a page of the boss's ranking, narrowed by class, spec, region or server |
+
+- The API's default metric ranked the healers of a report by their damage
+  (measured). Without `metric`, a report's healers are read with `hps` and the
+  others with `dps`. For one healer or a boss's top healers pass `metric=hps`;
+  the answer names the metric it used.
+- A character is named by its ID, its link on the site, or its name with
+  `server` and `region`. With `report` it is found among the report's ranked
+  characters. Without it the name is asked for as given, with a hyphen and
+  without the space, and the API can fail to find it: it found neither of two
+  characters it holds (measured), whose names have a space.
+- `logs_guild` takes an ID, a link, a name with server and region, or `report`
+  alone. `nights` counts who was in the guild's last reports; `members` lists the
+  roster.
+- Only public reports are listed, and private reports have no rankings here.
+- One call reads one page. Nothing walks through a ranking.
+
+Costs measured 2026-12-25, in points (database points in brackets): a report's
+rankings for one metric 2 (3), for both metrics 4, a page of an encounter's ranking 1.02 (1), a
+character's zone 5.01 (5), one boss of it 1.01 (1), recent reports 1 (1), a
+guild's or character's own data 1, attendance 2.01 for 2 nights.
+
 ### What is kept
 
 Answers are kept in `data_root\logs\cache.sqlite`, so a repeat costs nothing.
@@ -316,14 +377,19 @@ Answers are kept in `data_root\logs\cache.sqlite`, so a repeat costs nothing.
 | a report that ended over 2 hours ago | until it is purged or the cap removes it |
 | a report that ended later than that, or has a fight in progress | 5 minutes |
 | a table of finished fights | until it is purged or the cap removes it |
-| a table with a fight in progress | no |
+| a page of events of a finished fight | until it is purged or the cap removes it |
+| rankings, characters, guilds | 6 hours |
+| the list of classes and specs | 30 days |
+| a table or events with a fight in progress | no |
 | anything of a private report, or read with the sign-in | no |
 
 `refresh=true` on `logs_report` reads a report again. When its revision has
 changed, the tables of the old one are deleted; when Warcraft Logs no longer
 gives the report, everything of it is. The cap is `logs_cache_mb` in
 scryer.toml (200 by default, 0 keeps nothing), and the least recently used
-answers go first. `logs_cache_purge` with `all` deletes the file.
+answers go first. `logs_cache_purge` with a report deletes what was read from it,
+its rankings included; characters, guilds and boss rankings go with `all`, which
+deletes the file.
 
 Every answer names its report (`source_url`), when it was read, what it cost,
 and `private: true` for a report that is not public.
@@ -348,7 +414,7 @@ The rules this module keeps (section numbers are the terms'):
 What is sent and stored: queries go to Warcraft Logs with the user's own
 client, and with the user's sign-in for their private reports. Stored on the
 computer: the API client, the sign-in, the ledger, the kept answers
-and the two files `run` writes. They hold the names of the players in the
+and the files `run` and `formats` write. They hold the names of the players in the
 reports read. A tool's result goes to the Claude app that called it. Combat logs
 are read on the user's computer and are not API content; `logs_local_parse` stores
 nothing, and its result, with the names of the players in the log, goes to the

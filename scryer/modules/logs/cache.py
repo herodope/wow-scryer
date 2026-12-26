@@ -91,9 +91,10 @@ class Cache:
         except (zlib.error, ValueError) as exc:
             raise CacheError(f"an entry of {self.path} cannot be read: {exc}") from exc
 
-    def put(self, k: str, value: Any, now: float, *, report: str, revision: int | None,
+    def put(self, k: str, value: Any, now: float, *, report: str | None, revision: int | None,
             ttl: float | None) -> bool:
-        """True when kept. ttl None: until the cap or a purge removes it."""
+        """True when kept. ttl None: until the cap or a purge removes it.
+        report None: the answer is not of one report."""
         body = zlib.compress(json.dumps(value, separators=(",", ":")).encode("utf-8"))
         if len(body) > self.cap:
             return False

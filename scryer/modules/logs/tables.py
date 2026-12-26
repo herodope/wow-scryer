@@ -42,6 +42,19 @@ def one_of(what: str, text: str, allowed: tuple[str, ...]) -> str:
     raise LogsError(f"{what} must be one of {', '.join(allowed)}, not {text!r}")
 
 
+def filters(report: dict, source: str, target: str, ability: str, enemies: bool, filter_: str,
+            source_auras: str, source_auras_absent: str, target_auras: str, target_auras_absent: str,
+            until_deaths: int) -> dict:
+    """The variables of a table's or an events query that narrow it."""
+    return {"side": "Enemies" if enemies else "Friendlies",
+            "source": reports.actor_id(report, source) if source else 0,
+            "target": reports.actor_id(report, target) if target else 0,
+            "ability": reports.ability_id(report, ability) if ability else 0,
+            "filter": filter_.strip(), "sourceAuras": source_auras,
+            "sourceAurasAbsent": source_auras_absent, "targetAuras": target_auras,
+            "targetAurasAbsent": target_auras_absent, "deaths": until_deaths}
+
+
 def fetch(api: Api, ref: refs.ReportRef, report: dict, fights: list[dict], variables: dict,
           max_points: float | None = None) -> dict:
     """The table's `data` object."""
@@ -253,18 +266,11 @@ def logs_table(cfg, link: str, type_: str = "DamageDone", fights: str = "", view
         ref = refs.parse(link)
         kind, view = one_of("type", type_, TYPES), one_of("view", view, VIEWS)
         report = reports.load(api, ref)
-        archive = report.get("archiveStatus") or {}
-        if archive.get("isArchived") and not archive.get("isAccessible"):
-            raise LogsError("the report is archived: its tables need a Warcraft Logs subscription, "
-                            "which Scryer cannot use")
+        reports.check_open(report)
         chosen = reports.pick_fights(report, fights, ref.fight)
-        variables = {**DEFAULTS, "type": kind, "view": view, "side": "Enemies" if enemies else "Friendlies",
-                     "source": reports.actor_id(report, source) if source else 0,
-                     "target": reports.actor_id(report, target) if target else 0,
-                     "ability": reports.ability_id(report, ability) if ability else 0,
-                     "filter": filter_.strip(), "sourceAuras": source_auras,
-                     "sourceAurasAbsent": source_auras_absent, "targetAuras": target_auras,
-                     "targetAurasAbsent": target_auras_absent, "deaths": until_deaths}
+        variables = {"type": kind, "view": view, **filters(
+            report, source, target, ability, enemies, filter_, source_auras, source_auras_absent,
+            target_auras, target_auras_absent, until_deaths)}
         table = fetch(api, ref, report, chosen, variables, max_points or None)
         names = Names(cfg)
         with names:

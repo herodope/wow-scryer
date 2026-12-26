@@ -28,12 +28,13 @@ World of Warcraft: Forever addon development and game data:
   item comparisons, your next upgrades, full gear optimization
 - [Warcraft Logs](https://www.warcraftlogs.com) reports through its API, with
   your own API client: a report's fights and players, and the site's damage,
-  healing, deaths, buffs and other tables for the fights you pick
+  healing, deaths, buffs and other tables for the fights you pick, a fight's
+  events in order, percentiles and rankings, characters and guilds
 - your own combat log files, read on your computer: damage, healing, damage
   taken, casts and deaths per fight, without an API client
 - tools return the relevant slice, not whole reference documents
 
-Windows only. One MCP server (`scryer`) with 43 tools in nine modules (api,
+Windows only. One MCP server (`scryer`) with 47 tools in nine modules (api,
 data, extract, addon, kb, market, characters, sim, logs), seven skills, and the
 `scryer` command line.
 
@@ -75,7 +76,7 @@ flowchart LR
     simbin[("wowsims/forever<br/>+ bisrun, built<br/>by scryer sim build")]
   end
 
-  subgraph MCP["④ scryer MCP server · 43 tools"]
+  subgraph MCP["④ scryer MCP server · 47 tools"]
     direction TB
     api["<b>api</b><br/>lookup, secrets, rules, scan"]
     extract["<b>extract</b><br/>patch and hotfix diffs"]
@@ -85,7 +86,7 @@ flowchart LR
     market["<b>market</b><br/>prices, history, movers"]
     characters["<b>characters</b><br/>gear, bags, bank, talents"]
     sim["<b>sim</b><br/>sims, weights, optimize"]
-    logs["<b>logs</b><br/>reports, fight tables,<br/>local combat logs"]
+    logs["<b>logs</b><br/>reports, fight tables, rankings,<br/>local combat logs"]
   end
 
   agent(["⑤ Claude Code<br/>Claude Desktop<br/>any MCP client"])
@@ -159,7 +160,7 @@ work without it. Details in [INSTALL.md](INSTALL.md#6-extract-your-build-game-da
 | | Claude Code (CLI, IDE, or Desktop's Code tab) | Claude Desktop Chat tab |
 |---|---|---|
 | Install | plugin `scryer@wow-scryer`, from the clone | extension `scryer-<version>.mcpb` |
-| MCP tools | all 43 | all 43; addon project tools off by default |
+| MCP tools | all 47 | all 47; addon project tools off by default |
 | Skills | `scryer:api`, `scryer:data`, `scryer:addon`, `scryer:patches`, `scryer:market`, `scryer:sim`, `scryer:logs` | uploaded `scryer-*.zip` |
 | Per-addon rules, agents, hooks | yes | no |
 | `scryer` command, `scryer sync` | yes, from the clone | no; use a clone |

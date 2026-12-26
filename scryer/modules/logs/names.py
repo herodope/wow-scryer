@@ -13,7 +13,9 @@ from scryer.modules.data import builds as builds_mod
 from scryer.modules.data import db as db_mod
 
 RANK = re.compile(r" \(Rank \d+\)$")     # a report's spell names carry the rank
-TABLES = {"spell": "SpellName", "npc": "Creature", "encounter": "DungeonEncounter"}
+TABLES = {"spell": ("SpellName", "Name_lang"), "npc": ("Creature", "Name_lang"),
+          "encounter": ("DungeonEncounter", "Name_lang"), "item": ("ItemSparse", "Display_lang"),
+          "enchant": ("SpellItemEnchantment", "Name_lang")}
 
 
 def base(name: str | None) -> str:
@@ -48,10 +50,10 @@ class Names:
         self._db = self._con = None
 
     def client(self, kind: str, ident) -> str | None:
-        table = TABLES[kind]
+        table, column = TABLES[kind]
         if self._con is None or table not in self._have or not isinstance(ident, (int, float)):
             return None
-        r = self._con.execute(f'SELECT Name_lang FROM "{table}" WHERE ID=?', (int(ident),)).fetchone()
+        r = self._con.execute(f'SELECT {column} FROM "{table}" WHERE ID=?', (int(ident),)).fetchone()
         return r[0] if r and r[0] else None
 
     def label(self, kind: str, ident, name: str | None) -> dict:

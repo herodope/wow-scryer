@@ -8,6 +8,7 @@
     python -m scryer.modules.logs.probe user-points --report URL
     python -m scryer.modules.logs.probe call TOOL [name=value ...]   run a logs tool
     python -m scryer.modules.logs.probe tables --report URL [--fight N]
+    python -m scryer.modules.logs.probe formats --report URL [--fight N]
     python -m scryer.modules.logs.probe run [--host H] [--report URL]
 
 `run` sends up to five small queries and writes data_root/logs/probe.json (the
@@ -19,6 +20,10 @@ token, a secret or anything else from the report.
 `tables` reads each kind of table for one fight (the last boss attempt unless
 --fight names one), prints its cost and top-level keys, and leaves the tables in
 the cache.
+
+`formats` sends each query of the rankings, character, guild and event tools once
+(about 20 queries, none after 40 points) and writes what each cost and which keys
+it holds to data_root/logs/formats.json, without names. The report must be public.
 
 `sign-in` opens Warcraft Logs' consent page in the browser and waits for its
 answer on this computer. The redirect URL must be registered with the API client
@@ -47,7 +52,8 @@ from scryer.core import registry
 from scryer.modules import logs
 from scryer.modules.logs import access, cache
 from scryer.modules.logs import client as client_mod
-from scryer.modules.logs import credentials, ledger, refs, reports, signin, status, tables
+from scryer.modules.logs import credentials, formats, ledger, refs, reports, signin, status, tables
+from scryer.modules.logs.access import at
 
 _REF = "name kind ofType { name kind ofType { name kind ofType { name kind } } }"
 SCHEMA = f"""query {{ __schema {{ queryType {{ name }} mutationType {{ name }}
@@ -68,20 +74,13 @@ ZONE = """query($id: Int!) { worldData { zone(id: $id) { id name frozen
   expansion { id name } encounters { id name } difficulties { id name sizes }
   partitions { id name default } } } }"""
 
-FILES = ("probe.json", "schema.json")
+FILES = ("probe.json", "schema.json", "formats.json")
 
 
 def typed(text: str) -> str:
     """`text` from the hidden prompt without arrow and other special keys, which
     Windows delivers there as \\x00 or \\xe0 plus a second character."""
     return re.sub("[\x00\xe0].", "", text, flags=re.S).strip()
-
-
-def _at(data, *path):
-    """The value at `path`, or None when any part of it is absent."""
-    for key in path:
-        data = data.get(key) if isinstance(data, dict) else None
-    return data
 
 
 def run(client: client_mod.Client, out: Path, report: refs.ReportRef | None) -> dict:
@@ -103,12 +102,12 @@ def run(client: client_mod.Client, out: Path, report: refs.ReportRef | None) -> 
         found["limits"] = call("limits", QUERIES["limits"])
         found["zones"] = call("zones", QUERIES["zones"])
         if report:
-            got = _at(call("report", REPORT, {"code": report.code}), "reportData", "report")
-            fights, zone = _at(got, "fights"), _at(got, "zone")
+            got = at(call("report", REPORT, {"code": report.code}), "reportData", "report")
+            fights, zone = at(got, "fights"), at(got, "zone")
             found["fight_count"] = len(fights) if isinstance(fights, list) else None
             found["report_zone"] = zone
-            if _at(zone, "id") is not None:
-                found["zone_by_id"] = _at(call("zone", ZONE, {"id": zone["id"]}), "worldData", "zone")
+            if at(zone, "id") is not None:
+                found["zone_by_id"] = at(call("zone", ZONE, {"id": zone["id"]}), "worldData", "zone")
         schema = call("schema", SCHEMA)
     except client_mod.LimitReached as exc:
         found["stopped"], schema = str(exc), None
@@ -150,11 +149,11 @@ def call(cfg, tool: str, pairs: list[str]) -> dict:
 def user_points(client: client_mod.Client, ref: refs.ReportRef) -> dict:
     """One report read on the user's points only: what it cost, nothing of the report."""
     r = client.query(reports.OWN_REPORT, {"code": ref.code}, user=True, only_user_points=True)
-    got = _at(r.data, "reportData", "report")
-    owner, me = _at(got, "owner", "id"), _at(r.data, "userData", "currentUser", "id")
-    return {"report_read": got is not None, "visibility": _at(got, "visibility"),
+    got = at(r.data, "reportData", "report")
+    owner, me = at(got, "owner", "id"), at(r.data, "userData", "currentUser", "id")
+    return {"report_read": got is not None, "visibility": at(got, "visibility"),
             "own_report": None if owner is None or me is None else owner == me,
-            "cost": _at(r.budget, "currentRequest"), "errors": r.errors}
+            "cost": at(r.budget, "currentRequest"), "errors": r.errors}
 
 
 def read_tables(api: access.Api, ref: refs.ReportRef, fight: str) -> list[dict]:
@@ -195,6 +194,9 @@ def main(argv: list[str] | None = None) -> int:
     t = sub.add_parser("tables", help="read each kind of table for one fight (about 17 queries)")
     t.add_argument("--report", required=True, help="a report link or code")
     t.add_argument("--fight", default="", help="a fight ID (default: the link's, else the last boss attempt)")
+    f = sub.add_parser("formats", help="send each query of the rankings, character, guild and event tools once (about 20)")
+    f.add_argument("--report", required=True, help="the link or code of a public report")
+    f.add_argument("--fight", default="", help="a fight ID (default: the link's, else the last boss attempt)")
     sub.add_parser("status", help="sign-in state, points left and stored files (one query, two when signed in)")
     r = sub.add_parser("run", help="query the live API and record what it answers")
     r.add_argument("--host", default=client_mod.API_HOST)
@@ -252,6 +254,17 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps(row))
             print(json.dumps({"queries": api.sent, "points_spent": api.points}))
             return 0
+        if args.cmd == "formats":
+            cfg = config_mod.load()
+            got = formats.run(access.Api(cfg.data_root, cfg.logs_cache_mb), refs.parse(args.report), args.fight)
+            path = Path(cfg.data_root) / "logs" / FILES[2]
+            path.write_text(json.dumps(got, indent=1), encoding="utf-8")
+            for name, c in got["calls"].items():
+                print(f"{name}: " + (f"{at(c, 'cost', 'total')} points" if "answer" in c else c.get("failed") or c["skipped"])
+                      + (f"; {'; '.join(c['errors'])[:300]}" if c.get("errors") else ""))
+            print(json.dumps({k: v for k, v in got.items() if k != "calls"}))
+            print(f"Written to {path}")
+            return 1 if "stopped" in got else 0
         stored = credentials.load()
         if stored is None:
             print("No API client stored: run set-client first.", file=sys.stderr)

@@ -1,6 +1,6 @@
 ---
 name: logs
-description: Warcraft Logs reports and the user's own combat log files of WoW Forever raids with Scryer's logs tools. Use for any warcraftlogs.com link or report code, for "parse my combat log" or "my last pull", and for "why did we wipe", "what was my DPS", "who died to what", damage, healing, casts, buff or debuff uptimes, dispels and interrupts of a logged fight. Never fetch a Warcraft Logs page, and never quote a parse or a number from memory or a website.
+description: Warcraft Logs reports and the user's own combat log files of WoW Forever raids with Scryer's logs tools. Use for any warcraftlogs.com link or report code, for "parse my combat log" or "my last pull", and for "why did we wipe", "what was my DPS", "who died to what", damage, healing, casts, buff or debuff uptimes, dispels and interrupts of a logged fight, parses, percentiles and rankings, and characters or guilds on Warcraft Logs. Never fetch a Warcraft Logs page, and never quote a parse or a number from memory or a website.
 ---
 
 # Warcraft Logs reports and combat logs (Scryer)
@@ -12,8 +12,8 @@ Two sources:
   when no report link is given.
 - A Warcraft Logs report: the other tools, with the user's own API client. Each
   new read costs about 1 of the user's hourly points; a repeat is free. Use it
-  for a link, someone else's raid, and for buffs, debuffs, dispels or
-  interrupts.
+  for a link, someone else's raid, and for buffs, debuffs, dispels,
+  interrupts, single events, parses and guilds.
 
 | You want | Call |
 |---|---|
@@ -24,6 +24,13 @@ Two sources:
 | Who died, when, to what | `type=Deaths` |
 | Buff or debuff uptimes | `type=Buffs` / `Debuffs` (`source=` narrows it to one player, `enemies=true` shows the enemies' side) |
 | A fight at a glance | `type=Summary` |
+| What led to a death, when a cooldown was used, the order of casts | `logs_events report= fight= from_s= to_s=` with `target=`, `source=` or `type=` |
+| Gear, enchants and buffs at the pull | `logs_events report= fight= type=CombatantInfo` |
+| How a raid parsed | `logs_rankings report=` |
+| One player's parses | `logs_rankings character=<name> report=` (`metric=hps` for a healer; `encounter=` for one boss) |
+| The best of a spec on a boss | `logs_rankings encounter=<encounter_id> player_class= spec=` |
+| A character's guilds and newest reports | `logs_character character=<name> report=` |
+| A guild's reports, ranks, attendance | `logs_guild report=` (`zone=`, `nights=`) |
 | Points left, sign-in state | `logs_status` |
 | The boss attempts in the newest local log | `logs_local_parse` (start here for a local log) |
 | A local attempt: one row per player | `logs_local_parse fights=last` |
@@ -42,6 +49,12 @@ Choosing:
   and IDs from an answer; never guess one.
 - `logs_local_parse` counts its fights from 1 in each log, so its IDs are not
   the report's. Match a log and a report by `encounter_id` and start time.
+- `logs_events` answers when and in what order; take totals from
+  `logs_table`. Narrow it to a player and some seconds before reading on, and
+  follow `next_offset` (free) before `next_from_s` (a point). Ask the user before
+  reading more than one page.
+- A percentile is only as good as its metric: say which one it is. Never rank
+  a healer by `dps`.
 - For a wipe: `Deaths` first, then `DamageTaken` with `view=Ability`, then the
   boss's health in `logs_report` (`boss_health_pct`).
 
@@ -61,8 +74,10 @@ Answering:
 
 Limits:
 
-- Rankings, percentiles, event-by-event timelines and guild pages are not
-  available. A local log gives no buff or debuff uptimes, dispels, interrupts
+- Rankings use the hour's database points, a small pool of their own. When they
+  are refused, give the reset time; tables and events still work. Never page
+  through a ranking to collect it.
+- A local log gives no buff or debuff uptimes, dispels, interrupts
   or boss health. Say so; do not estimate them.
 - At the points limit, offer `logs_local_parse` when the raid is in a local log.
 - A query refused for its cost: tell the user the `estimate` and pass

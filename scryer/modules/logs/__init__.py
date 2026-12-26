@@ -11,14 +11,18 @@ combat logs without it. See docs/modules/logs.md.
     status.py       logs_status, logs_cache_purge
     reports.py      logs_report; fights, players and spells of a report
     tables.py       logs_table
+    events.py       logs_events
+    rankings.py     logs_rankings
+    people.py       logs_character, logs_guild; finding a character or guild
     combatlog.py    the client's WoWCombatLog files: header and encounter index
     localparse.py   logs_local_parse: damage, healing, casts and deaths of a combat log
+    formats.py      what the API's untyped answers hold
     probe.py        command line checks of the live API
 """
 from __future__ import annotations
 
 from scryer.core.envelope import envelope
-from scryer.modules.logs import access, localparse, reports, status, tables
+from scryer.modules.logs import access, events, localparse, people, rankings, reports, status, tables
 
 
 def register(host) -> None:
@@ -65,6 +69,55 @@ def register(host) -> None:
         return with_config(lambda c: tables.logs_table(
             c, report, type, fights, view, source, target, ability, enemies, filter, source_auras,
             source_auras_absent, target_auras, target_auras_absent, until_deaths, max_points, full))
+
+    @host.tool("logs_events", title="Warcraft Logs events", open_world=True, description=(
+        "The events of one fight of a Warcraft Logs report in order, for what a table cannot tell: what happened "
+        "before a death, when a cooldown or buff was used, the order of casts, each player's gear and buffs at the "
+        "pull (type=CombatantInfo). Prefer logs_table for totals. type: All, Casts, DamageDone, DamageTaken, Healing, "
+        "Buffs, Debuffs, Deaths, Dispels, Interrupts, Resources, Summons, Threat, CombatantInfo. fight: one ID, or "
+        "last. from_s, to_s: seconds into the fight. source, target, ability, enemies, filter, *_auras, until_deaths: "
+        "as in logs_table; narrow with them first. Shows 100 events: next_offset goes on at no points, next_from_s "
+        "reads the next page. About 1 point a page, then kept."))
+    def logs_events(report: str, type: str = "All", fight: str = "", from_s: float = 0, to_s: float = 0,
+                    source: str = "", target: str = "", ability: str = "", enemies: bool = False, filter: str = "",
+                    source_auras: str = "", source_auras_absent: str = "", target_auras: str = "",
+                    target_auras_absent: str = "", until_deaths: int = 0, offset: int = 0, full: bool = False) -> dict:
+        return with_config(lambda c: events.logs_events(
+            c, report, type, fight, from_s, to_s, source, target, ability, enemies, filter, source_auras,
+            source_auras_absent, target_auras, target_auras_absent, until_deaths, offset, full))
+
+    @host.tool("logs_rankings", title="Warcraft Logs rankings", open_world=True, description=(
+        "Warcraft Logs percentiles (parses) and ranks, one of three. report= (and fights=, default its kills): every "
+        "player's percentile, healers by healing and the others by damage, and the raid's speed and execution. "
+        "character= with zone=, encounter= or report=: that character's percentiles per boss of the zone, or each "
+        "ranked kill of one boss. encounter= alone: the boss's top players, 100 a page, narrowed by player_class, "
+        "spec, region, server. character: a name with report= (best), an ID, a link, or a name with server= and region=. "
+        "encounter: the encounter_id of logs_report. metric: default, dps, hps, bossdps, tankhps, wdps, playerspeed; "
+        "for one healer pass hps. Uses 1 to 6 of the hour's database points, then kept 6 hours."))
+    def logs_rankings(report: str = "", fights: str = "", character: str = "", server: str = "", region: str = "",
+                      encounter: str = "", zone: int = 0, metric: str = "default", player_class: str = "",
+                      spec: str = "", difficulty: int = 0, page: int = 1, full: bool = False) -> dict:
+        return with_config(lambda c: rankings.logs_rankings(
+            c, report, fights, character, server, region, encounter, zone, metric, player_class, spec, difficulty,
+            page, full))
+
+    @host.tool("logs_character", title="Warcraft Logs character", open_world=True, description=(
+        "A character on Warcraft Logs: class, level, guilds and the newest public reports. character: a name "
+        "with report= of a report it is in (best), an ID, a link of the site, or a name with server= and region=, "
+        "which the API can fail to find. Percentiles are in "
+        "logs_rankings. About 3 points, then kept 6 hours."))
+    def logs_character(character: str, server: str = "", region: str = "", report: str = "") -> dict:
+        return with_config(lambda c: people.logs_character(c, character, server, region, report))
+
+    @host.tool("logs_guild", title="Warcraft Logs guild", open_world=True, description=(
+        "A guild on Warcraft Logs: its newest public reports, and on request its ranks in a zone (zone= the zone ID "
+        "of logs_report), who attended the last nights= reports (up to 25, about 1 point each), and its members "
+        "(members=true, 100 a page). guild: an ID, a link, or a name with server= and region=; or report= of one of "
+        "its reports alone. About 2 points without the extras, then kept 6 hours."))
+    def logs_guild(guild: str = "", server: str = "", region: str = "", report: str = "", zone: int = 0,
+                   nights: int = 0, members: bool = False, page: int = 1, full: bool = False) -> dict:
+        return with_config(lambda c: people.logs_guild(c, guild, server, region, report, zone, nights, members, page,
+                                                       full))
 
     @host.tool("logs_local_parse", title="Local combat log", description=(
         "The user's own WoWCombatLog file on this computer, without Warcraft Logs and at no points: damage, "

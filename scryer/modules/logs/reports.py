@@ -160,6 +160,13 @@ def fight_row(fight: dict, names: Names) -> dict:
     return {k: v for k, v in row.items() if v is not None or k == "kill"}
 
 
+def check_open(report: dict) -> None:
+    archive = report.get("archiveStatus") or {}
+    if archive.get("isArchived") and not archive.get("isAccessible"):
+        raise LogsError("the report is archived: its tables and events need a Warcraft Logs subscription, "
+                        "which Scryer cannot use")
+
+
 # --- actors and abilities ---------------------------------------------------------
 
 
