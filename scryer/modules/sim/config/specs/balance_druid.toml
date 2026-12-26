@@ -1,0 +1,52 @@
+# Balance Druid, upstream's default setup (Moonkin Form; Moonfire and Insect
+# Swarm kept up, Starfire while Eclipse is up, Wrath otherwise). Only choices
+# live here: what the class can equip, its races and whether the spec dual
+# wields come from the sim's own tables (bisrun tables). Slot names as in
+# prot_paladin.toml.
+
+label = "Balance Druid"
+preset = "balance_druid.json"
+preset_source = "balance_druid.siml"    # upstream defaults.siml, which holds its APL
+character = { class = "druid", spec = "balance" }
+default_rules = "druid_v1"
+default_metric = "dps"
+
+[pool]
+phase = 1
+max_req_level = 60
+min_quality = 2
+min_ilvl = 45
+main_hand = ["one_hand", "two_hand"]    # a staff or two-handed mace, or a one-hander and a held item
+off_hand = ["held"]
+
+[weights]
+# The stats the site weighs for the spec (spec.ts epStats).
+stats = ["Int", "Spirit", "SP", "ArcaneSP", "NatureSP", "SpellPen", "Hit", "Crit", "Haste", "MP5"]
+unit = { tps = "SP", dps = "SP" }
+
+[enchants]
+head = [2544, 2543, 1509]
+legs = [2544, 2543, 1509]
+neck = [8218]
+chest = [8492, 1891, 1893]
+wrist = [7665, 1901]
+hands = [7647, 8492, 931]
+feet = [8492, 8737]
+main_hand = [7662, 2504, 8211, 2568]    # the first that fits is the default: two-hand, then one-hand
+off_hand = [7659, 7661]
+
+[optimizer]
+screen_slots = ["trinket1", "main_hand", "off_hand", "ranged"]    # ranged is the idol slot
+close_call_slots = ["neck", "back", "finger1", "finger2", "trinket1", "trinket2", "main_hand", "off_hand", "ranged"]
+seed_sets = { grovekeeper_eclipse = 2114, pvp6_warlord = 2079, pvp6_field_marshal = 2078, pvp6_champion = 2080, pvp6_lt_commander = 2081 }
+climb_set_ids = [1667, 2114, 2079, 2078, 2080, 2081, 185, 81, 122]
+
+[toggles.t05]
+label = "T0.5"
+set_id = 1667                       # Feralheart Raiment
+default = "on"
+off_seed_sets = { wildheart = 185 }
+# The caster damage pieces of the set's 32; the others are for healing, melee
+# and tanking.
+on_pieces.dps = ["Feralheart Cowl", "Feralheart Spaulders", "Feralheart Vest", "Feralheart Wraps",
+                 "Feralheart Hands", "Feralheart Sash", "Feralheart Kilt", "Feralheart Galoshes"]

@@ -1,0 +1,807 @@
+{
+ "raid": {
+  "parties": [
+   {
+    "players": [
+     {
+      "race": "RaceWindshaperSkyborne",
+      "class": "ClassDruid",
+      "equipment": {
+       "items": [
+        {
+         "id": 278457,
+         "enchant": 2544
+        },
+        {
+         "id": 278495,
+         "enchant": 8218
+        },
+        {
+         "id": 278946
+        },
+        {
+         "id": 278270
+        },
+        {
+         "id": 278307,
+         "enchant": 8492
+        },
+        {
+         "id": 280208,
+         "enchant": 7665
+        },
+        {
+         "id": 278941,
+         "enchant": 7647
+        },
+        {
+         "id": 18405
+        },
+        {
+         "id": 278414,
+         "enchant": 2544
+        },
+        {
+         "id": 278274,
+         "enchant": 8492
+        },
+        {
+         "id": 275982
+        },
+        {
+         "id": 278981
+        },
+        {
+         "id": 278304
+        },
+        {
+         "id": 272438
+        },
+        {
+         "id": 278229,
+         "enchant": 7662
+        },
+        {},
+        {
+         "id": 272430
+        }
+       ]
+      },
+      "consumables": {
+       "flaskId": 13512,
+       "foodId": 13933,
+       "conjuredId": 12662,
+       "explosiveId": 260814,
+       "mhImbueId": 20750,
+       "extraIds": [
+        8423
+       ],
+       "elixirIds": [
+        13454,
+        250343,
+        250337,
+        250341
+       ],
+       "resourcePotId": 13444,
+       "offensivePotId": 250937
+      },
+      "buffs": {
+       "greaterBlessingOfKings": true,
+       "greaterBlessingOfWisdom": 1
+      },
+      "balanceDruid": {
+       "options": {
+        "classOptions": {
+         "innervateTarget": {}
+        }
+       }
+      },
+      "talentsString": "5532220115001321--5553",
+      "profession1": "Enchanting",
+      "profession2": "Leatherworking",
+      "cooldowns": {},
+      "rotation": {
+       "type": "TypeAPL",
+       "prepullActions": [
+        {
+         "action": {
+          "castSpell": {
+           "spellId": {
+            "itemId": 13937
+           }
+          }
+         },
+         "doAtValue": {
+          "math": {
+           "op": "OpSub",
+           "lhs": {
+            "const": {
+             "val": "0s"
+            }
+           },
+           "rhs": {
+            "variableRef": {
+             "name": "ley to wrath"
+            }
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "spellIsKnown": {
+            "spellId": {
+             "spellId": 1259705
+            }
+           }
+          },
+          "groupReference": {
+           "groupName": "Read Leyline, then Wrath twice"
+          }
+         },
+         "doAtValue": {
+          "math": {
+           "op": "OpSub",
+           "lhs": {
+            "const": {
+             "val": "0s"
+            }
+           },
+           "rhs": {
+            "variableRef": {
+             "name": "ley to wrath"
+            }
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "groupReference": {
+           "groupName": "Read Leyline, then Wrath twice"
+          }
+         },
+         "doAtValue": {
+          "math": {
+           "op": "OpAdd",
+           "lhs": {
+            "math": {
+             "op": "OpSub",
+             "lhs": {
+              "const": {
+               "val": "0s"
+              }
+             },
+             "rhs": {
+              "variableRef": {
+               "name": "wrath to pull"
+              }
+             }
+            }
+           },
+           "rhs": {
+            "const": {
+             "val": "0.05s"
+            }
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "groupReference": {
+           "groupName": "Read Leyline, then Wrath twice"
+          }
+         },
+         "doAtValue": {
+          "math": {
+           "op": "OpAdd",
+           "lhs": {
+            "math": {
+             "op": "OpSub",
+             "lhs": {
+              "const": {
+               "val": "0s"
+              }
+             },
+             "rhs": {
+              "variableRef": {
+               "name": "wrath flight"
+              }
+             }
+            }
+           },
+           "rhs": {
+            "const": {
+             "val": "0.05s"
+            }
+           }
+          }
+         }
+        }
+       ],
+       "priorityList": [
+        {
+         "notes": "Mana potion under 80% mana, otherwise the offensive potion",
+         "action": {
+          "condition": {
+           "cmp": {
+            "op": "OpLt",
+            "lhs": {
+             "currentManaPercent": {}
+            },
+            "rhs": {
+             "const": {
+              "val": "80%"
+             }
+            }
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "otherId": "OtherActionResourcePotion"
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "castSpell": {
+           "spellId": {
+            "otherId": "OtherActionOffensivePotion"
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "and": {
+            "vals": [
+             {
+              "selectedConjured": {
+               "conjuredId": {
+                "itemId": 20520
+               }
+              }
+             },
+             {
+              "cmp": {
+               "op": "OpLt",
+               "lhs": {
+                "currentManaPercent": {}
+               },
+               "rhs": {
+                "const": {
+                 "val": "70%"
+                }
+               }
+              }
+             }
+            ]
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "itemId": 20520
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "and": {
+            "vals": [
+             {
+              "selectedConjured": {
+               "conjuredId": {
+                "itemId": 12662
+               }
+              }
+             },
+             {
+              "cmp": {
+               "op": "OpLt",
+               "lhs": {
+                "currentManaPercent": {}
+               },
+               "rhs": {
+                "const": {
+                 "val": "70%"
+                }
+               }
+              }
+             }
+            ]
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "itemId": 12662
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "autocastOtherCooldowns": {}
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "cmp": {
+            "op": "OpLt",
+            "lhs": {
+             "currentManaPercent": {}
+            },
+            "rhs": {
+             "const": {
+              "val": "40%"
+             }
+            }
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "spellId": 29166
+           }
+          }
+         }
+        },
+        {
+         "notes": "5 or more targets, or 4 once Moonfire and Insect Swarm are on all of them",
+         "action": {
+          "condition": {
+           "or": {
+            "vals": [
+             {
+              "cmp": {
+               "op": "OpGe",
+               "lhs": {
+                "numberTargets": {}
+               },
+               "rhs": {
+                "const": {
+                 "val": "5"
+                }
+               }
+              }
+             },
+             {
+              "and": {
+               "vals": [
+                {
+                 "cmp": {
+                  "op": "OpEq",
+                  "lhs": {
+                   "numberTargets": {}
+                  },
+                  "rhs": {
+                   "const": {
+                    "val": "4"
+                   }
+                  }
+                 }
+                },
+                {
+                 "dotIsActiveOnAllTargets": {
+                  "spellId": {
+                   "spellId": 9835,
+                   "rank": 10
+                  }
+                 }
+                },
+                {
+                 "dotIsActiveOnAllTargets": {
+                  "spellId": {
+                   "spellId": 24977,
+                   "rank": 5
+                  }
+                 }
+                }
+               ]
+              }
+             }
+            ]
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "spellId": 17402,
+            "rank": 3
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "cmp": {
+            "op": "OpLe",
+            "lhs": {
+             "remainingTime": {}
+            },
+            "rhs": {
+             "const": {
+              "val": "2.5s"
+             }
+            }
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "spellId": 9835,
+            "rank": 10
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "cmp": {
+            "op": "OpGt",
+            "lhs": {
+             "remainingTime": {}
+            },
+            "rhs": {
+             "const": {
+              "val": "8s"
+             }
+            }
+           }
+          },
+          "multidot": {
+           "spellId": {
+            "spellId": 9835,
+            "rank": 10
+           },
+           "maxDots": 4,
+           "maxOverlap": {}
+          }
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "cmp": {
+            "op": "OpGt",
+            "lhs": {
+             "remainingTime": {}
+            },
+            "rhs": {
+             "const": {
+              "val": "8s"
+             }
+            }
+           }
+          },
+          "multidot": {
+           "spellId": {
+            "spellId": 24977,
+            "rank": 5
+           },
+           "maxDots": 4,
+           "maxOverlap": {}
+          }
+         }
+        },
+        {
+         "notes": "Starfire while Eclipse is up. The check waits for a running Starfire to land, since it spends a charge",
+         "action": {
+          "condition": {
+           "variableRef": {
+            "name": "eclipse_handler"
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "spellId": 9876,
+            "rank": 6
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "castSpell": {
+           "spellId": {
+            "spellId": 9912,
+            "rank": 8
+           }
+          }
+         }
+        }
+       ],
+       "groups": [
+        {
+         "name": "Read Leyline, then Wrath twice",
+         "actions": [
+          {
+           "notes": "High Order Skyborne only, on the first row. On the Wrath rows it is on cooldown",
+           "action": {
+            "condition": {
+             "spellIsKnown": {
+              "spellId": {
+               "spellId": 1259705
+              }
+             }
+            },
+            "castSpell": {
+             "spellId": {
+              "spellId": 1259705
+             }
+            }
+           }
+          },
+          {
+           "notes": "The two Wrath rows: the first lands just after the pull, the second starts as the first ends",
+           "action": {
+            "castSpell": {
+             "spellId": {
+              "spellId": 9912,
+              "rank": 8
+             }
+            }
+           }
+          }
+         ]
+        }
+       ],
+       "valueVariables": [
+        {
+         "name": "wrath flight",
+         "value": {
+          "spellTravelTime": {
+           "spellId": {
+            "spellId": 9912,
+            "rank": 8
+           }
+          }
+         }
+        },
+        {
+         "name": "wrath to pull",
+         "value": {
+          "math": {
+           "op": "OpAdd",
+           "lhs": {
+            "spellCastTime": {
+             "spellId": {
+              "spellId": 9912,
+              "rank": 8
+             }
+            }
+           },
+           "rhs": {
+            "variableRef": {
+             "name": "wrath flight"
+            }
+           }
+          }
+         }
+        },
+        {
+         "name": "ley to wrath",
+         "value": {
+          "math": {
+           "op": "OpAdd",
+           "lhs": {
+            "math": {
+             "op": "OpAdd",
+             "lhs": {
+              "spellGcdHastedDuration": {
+               "spellId": {
+                "spellId": 9912,
+                "rank": 8
+               }
+              }
+             },
+             "rhs": {
+              "variableRef": {
+               "name": "wrath to pull"
+              }
+             }
+            }
+           },
+           "rhs": {
+            "const": {
+             "val": "50ms"
+            }
+           }
+          }
+         }
+        },
+        {
+         "name": "eclipse_handler",
+         "value": {
+          "or": {
+           "vals": [
+            {
+             "and": {
+              "vals": [
+               {
+                "auraIsActive": {
+                 "auraId": {
+                  "spellId": 408255
+                 },
+                 "includeReactionTime": true
+                }
+               },
+               {
+                "not": {
+                 "val": {
+                  "spellIsCasting": {
+                   "spellId": {
+                    "spellId": 9876,
+                    "rank": 6
+                   }
+                  }
+                 }
+                }
+               }
+              ]
+             }
+            },
+            {
+             "and": {
+              "vals": [
+               {
+                "cmp": {
+                 "op": "OpGe",
+                 "lhs": {
+                  "auraNumStacks": {
+                   "auraId": {
+                    "spellId": 408255
+                   },
+                   "includeReactionTime": true
+                  }
+                 },
+                 "rhs": {
+                  "const": {
+                   "val": "2"
+                  }
+                 }
+                }
+               },
+               {
+                "spellIsCasting": {
+                 "spellId": {
+                  "spellId": 9876,
+                  "rank": 6
+                 }
+                }
+               }
+              ]
+             }
+            },
+            {
+             "and": {
+              "vals": [
+               {
+                "spellIsHitCapped": {
+                 "spellId": {
+                  "spellId": 9912,
+                  "rank": 8
+                 }
+                }
+               },
+               {
+                "spellIsCasting": {
+                 "spellId": {
+                  "spellId": 9912,
+                  "rank": 8
+                 }
+                }
+               }
+              ]
+             }
+            }
+           ]
+          }
+         }
+        }
+       ]
+      },
+      "reactionTimeMs": 150,
+      "reactionTimeMaxMs": 350,
+      "channelClipDelayMs": 100,
+      "channelClipDelayMaxMs": 250,
+      "distanceFromTarget": 20
+     }
+    ],
+    "buffs": {
+     "manaSpringTotem": "TristateEffectRegular"
+    }
+   },
+   {},
+   {},
+   {},
+   {}
+  ],
+  "buffs": {
+   "arcaneIntellect": true,
+   "prayerOfSpirit": true,
+   "markOfTheWild": true,
+   "powerWordFortitude": true
+  },
+  "debuffs": {
+   "judgementOfWisdom": true,
+   "curseOfElements": true
+  },
+  "targetDummies": 1
+ },
+ "encounter": {
+  "duration": 180,
+  "durationVariation": 5,
+  "executeProportion20": 0.2,
+  "executeProportion35": 0.35,
+  "targets": [
+   {
+    "id": 31146,
+    "name": "Raid Target",
+    "level": 63,
+    "stats": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     320,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     54,
+     0,
+     0,
+     3731,
+     0,
+     1428900,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "minBaseDamage": 2601,
+    "damageSpread": 0.5,
+    "swingSpeed": 2,
+    "parryHaste": true,
+    "canCrush": true
+   }
+  ],
+  "areaTypes": [
+   "AreaTypeForestGrassland",
+   "AreaTypeMountainous"
+  ],
+  "zoneId": 16597
+ },
+ "simOptions": {
+  "iterations": 25000,
+  "randomSeed": "1"
+ },
+ "type": "SimTypeIndividual"
+}

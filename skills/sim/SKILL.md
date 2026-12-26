@@ -69,7 +69,7 @@ this trinket"), start from the character, not the preset:
 ## Specs
 
 - Pass `spec=` on **every** call about a spec other than the default
-  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`, `sub_rogue` and `ele_shaman`), results aside. Without it a tool sims the default spec,
+  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`, `sub_rogue`, `ele_shaman` and `balance_druid`), results aside. Without it a tool sims the default spec,
   and its gear, rules and results do not carry over.
 - `preset` gear is the spec's upstream default set. It ignores the rules, so
   do not compare it with an optimized set as if the optimized set were worse.
@@ -120,6 +120,8 @@ this trinket"), start from the character, not the preset:
 - `ele_shaman` is Elemental on a single target with Wizard Oil, not Flametongue. Its
   T0.5 pieces are the damage caster third of The Five Thunders, not the melee or
   healing ones.
+- `balance_druid` is Moonkin Balance. Feralheart is one set id for four roles: only
+  the damage caster pieces are its T0.5 pieces.
 
 ## Metrics
 

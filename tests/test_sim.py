@@ -37,6 +37,7 @@ FURY_TALENTS = "30303213102-050530035122100231"
 FURY_2H_TALENTS = "30303213032-050500350122110231"
 DEATH_MARK_TALENTS = "005320012-320002-025210231321101151"
 ELEMENTAL_TALENTS = "3500331023101351-04-053150001001"
+BALANCE_TALENTS = "5532220115001321--5553"
 DALREND = (12940, 12939)    # Dal'Rend's Arms: a main-hand and an off-hand sword
 PERSUADER = 22384       # a one-hander, unique
 FLURRY_AXE = 871        # a one-hander, not unique
@@ -291,7 +292,7 @@ class SpecFileTest(unittest.TestCase):
     def test_casters_mix_hands(self):
         from scryer.modules.sim.optimize import mixed_hands
         self.assertEqual(sorted(k for k, sd in harness.load_specs().items() if mixed_hands(sd)),
-                         ["aff_warlock", "ele_shaman", "shadow_priest"])
+                         ["aff_warlock", "balance_druid", "ele_shaman", "shadow_priest"])
 
     def test_shadow_priest_needs_mind_flay(self):
         from scryer.modules.sim.characters import has_talent
@@ -809,7 +810,8 @@ class HarnessTest(TempRoot):
         with tempfile.TemporaryDirectory() as tmp:
             build = Path(tmp) / "build" / "presets"
             shutil.copytree(paths.PRESETS_DIR, build)
-            for cls in ("paladin", "hunter", "warlock", "priest", "shaman", "warrior", "rogue"):
+            for cls in ("paladin", "hunter", "warlock", "priest", "shaman", "warrior", "rogue",
+                        "druid"):
                 part = Path("ui") / "specs" / cls
                 shutil.copytree(REAL.checkout / part, Path(tmp) / "vendor" / "forever" / part)
             for spec, sd in harness.load_specs().items():
@@ -1307,6 +1309,9 @@ class CharacterTest(TempRoot):
         self.put(_export("Zul Ember", [], cls="shaman", spec="elemental", race="Troll", talents=ELEMENTAL_TALENTS))
         self.assertEqual(api.character_setup("character:zul ember")[:3],
                          ("ele_shaman", "RaceTroll", ELEMENTAL_TALENTS))
+        self.put(_export("Fern Hollow", [], cls="druid", spec="balance", race="Tauren", talents=BALANCE_TALENTS))
+        self.assertEqual(api.character_setup("character:fern hollow")[:3],
+                         ("balance_druid", "RaceTauren", BALANCE_TALENTS))
         self.put(_export("Bo Fletch", [], cls="hunter", spec="beast_mastery", race="Orc"))
         with self.assertRaisesRegex(ValueError, "no local sim spec for beast_mastery hunter"):
             api.character_setup("character:bo fletch")

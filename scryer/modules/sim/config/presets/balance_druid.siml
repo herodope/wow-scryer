@@ -1,0 +1,8 @@
+siml 1
+spec balance_druid
+// Source of balance_druid.json: the spec's defaults, unchanged. They hold a
+// written-out APL (no simple: rotation), so the sim runs it as it stands.
+//   scryer sim preset balance_druid.siml > balance_druid.json
+// The path below resolves from data_root/sim/build/presets/, where that
+// command runs this file.
+use "../../vendor/forever/ui/specs/druid/balance/defaults.siml"
