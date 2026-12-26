@@ -15,7 +15,9 @@ from scryer.modules.data import db as db_mod
 RANK = re.compile(r" \(Rank \d+\)$")     # a report's spell names carry the rank
 TABLES = {"spell": ("SpellName", "Name_lang"), "npc": ("Creature", "Name_lang"),
           "encounter": ("DungeonEncounter", "Name_lang"), "item": ("ItemSparse", "Display_lang"),
-          "enchant": ("SpellItemEnchantment", "Name_lang")}
+          "enchant": ("SpellItemEnchantment", "Name_lang"),
+          # Not names: the class of a spec ID, the talent of a chosen trait entry.
+          "class_of_spec": ("ChrSpecialization", "ClassID"), "talent": ("TraitNodeEntry", "TraitDefinitionID")}
 
 
 def base(name: str | None) -> str:
@@ -49,7 +51,7 @@ class Names:
             self._db.__exit__(*exc)
         self._db = self._con = None
 
-    def client(self, kind: str, ident) -> str | None:
+    def client(self, kind: str, ident) -> str | int | None:
         table, column = TABLES[kind]
         if self._con is None or table not in self._have or not isinstance(ident, (int, float)):
             return None

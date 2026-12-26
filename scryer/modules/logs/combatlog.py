@@ -5,11 +5,14 @@ The client writes Logs\\WoWCombatLog-MMDDYY_HHMMSS.txt. A line is
 stream. Measured on version 22 logs: one file can hold several
 COMBAT_LOG_VERSION lines, and a few lines are out of time order, so an
 encounter is bounded by its byte offsets and never by comparing times.
-localparse.py reads the damage, healing, casts and deaths.
+localparse.py reads the damage, healing, casts and deaths; combatants() reads
+what each player wore at the pull.
 """
 from __future__ import annotations
 
 import csv
+import json
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
@@ -107,6 +110,49 @@ def split(line: bytes) -> tuple[datetime, list[str]]:
     if not sep:
         raise LogError("no timestamp")
     return _time(stamp), next(csv.reader([rest]))
+
+
+@dataclass
+class Combatant:
+    """A player at the pull, from its COMBATANT_INFO line."""
+    guid: str
+    spec_id: int                            # ChrSpecialization: one per class in Forever
+    talents: dict[int, int]                 # TraitNodeEntry ID -> rank
+    gear: list[dict]                        # inventory slots 1 to 19: id, enchant, temporary, bonuses
+    auras: list[int]                        # spell IDs
+
+
+# A GUID, or a number with leading zeroes: what JSON cannot read as it stands.
+_BARE = re.compile(r"(?<![\w-])(?:0\d+|[\w-]*[A-Za-z][\w-]*)")
+
+
+def combatant(line: bytes) -> Combatant:
+    """One COMBATANT_INFO line: nested lists in () and [], without quotes."""
+    rest = line.decode("utf-8", "replace").rstrip("\r\n").partition("COMBATANT_INFO,")[2]
+    text = _BARE.sub(r'"\g<0>"', rest.replace("(", "[").replace(")", "]"))
+    try:
+        f = json.loads(f"[{text}]")
+        talents, gear, auras = f[25], f[27], f[28]
+        if len(f) != 33 or len(gear) != 19 or len(auras) % 3:
+            raise ValueError
+        return Combatant(str(f[0]), int(f[24]), {int(entry): int(rank) for _, entry, rank in talents}, [
+            {"id": int(item), "enchant": int(ench[0]) if ench else 0, "temporary": int(ench[1]) if ench else 0,
+             "bonuses": [int(b) for b in bonuses]} for item, _, ench, bonuses, _ in gear],
+            [int(a) for a in auras[1::3]])
+    except (IndexError, TypeError, ValueError):
+        raise LogError("a COMBATANT_INFO line is not in the format Scryer reads") from None
+
+
+def combatants(path: Path, start: int, end: int) -> dict[str, Combatant]:
+    """The players whose COMBATANT_INFO lies between two byte offsets, by GUID."""
+    out = {}
+    with Path(path).open("rb") as fh:
+        fh.seek(start)
+        while fh.tell() < end and (line := fh.readline()):
+            if line.startswith(b"COMBATANT_INFO,", line.find(b"  ") + 2):
+                c = combatant(line)
+                out[c.guid] = c
+    return out
 
 
 def _layout(fields: list[str]) -> tuple[int, bool]:

@@ -17,6 +17,7 @@ from the Scryer folder. The user's own private reports also need
 | `logs_character` | a character's class, level, guilds and newest reports |
 | `logs_guild` | a guild's newest reports, ranks in a zone, attendance, members |
 | `logs_local_parse` | damage, healing, damage taken, casts and deaths from a local combat log; free, no API client |
+| `logs_vs_sim` | a player's DPS in one fight next to a sim of the gear and talents they had in it |
 | `logs_cache_purge` | deletes the kept answers of one report, or all |
 
 They also run from the command line, from the Scryer folder:
@@ -25,6 +26,7 @@ They also run from the command line, from the Scryer folder:
 python -m scryer.modules.logs.probe call logs_report "report=<report link>"
 python -m scryer.modules.logs.probe call logs_table "report=<report link>" fights=last type=Healing
 python -m scryer.modules.logs.probe call logs_local_parse fights=last
+python -m scryer.modules.logs.probe call logs_vs_sim fight=last
 ```
 
 | File | Holds |
@@ -45,6 +47,7 @@ python -m scryer.modules.logs.probe call logs_local_parse fights=last
 | `people.py` | `logs_character`, `logs_guild`, and finding a character or guild |
 | `combatlog.py` | which combat logs exist, their format, their encounters |
 | `localparse.py` | `logs_local_parse` |
+| `versus.py` | `logs_vs_sim` |
 | `formats.py` | what the API's untyped answers hold, for `probe formats` |
 | `probe.py` | live checks of the API, run by the user |
 
@@ -149,6 +152,58 @@ encounter with no `ENCOUNTER_END` has `end`, `kill` and `duration_ms` = None;
 `Index.known` is false for a log version whose fields were not measured.
 
 Logs hold other players' names and GUIDs. Test fixtures are synthetic.
+
+## A logged DPS next to the sim
+
+`logs_vs_sim` takes one player in one fight, from a local combat log (the newest,
+or `log=`) or from a report (`report=`), and sims what that player wore in it. It
+needs the sim module, built (`scryer sim build`), and the extracted client data;
+it needs no rules profile.
+
+| Argument | Takes |
+|---|---|
+| `report` or `log` | a report's link or code, or part of a log's name; neither: the newest local log |
+| `fight` | one ID, or `last`; left out, the link's fight, else the last boss attempt |
+| `player` | a name from the fight; left out, the user's own [saved character](characters.md) that was in it |
+| `race` | the player's race, when the answer says it is not known |
+| `targets` | how many targets the sim hits (1) |
+| `target` | the sim's Target ± in percent of the mean (0.1, as `sim_gear`) |
+
+| Part of the answer | Holds |
+|---|---|
+| `logged` | damage and DPS, the targets it went to; from a local log when the player died, from a report `active_pct` |
+| `sim` | DPS with its 95 % ± and iterations, and `one_fight_sd`: how much one simmed fight differs from the next |
+| `gap` | logged less simmed DPS, as a share of the sim and in `one_fight_sd`s |
+| `not_simmed` | items, enchants, suffixes and talents the sim lacks |
+| `auras_at_pull` | what was on the player at the pull |
+| `sim_assumes` | the preset's buffs, debuffs, consumables, targets and target level |
+
+- From the log or report: gear, enchants, random suffixes, talents and the
+  fight's length. From the spec's preset: buffs, debuffs, consumables (the
+  weapon's oil, stone or poison too), rotation and the target.
+- Neither a log nor a report names a race. A saved character has one: it is
+  found by GUID in a log, and by name and class in a report. For anyone else the
+  sim takes `race`, or the preset's race, and `race_from` says which.
+- The talents pick the spec, as for `character:<key>`. A build the sim has no
+  spec for (a healer, for example) is refused; no other build is simmed in its
+  place. A fight under 15 seconds is refused too.
+- Only damage is compared. A combat log holds no threat, so a tank's sim
+  metrics have no counterpart here.
+- The gap is not a verdict on the player. The sim never moves, changes targets
+  or dies, and it has every buff in `sim_assumes`. How much of a gap each of
+  these explains is NOT MEASURED.
+
+Measured on the eight logs: all 1,708 `COMBATANT_INFO` lines have one layout (33
+fields, 19 inventory slots), and every one parses. A talent there is a trait node,
+a `TraitNodeEntry` ID and a rank; the entry names the `TraitDefinition` that the
+sim's talent trees use. For the one character with a saved profile the talent
+string equals the profile's. An item's random suffix is an `ItemBonusList` ID,
+which is also the ID of the sim's suffix options. A report's `CombatantInfo` events
+hold the same (`bonusIDs`), and for two players of one fight the log and its
+report gave the same damage, build and simmed DPS.
+
+A report not read before costs up to 4 points: 2 for the report, 1 for its
+`CombatantInfo` events, 1 for the damage table. A sim takes seconds.
 
 ## Warcraft Logs API
 
@@ -336,7 +391,7 @@ filters are those of `logs_table`. Measured 2026-12-25 on one boss fight:
   table, without pets and totems: those are events of their own source.
 - `CombatantInfo` holds each player's gear with enchants, buffs and stats at the
   pull. Item and enchant names come from the client data. The talents are IDs
-  only and are not shown.
+  only and are not shown; `logs_vs_sim` reads them.
 
 ### Rankings, characters and guilds
 
@@ -418,6 +473,7 @@ and the files `run` and `formats` write. They hold the names of the players in t
 reports read. A tool's result goes to the Claude app that called it. Combat logs
 are read on the user's computer and are not API content; `logs_local_parse` stores
 nothing, and its result, with the names of the players in the log, goes to the
-Claude app too.
+Claude app too. `logs_vs_sim` runs the sim on this computer and sends nothing of a
+log or a report anywhere else.
 
 Scryer is not affiliated with or endorsed by RPGLogs.

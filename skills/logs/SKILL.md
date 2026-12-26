@@ -1,6 +1,6 @@
 ---
 name: logs
-description: Warcraft Logs reports and the user's own combat log files of WoW Forever raids with Scryer's logs tools. Use for any warcraftlogs.com link or report code, for "parse my combat log" or "my last pull", and for "why did we wipe", "what was my DPS", "who died to what", damage, healing, casts, buff or debuff uptimes, dispels and interrupts of a logged fight, parses, percentiles and rankings, and characters or guilds on Warcraft Logs. Never fetch a Warcraft Logs page, and never quote a parse or a number from memory or a website.
+description: Warcraft Logs reports and the user's own combat log files of WoW Forever raids with Scryer's logs tools. Use for any warcraftlogs.com link or report code, for "parse my combat log" or "my last pull", and for "why did we wipe", "what was my DPS", "who died to what", damage, healing, casts, buff or debuff uptimes, dispels and interrupts of a logged fight, parses, percentiles and rankings, characters or guilds on Warcraft Logs, and "how close was my DPS to my sim". Never fetch a Warcraft Logs page, and never quote a parse or a number from memory or a website.
 ---
 
 # Warcraft Logs reports and combat logs (Scryer)
@@ -36,6 +36,7 @@ Two sources:
 | A local attempt: one row per player | `logs_local_parse fights=last` |
 | One player's spells in it | the same with `type=DamageDone source=<name>` (`Healing`, `Casts`) |
 | What hit the raid; who died to what | the same with `type=DamageTaken view=Ability`; `type=Deaths` |
+| A player's DPS against a sim of their gear in that fight | `logs_vs_sim player=` (newest local log, last boss; `log=`, `fight=`), or with `report=` |
 | Trash, a dungeon or a target dummy | `logs_local_parse time=21:38-21:43`, or `fights=all` for the whole log |
 
 Choosing:
@@ -55,6 +56,10 @@ Choosing:
   reading more than one page.
 - A percentile is only as good as its metric: say which one it is. Never rank
   a healer by `dps`.
+- `logs_vs_sim` sims the gear and talents of that fight, not today's: use it, not
+  `sim_gear`, to compare with a log. Without `player=` it takes the user's own
+  character. When `race_from` is the sim's preset, ask for the race or say it is
+  assumed.
 - For a wipe: `Deaths` first, then `DamageTaken` with `view=Ability`, then the
   boss's health in `logs_report` (`boss_health_pct`).
 
@@ -65,6 +70,10 @@ Answering:
   `total_reduced` left out pets and totems where it was checked.
 - `top_abilities`, `top_targets` and `top_sources` hold five at most and need
   not add up to the total.
+- Give a `logs_vs_sim` gap with both DPS numbers, the sim's ± and iterations, and
+  what differs: `sim_assumes` against `auras_at_pull`, targets, deaths,
+  `active_pct`, `not_simmed`. It is a gap, not a grade: never say how much of it
+  one cause explains, and compare gaps only between similar fights.
 - Give the finding, not the table: what stands out and what to change.
 - `name_from: report` or `log` means the user's client data lacks the name;
   `client_name` means it says otherwise. Both are normal for new bosses.
@@ -79,6 +88,8 @@ Limits:
   through a ranking to collect it.
 - A local log gives no buff or debuff uptimes, dispels, interrupts
   or boss health. Say so; do not estimate them.
+- `logs_vs_sim` compares damage only, for the builds `sim_status` lists: no
+  healing, no threat. Do not sim another build in place of a refused one.
 - At the points limit, offer `logs_local_parse` when the raid is in a local log.
 - A query refused for its cost: tell the user the `estimate` and pass
   `max_points` only when they agree. At the hourly limit, give the reset time

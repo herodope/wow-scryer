@@ -32,9 +32,11 @@ World of Warcraft: Forever addon development and game data:
   events in order, percentiles and rankings, characters and guilds
 - your own combat log files, read on your computer: damage, healing, damage
   taken, casts and deaths per fight, without an API client
+- a player's logged DPS in a fight next to a local sim of the gear and talents
+  they had in it
 - tools return the relevant slice, not whole reference documents
 
-Windows only. One MCP server (`scryer`) with 47 tools in nine modules (api,
+Windows only. One MCP server (`scryer`) with 48 tools in nine modules (api,
 data, extract, addon, kb, market, characters, sim, logs), seven skills, and the
 `scryer` command line.
 
@@ -76,7 +78,7 @@ flowchart LR
     simbin[("wowsims/forever<br/>+ bisrun, built<br/>by scryer sim build")]
   end
 
-  subgraph MCP["④ scryer MCP server · 47 tools"]
+  subgraph MCP["④ scryer MCP server · 48 tools"]
     direction TB
     api["<b>api</b><br/>lookup, secrets, rules, scan"]
     extract["<b>extract</b><br/>patch and hotfix diffs"]
@@ -107,6 +109,7 @@ flowchart LR
   chars --> characters
   chars --> sim
   simbin --> sim
+  sim -. "logged DPS vs sim" .-> logs
   wcl -. "read on request" .-> logdb
   logdb --> logs
   clog -. "read on each call" .-> logs
@@ -160,7 +163,7 @@ work without it. Details in [INSTALL.md](INSTALL.md#6-extract-your-build-game-da
 | | Claude Code (CLI, IDE, or Desktop's Code tab) | Claude Desktop Chat tab |
 |---|---|---|
 | Install | plugin `scryer@wow-scryer`, from the clone | extension `scryer-<version>.mcpb` |
-| MCP tools | all 47 | all 47; addon project tools off by default |
+| MCP tools | all 48 | all 48; addon project tools off by default |
 | Skills | `scryer:api`, `scryer:data`, `scryer:addon`, `scryer:patches`, `scryer:market`, `scryer:sim`, `scryer:logs` | uploaded `scryer-*.zip` |
 | Per-addon rules, agents, hooks | yes | no |
 | `scryer` command, `scryer sync` | yes, from the clone | no; use a clone |

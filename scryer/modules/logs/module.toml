@@ -1,10 +1,10 @@
 name = "logs"
 version = "0.0.1"
 status = "active"
-description = "Warcraft Logs reports through its v2 API with the user's own API client: fights, players and the site's tables, kept in data_root as its terms allow; and the client's own combat logs, parsed on this computer"
+description = "Warcraft Logs reports through its v2 API with the user's own API client: fights, players and the site's tables, kept in data_root as its terms allow; and the client's own combat logs, parsed on this computer; and a logged DPS next to a sim of the same gear"
 requires = ["data"]
 tools = ["logs_status", "logs_report", "logs_table", "logs_events", "logs_rankings", "logs_character", "logs_guild",
-         "logs_local_parse", "logs_cache_purge"]
+         "logs_local_parse", "logs_vs_sim", "logs_cache_purge"]
 skills = ["logs"]
 binaries = []
 long_running = false

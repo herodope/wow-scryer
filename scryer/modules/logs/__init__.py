@@ -16,13 +16,14 @@ combat logs without it. See docs/modules/logs.md.
     people.py       logs_character, logs_guild; finding a character or guild
     combatlog.py    the client's WoWCombatLog files: header and encounter index
     localparse.py   logs_local_parse: damage, healing, casts and deaths of a combat log
+    versus.py       logs_vs_sim: a player's logged DPS next to a sim of the same gear
     formats.py      what the API's untyped answers hold
     probe.py        command line checks of the live API
 """
 from __future__ import annotations
 
 from scryer.core.envelope import envelope
-from scryer.modules.logs import access, events, localparse, people, rankings, reports, status, tables
+from scryer.modules.logs import access, events, localparse, people, rankings, reports, status, tables, versus
 
 
 def register(host) -> None:
@@ -132,6 +133,18 @@ def register(host) -> None:
                          full: bool = False) -> dict:
         return with_config(lambda c: localparse.logs_local_parse(
             c, log, fights, type, view, source, target, ability, time, full))
+
+    @host.tool("logs_vs_sim", title="Logged DPS next to the sim", open_world=True, description=(
+        "One player's logged DPS in one fight next to a sim of what they wore in it: the gear, enchants, suffixes and "
+        "talents at the pull, simmed for the fight's length. For 'how close was I to my sim' or 'was my DPS good for my "
+        "gear'. Gives both numbers, the gap, the simmed spread of one fight, the auras at the pull and what the sim "
+        "assumes. report: a link or code; left out, the newest local combat log (log= names another), at no points. "
+        "fight: one ID, or last (default). player: a name from the fight; left out, the user's own saved character. "
+        "race: only when the answer says it is not known. targets: how many the sim hits (default 1). DPS specs and tanks "
+        "that sim_status lists; not healing. Up to 4 points for a report not read before."))
+    def logs_vs_sim(report: str = "", log: str = "", fight: str = "", player: str = "", race: str = "",
+                    targets: int = 1, target: float = 0) -> dict:
+        return with_config(lambda c: versus.logs_vs_sim(c, report, log, fight, player, race, targets, target))
 
     @host.tool("logs_cache_purge", title="Delete kept Warcraft Logs answers", read_only=False,
                destructive=True, description=(

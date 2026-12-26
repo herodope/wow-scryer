@@ -1,5 +1,5 @@
 """logs module: report links, the query guard, the API client, stored
-credentials, the sign-in, the point ledger, the tools, the combat log index and logs_local_parse. No live API calls; every combat log line
+credentials, the sign-in, the point ledger, the tools, the combat log index, logs_local_parse and logs_vs_sim. No live API calls, no sim runs; every combat log line
 is synthetic."""
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from unittest import mock
 from scryer.core import registry
 from scryer.modules.logs import client as C
 from scryer.modules import logs
-from scryer.modules.logs import access, cache, combatlog, credentials, events, formats, ledger, localparse, names, people, probe, rankings, refs, reports, signin, status, tables
+from scryer.modules.logs import access, cache, combatlog, credentials, events, formats, ledger, localparse, names, people, probe, rankings, refs, reports, signin, status, tables, versus
 
 CODE = "aBcDeFgH12345678"
 SECRET, TOKEN = "s3cr3t-value", "t0ken-value"
@@ -44,6 +44,7 @@ class TestModule(unittest.TestCase):
                           ("logs_table", True, True, False), ("logs_events", True, True, False),
                           ("logs_rankings", True, True, False), ("logs_character", True, True, False),
                           ("logs_guild", True, True, False), ("logs_local_parse", True, False, False),
+                          ("logs_vs_sim", True, True, False),
                           ("logs_cache_purge", False, False, True)])
         self.assertEqual(host.tools[0].fn()["data"], {"error": "no config"})
 
@@ -1828,6 +1829,202 @@ class TestLocalParse(unittest.TestCase):
                 self.assertIn("error", self.ask(log=log)["data"])
         self.cfg.client = self.root / "none"
         self.assertIn("/combatlog", self.ask()["next_step"])
+
+
+# --- logs_vs_sim --------------------------------------------------------------------
+
+
+def worn(*items) -> str:
+    """19 inventory slots, the given (slot, "id,level,(enchants),(bonuses),()") filled."""
+    slots = dict(items)
+    return ",".join(f"({slots.get(i, '0,0,(),(),()')})" for i in range(1, 20))
+
+
+def pull(unit: str, spec=9, talents="(900,901,5),(902,903,1)", gear=worn((1, "50,60,(7,8,0),(),()"), (9, "51,60,(),(77,12),()"))):
+    return (f"COMBATANT_INFO,{guid(unit)},0" + ",1" * 22 + f",{spec},[{talents}],(0,0,0,0),[{gear}],"
+            f"[{guid(unit)},61,1,0000000000000000,62,1],1,0,0,0")
+
+
+class TestVersus(LogsCase):
+    NAMES = {("class_of_spec", 9): 8, ("talent", 901): 1001, ("talent", 903): 1003, ("spell", 61): "Spirit"}
+    SIM = {"spec": "a_mage", "race": "RaceTroll", "dps": 50.0, "sd": 5.0, "error_pct": 0.1, "iterations": 900,
+           "lost": [], "request": {"raid": {"parties": [{"players": [{"consumables": {
+               "flaskId": 1, "potions": [2, 3], "elixirIds": [4, 1]}, "buffs": {"thorns": True}}],
+               "buffs": {"manaSpringTotem": "TristateEffectMissing"}}], "buffs": {"battleShout": 1, "windfuryTotem": False},
+               "debuffs": {"sunderArmor": True}}, "encounter": {"targets": [{"level": 63}]}}}
+    PROFILE = {"guid": guid(ANN), "name": "Ann", "class": "mage", "race": "Undead"}
+
+    def setUp(self):
+        super().setUp()
+        self.cfg.client = self.root
+        (self.root / "Logs").mkdir()
+        self.saved, self.asked = [self.PROFILE], []
+        trees = self.root / "trees"
+        trees.mkdir()
+        (trees / "mage.json").write_text(json.dumps([
+            {"talents": [{"definitionId": 1000}, {"definitionId": 1001}]}, {"talents": [{"definitionId": 1003}]},
+            {"talents": []}]))
+        items = {50: {"name": "Hat"}, 51: {"name": "Cuffs", "randomSuffixOptions": [11, 12]}}
+
+        def simulate(who, race, seconds, targets, target):
+            self.asked.append((who, race, seconds, targets, target))
+            return {**self.SIM, "race": race or "RaceTroll"}
+
+        for what, new in (("scryer.modules.sim.harness.require_built", lambda: None),
+                          ("scryer.modules.sim.simdb.db", lambda: SimpleNamespace(item=items.get)),
+                          ("scryer.modules.sim.source", lambda: "the sim"),
+                          ("scryer.modules.characters.trees_dir", lambda root: trees),
+                          ("scryer.modules.logs.versus.saved_characters", lambda cfg: self.saved),
+                          ("scryer.modules.logs.versus.simulate", simulate),
+                          ("scryer.modules.sim.paths._current", None),      # put back after the test
+                          ("scryer.modules.logs.names.Names.client", lambda _, kind, i: self.NAMES.get((kind, i)))):
+            p = mock.patch(what, new)
+            p.start()
+            self.addCleanup(p.stop)
+
+    write = TestLocalParse.write
+
+    def ask(self, **kw):
+        return versus.logs_vs_sim(self.cfg, **kw)
+
+    def log(self, *events, seconds=60):
+        path = self.write(pull(ANN), pull(BOB), spell(ANN, BOSS, 116, "Bolt", 1500), spell(PET, ADD.format(1), 5, "Bite", 300),
+                          swing(BOB, BOSS, 900), *events, before=[f'SPELL_SUMMON,{ANN},{PET},1,"Rex",0x4'])
+        path.write_bytes(path.read_bytes().replace(b"1,10000\r", b"1,%d000\r" % seconds))
+
+    def test_combatant(self):
+        c = combatlog.combatant(line("21:01:00.000", pull(ANN)).encode())
+        self.assertEqual((c.guid, c.spec_id, c.talents, c.auras), (guid(ANN), 9, {901: 5, 903: 1}, [61, 62]))
+        self.assertEqual((c.gear[0], c.gear[8]["bonuses"], c.gear[1]["id"], len(c.gear)),
+                         ({"id": 50, "enchant": 7, "temporary": 8, "bonuses": []}, [77, 12], 0, 19))
+        good = pull(ANN)
+        for bad in (good[:-2], good.replace("(0,0,(),(),())", "(0,0,(),())"), good.replace(",9,[", ",x,["),
+                    pull(ANN, gear="(0,0,(),(),())"), good.replace("(900,901,5)", "(900,901)")):
+            with self.subTest(bad[-40:]), self.assertRaises(combatlog.LogError):
+                combatlog.combatant(line("21:01:00.000", bad).encode())
+
+    def test_from_the_log(self):
+        self.log((5, died(ANN)))
+        out = self.ask()
+        d = out["data"]
+        who, race, seconds, targets, target = self.asked[0]
+        self.assertEqual((race, seconds, targets, target), ("RaceUndead", 60, 1, None))
+        self.assertEqual((who["class"], who["spec"], who["talents"]), ("mage", "arcane", "05-1"))
+        self.assertEqual((who["gear"][0], who["gear"][5], who["gear"][1]),     # inventory slot 9 is the sim's sixth
+                         ({"id": 50, "enchant": 7, "random_suffix": 0}, {"id": 51, "enchant": 0, "random_suffix": 12}, None))
+        self.assertEqual(d["logged"], {"damage": 1800, "dps": 30.0, "time_s": 60.0, "died_at_s": [5.0],
+                                       "top_targets": [{"name": "Boss", "total": 1500}, {"name": "Add", "total": 300}]})
+        self.assertEqual((d["gap"], d["sim"]["race_from"], d["not_simmed"], d["auras_at_pull"]),
+                         ({"dps": -20.0, "logged_pct_of_sim": 60.0, "in_one_fight_sds": -4.0}, "the saved character", [],
+                          ["Spirit", "spell 62"]))
+        self.assertEqual(d["sim_assumes"], {"buffs": ["battle shout", "thorns"], "debuffs": ["sunder armor"],
+                                            "consumables": ["item 1", "item 4"], "targets": 1, "target_level": 63})
+        self.assertEqual((out["verified"], out["source"]), ("simulated", "combat log WoWCombatLog-122226_210000.txt; the sim"))
+
+    def test_another_player(self):
+        self.log()
+        d = self.ask(player="bob-ray", targets=2, target=0.5)["data"]
+        self.assertEqual((d["player"]["name"], d["logged"]["dps"], d["sim"]["race"], d["sim"]["race_from"]),
+                         ("Bob Ray", 15.0, "RaceTroll", "the sim's preset"))
+        self.assertEqual(self.asked[0][1:], (None, 60, 2, 0.5))
+        self.assertEqual(self.ask(player="Bob Ray", race="night elf")["data"]["sim"]["race"], "RaceNightElf")
+        self.assertEqual(self.ask(player="Bob Ray", race="Night Elf")["data"]["sim"]["race"], "RaceNightElf")
+
+    def test_what_is_not_simmed_is_named(self):
+        self.write(pull(ANN, talents="(900,901,5),(902,905,2)", gear=worn((9, "51,60,(),(77),()"))), spell(
+            ANN, BOSS, 116, "Bolt", 1500))
+        path = next((self.root / "Logs").iterdir())
+        path.write_bytes(path.read_bytes().replace(b"1,10000\r", b"1,60000\r"))
+        with mock.patch.dict(self.NAMES, {("talent", 905): 1999}):
+            lost = self.ask()["data"]["not_simmed"]
+        self.assertEqual(len(lost), 2)
+        self.assertIn("2 talent points", lost[0])
+        self.assertIn("Cuffs", lost[1])
+
+    def test_refused(self):
+        self.log()
+        self.assertEqual(self.ask(player="Zed")["data"]["players"], ["Ann Lee", "Bob Ray"])
+        self.assertIn("not both", self.ask(link=CODE, log="x")["data"]["error"])
+        self.assertIn("1 or more", self.ask(targets=0)["data"]["error"])
+        self.saved = []
+        self.assertIn("saved characters", self.ask()["data"]["error"])
+        with mock.patch.dict(self.NAMES, clear=True):
+            self.assertIn("client data", self.ask(player="Ann Lee")["data"]["error"])
+        self.cfg.modules = {"sim": False}
+        self.assertIn("turned off", self.ask(player="Ann Lee")["data"]["error"])
+        self.cfg.modules = {}
+        self.log(seconds=9)
+        self.assertIn("too short", self.ask(player="Ann Lee")["data"]["error"])
+        self.assertEqual(self.asked, [])
+
+    def test_errors_of_the_sim(self):
+        self.log()
+        with mock.patch("scryer.modules.logs.versus.simulate", side_effect=ValueError("the sim has no spec")):
+            self.assertIn("no spec", self.ask()["data"]["error"])
+        with mock.patch("scryer.modules.sim.harness.require_built",
+                        side_effect=RuntimeError("not built. Run: scryer sim build")):
+            out = self.ask(link=CODE, api=self.api())
+        self.assertEqual((self.queries, "scryer sim build" in out["next_step"]), (0, True))    # no point is spent
+
+    def report_answers(self, **event):
+        info = {"timestamp": 80001, "type": "combatantinfo", "fight": 3, "sourceID": 1, "specID": 9,
+                "talentTree": [{"id": 901, "rank": 5, "nodeID": 900}, {"id": 903, "rank": 1, "nodeID": 902}],
+                "gear": [{"id": 50, "permanentEnchant": 7}] + [{"id": 0}] * 7 + [{"id": 51, "bonusIDs": [12]}],
+                "auras": [{"name": "Spirit", "ability": 61}], **event}
+        table = {"entries": [{"id": 1, "name": "Ann", "total": 1800, "activeTime": 45000,
+                              "targets": [{"name": "Add", "total": 300}, {"name": "First Boss", "total": 1500}]}],
+                 "totalTime": 90000}
+        return (report_answer(report()), report_answer({"revision": 1, "visibility": "public", "events": {
+            "data": [info], "nextPageTimestamp": None}}, 1), table_answer(table))
+
+    def test_from_a_report(self):
+        out = self.ask(link=CODE, fight="3", api=self.api(*self.report_answers()))
+        d, who = out["data"], self.asked[0][0]
+        self.assertEqual((who["talents"], who["gear"][0]["enchant"], who["gear"][5]["random_suffix"]), ("05-1", 7, 12))
+        self.assertEqual(d["logged"], {"damage": 1800, "dps": 20.0, "time_s": 90.0, "active_pct": 50.0, "top_targets": [
+            {"name": "First Boss", "total": 1500}, {"name": "Add", "total": 300}]})
+        self.assertEqual((d["cached"], d["private"], d["source_url"][-8:], d["sim"]["race"], self.queries),
+                         (False, False, "#fight=3", "RaceUndead", 3))
+        self.assertTrue(self.ask(link=f"https://www.warcraftlogs.com/reports/{CODE}#fight=3", api=self.api())["data"]["cached"])
+
+    def test_report_format(self):
+        out = self.ask(link=CODE, fight="3", api=self.api(*self.report_answers(talentTree=[{"id": 1}])))
+        self.assertIn("format", out["data"]["error"])
+        self.assertEqual(self.asked, [])
+
+
+class TestVersusJob(unittest.TestCase):
+    def test_job(self):
+        """What the sim is asked: the build as it is, for the fight's length."""
+        from scryer.modules.sim.gear import Gear
+        jobs = []
+
+        def one(job, base):
+            jobs.append(job)
+            return {"Err": "", "Dps": 50.0, "DpsSd": 5.0, "ErrorPct": 0.2, "Iterations": 900}
+
+        who = {"class": "warlock", "spec": "affliction", "talents": "5", "gear": []}
+        with (mock.patch("scryer.modules.sim.harness.one", one),
+              mock.patch("scryer.modules.sim.characters.sim_spec", lambda p: "aff_warlock"),
+              mock.patch("scryer.modules.sim.characters.gear", lambda p: (Gear([(50, 12)], {0: 7}), ["a note"])),
+              mock.patch("scryer.modules.sim.tables.player", lambda spec: {"race": "RaceOrc"}),
+              mock.patch("scryer.modules.sim.tables.check_race", lambda spec, race: None)):
+            got = versus.simulate(who, None, 123.45, 1, None)
+            versus.simulate(who, "RaceTroll", 60, 3, 0.5)
+            with self.assertRaises(ValueError):
+                versus.simulate(who, None, 60, 1, -1)
+        self.assertEqual({k: jobs[0][k] for k in ("items", "race", "talents", "duration", "targetMetric", "full")},
+                         {"items": [{"slot": 0, "id": 50, "suffix": 12, "enchant": 7}], "race": "RaceOrc", "talents": "5",
+                          "duration": 123.5, "targetMetric": "PrecisionMetricDps", "full": True})
+        self.assertNotIn("targets", jobs[0])
+        self.assertEqual((jobs[1]["targets"], jobs[1]["targetErrorPct"], jobs[1]["race"]), (3, 0.5, "RaceTroll"))
+        self.assertEqual((got["spec"], got["dps"], got["lost"], got["error_pct"]), ("aff_warlock", 50.0, ["a note"], 0.2))
+        self.assertTrue(versus.assumed(got["request"], mock.Mock(client=lambda kind, i: None), 1)["buffs"])
+
+    def test_no_spec(self):
+        with mock.patch("scryer.modules.sim.characters.sim_spec", lambda p: None), \
+                self.assertRaisesRegex(ValueError, "no spec for this holy disc priest"):
+            versus.simulate({"class": "priest", "spec": "holy_disc", "talents": "5"}, None, 60, 1, None)
 
 
 if __name__ == "__main__":
