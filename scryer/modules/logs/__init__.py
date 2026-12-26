@@ -1,4 +1,5 @@
-"""logs module: Warcraft Logs reports through its API. See docs/modules/logs.md.
+"""logs module: Warcraft Logs reports through its API, and the client's own
+combat logs without it. See docs/modules/logs.md.
 
     refs.py         Warcraft Logs report links and codes
     client.py       query guard, OAuth token, GraphQL POST
@@ -11,12 +12,13 @@
     reports.py      logs_report; fights, players and spells of a report
     tables.py       logs_table
     combatlog.py    the client's WoWCombatLog files: header and encounter index
+    localparse.py   logs_local_parse: damage, healing, casts and deaths of a combat log
     probe.py        command line checks of the live API
 """
 from __future__ import annotations
 
 from scryer.core.envelope import envelope
-from scryer.modules.logs import access, reports, status, tables
+from scryer.modules.logs import access, localparse, reports, status, tables
 
 
 def register(host) -> None:
@@ -62,6 +64,20 @@ def register(host) -> None:
         return with_config(lambda c: tables.logs_table(
             c, report, type, fights, view, source, target, ability, enemies, filter, source_auras,
             source_auras_absent, target_auras, target_auras_absent, until_deaths, max_points, full))
+
+    @host.tool("logs_local_parse", title="Local combat log", description=(
+        "The user's own WoWCombatLog file on this computer, without Warcraft Logs and at no points: damage, "
+        "healing, damage taken, casts and deaths. No fights and no time: lists the newest log's boss attempts "
+        "with their IDs, and the other logs. log: part of a log's name, or a path. fights: IDs, kills, wipes, "
+        "encounters, last (the last boss attempt), or all for the whole log. time: a range in the log's clock "
+        "instead, such as 21:38-21:43. type: Summary (one row per player), DamageDone, DamageTaken, Healing, "
+        "Casts, Deaths (killing blow and last hits). view: Ability, Source or Target. source, target, "
+        "ability: a name or ID from an earlier answer; source=<player> lists that player's spells."))
+    def logs_local_parse(log: str = "", fights: str = "", type: str = "Summary", view: str = "Default",
+                         source: str = "", target: str = "", ability: str = "", time: str = "",
+                         full: bool = False) -> dict:
+        return with_config(lambda c: localparse.logs_local_parse(
+            c, log, fights, type, view, source, target, ability, time, full))
 
     @host.tool("logs_cache_purge", title="Delete kept Warcraft Logs answers", read_only=False,
                destructive=True, description=(

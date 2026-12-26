@@ -1,18 +1,17 @@
 # logs module
 
-Warcraft Logs reports through its v2 API, with the user's own API client. Set
-it up once: make a client in your Warcraft Logs account's API settings, then
-store it with `python -m scryer.modules.logs.probe set-client` from the Scryer
-folder. The skill is `scryer:logs`.
-
-The module can also index the client's own `WoWCombatLog` files, but no tool
-reads them yet.
+Warcraft Logs reports through its v2 API, with the user's own API client, and
+the combat logs the game writes on this computer, which need neither the API nor
+a client. Set the API up once: make a client in your Warcraft Logs account's API
+settings, then store it with `python -m scryer.modules.logs.probe set-client`
+from the Scryer folder. The skill is `scryer:logs`.
 
 | Tool | Answers |
 |---|---|
 | `logs_status` | sign-in state, points left, what is stored |
 | `logs_report` | a report's boss fights, players, pets and NPCs, with their IDs |
 | `logs_table` | one of the site's tables for chosen fights, with the site's own filters |
+| `logs_local_parse` | damage, healing, damage taken, casts and deaths from a local combat log; free, no API client |
 | `logs_cache_purge` | deletes the kept answers of one report, or all |
 
 They also run from the command line, from the Scryer folder:
@@ -20,6 +19,7 @@ They also run from the command line, from the Scryer folder:
 ```
 python -m scryer.modules.logs.probe call logs_report "report=<report link>"
 python -m scryer.modules.logs.probe call logs_table "report=<report link>" fights=last type=Healing
+python -m scryer.modules.logs.probe call logs_local_parse fights=last
 ```
 
 | File | Holds |
@@ -35,13 +35,75 @@ python -m scryer.modules.logs.probe call logs_table "report=<report link>" fight
 | `reports.py` | `logs_report`, and which fights, players and spells a text names |
 | `tables.py` | `logs_table` |
 | `combatlog.py` | which combat logs exist, their format, their encounters |
+| `localparse.py` | `logs_local_parse` |
 | `probe.py` | live checks of the API, run by the user |
 
 ## Local combat logs
 
-The client writes `Logs\WoWCombatLog-MMDDYY_HHMMSS.txt`. `combatlog.index`
-reads one file as a stream and returns its header and encounters, each with
-the byte offsets of its first and last line. It reads no damage or healing.
+The client writes `Logs\WoWCombatLog-MMDDYY_HHMMSS.txt` while `/combatlog` is
+on. `logs_local_parse` needs Advanced Combat Logging, and without `fights` or
+`time` it lists the newest log's boss attempts and the other logs.
+
+| Argument | Takes |
+|---|---|
+| `log` | part of a log's name, or the path of a `WoWCombatLog*.txt` file; empty is the newest |
+| `fights` | IDs, `kills`, `wipes`, `encounters`, `last`, or `all` for the whole log, trash included (no rates) |
+| `time` | a range in the log's clock instead of fights: `21:38-21:43` |
+| `type` | `Summary` (one row per player), `DamageDone`, `DamageTaken`, `Healing`, `Casts`, `Deaths` |
+| `view`, `source`, `target`, `ability` | how to group and filter the four middle types; `source=<player>` lists that player's spells |
+
+Fight IDs count the log's own boss attempts, so they are not a report's.
+
+### What is counted
+
+Measured on one boss kill (encounter 3490, 264.8 s, 10 players) against the tables of the
+Warcraft Logs report made from the same log. The totals are equal to the point:
+damage done, healing and damage taken for every player, damage done per target,
+casts per player, and hits, crits, ticks and misses for every spell that players
+cast themselves. The one death has the same killing blow and overkill.
+
+| Sum | Counts |
+|---|---|
+| damage done | `SWING_DAMAGE_LANDED` and the spell, periodic, ranged and damage shield events, from the raid's side to the other, less overkill. `SWING_DAMAGE` repeats the swings and is left out |
+| damage taken | the same events on a player, overkill included, plus `SPELL_ABSORBED`; pets are left out, friendly fire is not |
+| healing | the amount less overheal, on players and pets, plus `SPELL_ABSORBED` for the shield's caster |
+| casts | `SPELL_CAST_SUCCESS` of players, not of their pets |
+| deaths | `UNIT_DIED` of players |
+
+- Pets, totems and traps count for their owner, who is named in the unit info of
+  the pet's own events and in `SPELL_SUMMON` and `SPELL_CREATE`. A row shows them
+  as `pet`; the site puts them under the spell that summoned them.
+- A fully blocked swing is a hit of 0, not a miss.
+- The site's overheal also counts what is left of a shield when it ends (4,042 in
+  that fight). `overheal` here is that of heals only.
+- `UNIT_DIED` ends in 1 for a feigned death: 97 of the 98 in eight logs were
+  hunters'. They are not counted, and the answer says how many there were.
+- The `UNIT_DIED` line of a priest can come up to 15.1 s after the fatal hit, or
+  twice; no other class had one over a second late in eight logs. It counts once,
+  at the fatal hit.
+
+NOT MEASURED against the site, because that fight held none:
+
+- `DAMAGE_SPLIT` (Blessing of Sacrifice): counted as damage taken by whom it hits.
+- Charmed players: the log flags them as hostile. They stay on the raid's side
+  here, so hitting one is friendly fire and their own damage to a boss counts.
+- Environmental damage: counted as damage taken.
+- Damage that an enemy's shield absorbed: shown as `absorbed_by_target`, not in
+  the total.
+- The one count of a priest's two death lines.
+
+An event whose field count differs from the measured one is left out and
+reported. When more than 1 % are, or the log's version is not 22, or advanced
+logging was off, the answer holds no numbers. Damage and healing events the
+parser does not know are named in the notes.
+
+Buffs, debuffs, dispels, interrupts and boss health are not read.
+
+### The files
+
+`combatlog.index` reads one file as a stream and returns its header, its
+encounters with the byte offsets of their first and last line, and who summoned
+what.
 
 Measured on eight Forever 1.60.1 logs (12 to 220 MB, 105 encounters):
 
@@ -50,7 +112,8 @@ Measured on eight Forever 1.60.1 logs (12 to 220 MB, 105 encounters):
 - One file holds up to 20 `COMBAT_LOG_VERSION` lines, and up to 10 lines whose
   time is earlier than the line before.
 - Indexing all eight (about 730 MB) takes 2.3 s; splitting every field of a
-  127 MB log takes 2.6 s.
+  127 MB log takes 2.6 s. `logs_local_parse` takes 0.15 s for a boss fight and 5 s
+  for all of a 220 MB log.
 - In one raid night, `Creature` in the extracted client data names 2 of the 79
   NPCs, and `SpellName` lacks 34 of the 893 spells, 27 of them cast by creatures.
   The log carries a name for each. `DungeonEncounter` (build 71542) names 5 of
@@ -62,7 +125,9 @@ IDs, order and results agree, starts to the millisecond and durations within
 in the log and "Ravus and Darlissa" in the report.
 
 A last line without a line end is still being written and is left out. An
-encounter with no `ENCOUNTER_END` has `end`, `kill` and `duration_ms` = None.
+encounter with no `ENCOUNTER_END` has `end`, `kill` and `duration_ms` = None;
+`logs_local_parse` reads it up to the next one or the end of the log and marks it
+`unfinished`.
 `Index.known` is false for a log version whose fields were not measured.
 
 Logs hold other players' names and GUIDs. Test fixtures are synthetic.
@@ -231,6 +296,8 @@ What is sent and stored: queries go to Warcraft Logs with the user's own
 client. Stored on the computer: the API client, the ledger, the kept answers
 and the two files `run` writes. They hold the names of the players in the
 reports read. A tool's result goes to the Claude app that called it. Combat logs
-are read on the user's computer and are not API content.
+are read on the user's computer and are not API content; `logs_local_parse` stores
+nothing, and its result, with the names of the players in the log, goes to the
+Claude app too.
 
 Scryer is not affiliated with or endorsed by RPGLogs.

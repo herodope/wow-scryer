@@ -29,9 +29,11 @@ World of Warcraft: Forever addon development and game data:
 - [Warcraft Logs](https://www.warcraftlogs.com) reports through its API, with
   your own API client: a report's fights and players, and the site's damage,
   healing, deaths, buffs and other tables for the fights you pick
+- your own combat log files, read on your computer: damage, healing, damage
+  taken, casts and deaths per fight, without an API client
 - tools return the relevant slice, not whole reference documents
 
-Windows only. One MCP server (`scryer`) with 42 tools in nine modules (api,
+Windows only. One MCP server (`scryer`) with 43 tools in nine modules (api,
 data, extract, addon, kb, market, characters, sim, logs), seven skills, and the
 `scryer` command line.
 
@@ -50,6 +52,7 @@ flowchart LR
     addons["Your auction and<br/>character addons'<br/>saved data"]
     refs["WoWDBDefs<br/>TACTKeys · listfile"]
     wcl["Warcraft Logs API"]
+    clog["Your combat logs"]
   end
 
   subgraph SYNC["② scryer sync, on your machine"]
@@ -72,7 +75,7 @@ flowchart LR
     simbin[("wowsims/forever<br/>+ bisrun, built<br/>by scryer sim build")]
   end
 
-  subgraph MCP["④ scryer MCP server · 42 tools"]
+  subgraph MCP["④ scryer MCP server · 43 tools"]
     direction TB
     api["<b>api</b><br/>lookup, secrets, rules, scan"]
     extract["<b>extract</b><br/>patch and hotfix diffs"]
@@ -82,7 +85,7 @@ flowchart LR
     market["<b>market</b><br/>prices, history, movers"]
     characters["<b>characters</b><br/>gear, bags, bank, talents"]
     sim["<b>sim</b><br/>sims, weights, optimize"]
-    logs["<b>logs</b><br/>reports, fight tables"]
+    logs["<b>logs</b><br/>reports, fight tables,<br/>local combat logs"]
   end
 
   agent(["⑤ Claude Code<br/>Claude Desktop<br/>any MCP client"])
@@ -105,6 +108,7 @@ flowchart LR
   simbin --> sim
   wcl -. "read on request" .-> logdb
   logdb --> logs
+  clog -. "read on each call" .-> logs
 
   MCP --> agent
 ```

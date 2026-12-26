@@ -72,9 +72,11 @@ def is_boss(fight: dict) -> bool:
     return bool(boss_id(fight)) and not fight.get("completeRaid")
 
 
-def pick_fights(report: dict, text: str, link_fight: int | str | None = None) -> list[dict]:
+def pick_fights(report: dict, text: str, link_fight: int | str | None = None,
+                where: str = "report") -> list[dict]:
     """The fights `text` names: IDs ('7' or '7,9') or one of WORDS. 'last' is
-    the last boss attempt. Empty: the fight in the report link."""
+    the last boss attempt. Empty: the fight in the report link. `where` names
+    the source in errors."""
     fights = report["fights"]
     text = str(text or link_fight or "").strip().lower()
     boss = [f for f in fights if is_boss(f)]
@@ -89,7 +91,7 @@ def pick_fights(report: dict, text: str, link_fight: int | str | None = None) ->
                "encounters": boss, "last": boss[-1:],
                "all": [f for f in fights if not f.get("completeRaid")]}[text]
         if not got:
-            raise LogsError(f"the report has no fight for {text!r}", boss_fights=listed)
+            raise LogsError(f"the {where} has no fight for {text!r}", boss_fights=listed)
         return got
     if not re.fullmatch(r"\d+(\s*,\s*\d+)*", text):
         raise LogsError(f"fights must be IDs such as '7' or '7,9', or one of {', '.join(WORDS)}, "
@@ -98,7 +100,7 @@ def pick_fights(report: dict, text: str, link_fight: int | str | None = None) ->
     by_id = {f["id"]: f for f in fights}
     missing = sorted(want - set(by_id))
     if missing:
-        raise LogsError(f"the report has no fight {', '.join(map(str, missing))}", boss_fights=listed)
+        raise LogsError(f"the {where} has no fight {', '.join(map(str, missing))}", boss_fights=listed)
     return [by_id[i] for i in sorted(want)]
 
 

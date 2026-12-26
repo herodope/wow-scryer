@@ -79,7 +79,7 @@ data folder, the client folder and the shipped `api.db`, write only
 inside the data folder (such as `kb.sqlite` and the diff cache in `cache\extract\`),
 plus addon projects and the client AddOns folder when the addon module is on, and
 reach the network only at the configured WTL address (`wtl_url`, default
-localhost) and, for the logs tools, at `www.warcraftlogs.com`. Doctor reports a bundle as `scryer
+localhost) and, for the tools that read Warcraft Logs, at `www.warcraftlogs.com`. Doctor reports a bundle as `scryer
 install: Claude Desktop extension`; addon projects and `scryer sync` need a clone.
 
 Check the manifest with `npx @anthropic-ai/mcpb validate <unpacked>/manifest.json`.

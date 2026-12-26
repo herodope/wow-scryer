@@ -1,12 +1,19 @@
 ---
 name: logs
-description: Warcraft Logs reports of WoW Forever raids with Scryer's logs tools. Use for any warcraftlogs.com link or report code, and for "why did we wipe", "what was my DPS", "who died to what", damage, healing, casts, buff or debuff uptimes, dispels and interrupts of a logged fight. Never fetch a Warcraft Logs page, and never quote a parse or a number from memory or a website.
+description: Warcraft Logs reports and the user's own combat log files of WoW Forever raids with Scryer's logs tools. Use for any warcraftlogs.com link or report code, for "parse my combat log" or "my last pull", and for "why did we wipe", "what was my DPS", "who died to what", damage, healing, casts, buff or debuff uptimes, dispels and interrupts of a logged fight. Never fetch a Warcraft Logs page, and never quote a parse or a number from memory or a website.
 ---
 
-# Warcraft Logs reports (Scryer)
+# Warcraft Logs reports and combat logs (Scryer)
 
-The numbers come from the Warcraft Logs API with the user's own API client.
-Each new read costs about 1 of the user's hourly points; a repeat is free.
+Two sources:
+
+- The user's own combat log on this computer: `logs_local_parse`. Free, needs
+  no API client. Use it first for "my last pull", "my log" or tonight's raid
+  when no report link is given.
+- A Warcraft Logs report: the other tools, with the user's own API client. Each
+  new read costs about 1 of the user's hourly points; a repeat is free. Use it
+  for a link, someone else's raid, and for buffs, debuffs, dispels or
+  interrupts.
 
 | You want | Call |
 |---|---|
@@ -18,6 +25,11 @@ Each new read costs about 1 of the user's hourly points; a repeat is free.
 | Buff or debuff uptimes | `type=Buffs` / `Debuffs` (`source=` narrows it to one player, `enemies=true` shows the enemies' side) |
 | A fight at a glance | `type=Summary` |
 | Points left, sign-in state | `logs_status` |
+| The boss attempts in the newest local log | `logs_local_parse` (start here for a local log) |
+| A local attempt: one row per player | `logs_local_parse fights=last` |
+| One player's spells in it | the same with `type=DamageDone source=<name>` (`Healing`, `Casts`) |
+| What hit the raid; who died to what | the same with `type=DamageTaken view=Ability`; `type=Deaths` |
+| Trash, a dungeon or a target dummy | `logs_local_parse time=21:38-21:43`, or `fights=all` for the whole log |
 
 Choosing:
 
@@ -28,26 +40,31 @@ Choosing:
   `source_auras` / `target_auras` (spell IDs), `until_deaths`, or `filter`, an
   expression in the site's query language (`ability.id = 11661`). Take names
   and IDs from an answer; never guess one.
+- `logs_local_parse` counts its fights from 1 in each log, so its IDs are not
+  the report's. Match a log and a report by `encounter_id` and start time.
 - For a wipe: `Deaths` first, then `DamageTaken` with `view=Ability`, then the
   boss's health in `logs_report` (`boss_health_pct`).
 
 Answering:
 
-- Always give the `source_url`.
+- Always give the `source_url` of a report, or the name of the local log.
 - Quote `total` and `per_second`: they are what the site shows.
   `total_reduced` left out pets and totems where it was checked.
 - `top_abilities`, `top_targets` and `top_sources` hold five at most and need
   not add up to the total.
 - Give the finding, not the table: what stands out and what to change.
-- `name_from: report` means the user's client data lacks the name;
+- `name_from: report` or `log` means the user's client data lacks the name;
   `client_name` means it says otherwise. Both are normal for new bosses.
 - `private: true` data stays in the conversation: never in artifacts, shared
-  documents or `kb_record`.
+  documents or `kb_record`. The same goes for a local log's player names,
+  unless the user asks to share them.
 
 Limits:
 
-- Rankings, percentiles, event-by-event timelines, guild pages and reading the
-  local combat log files are not available. Say so; do not estimate them.
+- Rankings, percentiles, event-by-event timelines and guild pages are not
+  available. A local log gives no buff or debuff uptimes, dispels, interrupts
+  or boss health. Say so; do not estimate them.
+- At the points limit, offer `logs_local_parse` when the raid is in a local log.
 - A query refused for its cost: tell the user the `estimate` and pass
   `max_points` only when they agree. At the hourly limit, give the reset time
   and stop.

@@ -1,5 +1,5 @@
 """logs module: report links, the query guard, the API client, stored
-credentials, the point ledger, logs_status and the combat log index. No live API calls; every combat log line
+credentials, the point ledger, the tools, the combat log index and logs_local_parse. No live API calls; every combat log line
 is synthetic."""
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import os
 import tempfile
 import unittest
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -16,7 +17,7 @@ from unittest import mock
 from scryer.core import registry
 from scryer.modules.logs import client as C
 from scryer.modules import logs
-from scryer.modules.logs import access, cache, combatlog, credentials, ledger, names, probe, refs, reports, status, tables
+from scryer.modules.logs import access, cache, combatlog, credentials, ledger, localparse, names, probe, refs, reports, status, tables
 
 CODE = "aBcDeFgH12345678"
 SECRET, TOKEN = "s3cr3t-value", "t0ken-value"
@@ -33,7 +34,7 @@ class TestModule(unittest.TestCase):
         logs.register(host)
         self.assertEqual([(t.name, t.read_only, t.open_world, t.destructive) for t in host.tools],
                          [("logs_status", True, True, False), ("logs_report", True, True, False),
-                          ("logs_table", True, True, False),
+                          ("logs_table", True, True, False), ("logs_local_parse", True, False, False),
                           ("logs_cache_purge", False, False, True)])
         self.assertEqual(host.tools[0].fn()["data"], {"error": "no config"})
 
@@ -906,6 +907,264 @@ class TestCombatLog(unittest.TestCase):
             os.utime(logs / name, (t, t))
         self.assertEqual([p.name for p in combatlog.files(self.root)],
                          ["WoWCombatLog-010127_200000.txt", "WoWCombatLog-123126_200000.txt"])
+
+    def test_headers_and_owners(self):
+        off = HEAD.replace("LOG_ENABLED,1", "LOG_ENABLED,0")
+        first = line("21:00:00.000", HEAD)
+        text = (first + line("21:00:01.000", f"SPELL_SUMMON,{ANN},{TOTEM},1,\"Totem\",0x4")
+                + line("21:00:02.000", off) + line("21:00:03.000", 'ZONE_CHANGE,1,"X",0'))
+        ix = combatlog.index(self.write(text))
+        self.assertEqual(ix.summons, {guid(TOTEM): guid(ANN)})
+        self.assertEqual((ix.started.second, ix.ended.second), (0, 3))
+        self.assertTrue(ix.readable(0, len(first)))
+        self.assertFalse(ix.readable(0, ix.size))           # advanced logging went off inside
+        self.assertFalse(ix.readable(ix.size - 5, ix.size))  # and stays off
+
+    def test_times(self):
+        for text, want in (("1/2/2027 3:04:05.6-5", "2027-01-02T03:04:05.600000-05:00"),
+                           ("12/22/2026 21:03:55.321+5.5", "2026-12-22T21:03:55.321000+05:30")):
+            self.assertEqual(combatlog.when(f"{text}  X,1\r\n".encode()).isoformat(), want)
+        for text in ("", "x  Y", "13/40/2026 21:00:00.000-5  X", "12/22/2026 25:00:00.000-5  X"):
+            with self.subTest(text), self.assertRaises(combatlog.LogError):
+                combatlog.when(text.encode())
+
+
+# --- logs_local_parse: a unit is `guid,"name",flags,raid flags` -----------------------
+
+ANN = 'Player-1-000A,"Ann-Lee-Realm-US",0x512,0x80000000'
+BOB = 'Player-1-000B,"Bob-Ray-Realm-US",0x514,0x80000000'
+CHARMED = 'Player-1-000B,"Bob-Ray-Realm-US",0x1248,0x80000000'
+RIVAL = 'Player-1-000C,"Rival-Foe-Realm-US",0x548,0x80000000'
+PET = 'Pet-0-1-2-3-77-0001,"Rex",0x1114,0x80000000'
+TOTEM = 'Creature-0-1-2-3-88-0001,"Fire Totem",0x2114,0x80000000'
+BOSS = 'Creature-0-1-2-3-500-0001,"Boss",0x10a48,0x80000000'
+ADD = 'Creature-0-1-2-3-501-000{},"Add",0xa48,0x80000000'
+NONE = "0000000000000000,nil,0x80000000,0x80000000"
+
+
+def guid(unit: str) -> str:
+    return unit.partition(",")[0]
+
+
+def info(unit: str, owner: str = "0000000000000000") -> str:
+    return f"{guid(unit)},{owner}" + ",1" * 17
+
+
+def amounts(amount, overkill=-1, absorbed=0, crit="nil"):
+    return f"{amount},{amount},{overkill},1,0,0,{absorbed},{crit},nil,nil"
+
+
+def swing(src, dst, amount, event="SWING_DAMAGE_LANDED", owner="0000000000000000", **kw):
+    who = info(src, owner) if event == "SWING_DAMAGE" else info(dst)
+    return f"{event},{src},{dst},{who},{amounts(amount, **kw)}"
+
+
+def spell(src, dst, ident, name, amount, event="SPELL_DAMAGE", **kw):
+    return f'{event},{src},{dst},{ident},"{name}",0x1,{info(dst)},{amounts(amount, **kw)},ST'
+
+
+def heal(src, dst, ident, name, amount, over=0, event="SPELL_HEAL"):
+    return f'{event},{src},{dst},{ident},"{name}",0x2,{info(dst)},{amount},{amount},{over},0,nil'
+
+
+def cast(src, dst, ident, name, owner="0000000000000000"):
+    return f'SPELL_CAST_SUCCESS,{src},{dst},{ident},"{name}",0x1,{info(src, owner)}'
+
+
+def died(unit, feigned=0):
+    return f"UNIT_DIED,{NONE},{unit},{feigned}"
+
+
+class TestLocalParse(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / "Logs").mkdir()
+        self.cfg = SimpleNamespace(client=self.root)
+        p = mock.patch("scryer.modules.logs.names.builds_mod.source",
+                       side_effect=names.builds_mod.BuildError("none"))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def write(self, *events, name="WoWCombatLog-122226_210000.txt", before=(), head=HEAD):
+        """A log with one 10 s boss fight at 21:01:00; an event is its text or
+        (second of the fight, text)."""
+        rows = [line("21:00:00.000", head), *(line("21:00:30.000", e) for e in before),
+                line("21:01:00.000", 'ENCOUNTER_START,9,"Boss",3,10,1')]
+        for e in events:
+            at, text = e if isinstance(e, tuple) else (1, e)
+            rows.append(line(f"21:01:{at:06.3f}", text))
+        rows.append(line("21:01:59.000", 'ENCOUNTER_END,9,"Boss",3,10,1,10000'))
+        path = self.root / "Logs" / name
+        path.write_bytes("".join(rows).encode("utf-8"))
+        return path
+
+    def ask(self, **kw):
+        kw.setdefault("fights", "last")
+        return localparse.logs_local_parse(self.cfg, **{"type_" if k == "type" else k: v for k, v in kw.items()})
+
+    def rows(self, **kw):
+        return {r["name"]: r for r in self.ask(**kw)["data"]["rows"]}
+
+    def test_listing(self):
+        self.write(name="WoWCombatLog-122126_210000.txt")
+        newest = self.write()
+        os.utime(newest, (2e9, 2e9))
+        out = self.ask(fights="")
+        d = out["data"]
+        self.assertEqual([(f["id"], f["name"], f["encounter_id"], f["kill"], f["duration_s"]) for f in d["fights"]],
+                         [(1, "Boss", 9, True, 10.0)])
+        self.assertEqual((d["log"], len(d["newest_logs"])), (newest.name, 2))
+        self.assertIn("fights=", out["next_step"])
+
+    def test_damage_done(self):
+        self.write(swing(ANN, BOSS, 100, "SWING_DAMAGE"), swing(ANN, BOSS, 100),        # one hit, two lines
+                   spell(ANN, BOSS, 116, "Bolt", 300, overkill=50, crit=1),             # overkill is left out
+                   spell(ANN, BOSS, 116, "Bolt", 30, "SPELL_PERIODIC_DAMAGE"),
+                   f'SPELL_MISSED,{ANN},{BOSS},116,"Bolt",0x1,PARRY,nil,ST',
+                   f"SWING_MISSED,{ANN},{BOSS},BLOCK,nil,1",
+                   cast(ANN, BOSS, 116, "Bolt"),
+                   spell(ANN, BOB, 116, "Bolt", 999),                                   # friendly fire
+                   spell(BOSS, ANN, 7, "Smash", 999),
+                   spell(BOB, ADD.format(1), 8, "Shot", 20), spell(BOB, ADD.format(2), 8, "Shot", 40))
+        out = self.ask(type="DamageDone")
+        self.assertEqual(out["data"]["totals"], {"total": 440})
+        ann, bob = out["data"]["rows"]
+        self.assertEqual((ann["name"], ann["total"], ann["per_second"], ann["share_pct"]), ("Ann Lee", 380, 38.0, 86.4))
+        self.assertEqual(bob["top_targets"], [{"name": "Add", "total": 60}])            # one kind of NPC
+        bolt, melee = self.ask(type="DamageDone", source="ann lee")["data"]["rows"]
+        self.assertEqual({k: bolt[k] for k in ("spell_id", "total", "hits", "crits", "ticks", "misses", "miss_kinds",
+                                               "casts")},
+                         {"spell_id": 116, "total": 280, "hits": 1, "crits": 1, "ticks": 1, "misses": 1,
+                          "miss_kinds": {"parry": 1}, "casts": 1})
+        self.assertEqual((melee["name"], melee["hits"], melee.get("misses")), ("Melee", 2, None))
+        self.assertEqual(set(self.rows(type="DamageDone", view="Target")), {"Boss", "Add"})
+        self.assertEqual(self.ask(type="DamageDone", target="501", ability="Shot")["data"]["totals"], {"total": 60})
+
+    def test_pets_and_totems_count_for_their_owner(self):
+        # Before the fight, from a swing after its first hit, and from a cast.
+        self.write(spell(TOTEM, BOSS, 5, "Burn", 10), spell(PET, BOSS, 6, "Bite", 20),
+                   swing(PET, BOSS, 7, "SWING_DAMAGE", owner=guid(BOB)), swing(PET, BOSS, 7),
+                   heal(PET, ANN, 4, "Lick", 9), cast(PET, BOSS, 6, "Bite"),
+                   before=[f'SPELL_SUMMON,{ANN},{TOTEM},1,"Totem",0x4', cast(BOB, BOB, 3, "Whistle")])
+        rows = self.rows()
+        self.assertEqual({n: r["damage_done"] for n, r in rows.items()}, {"Bob Ray": 27, "Ann Lee": 10})
+        self.assertEqual((rows["Bob Ray"]["healing"], rows["Bob Ray"]["casts"]), (9, 0))
+        self.assertEqual({r["name"]: r["pet"] for r in self.ask(type="DamageDone", source="Bob Ray")["data"]["rows"]},
+                         {"Bite": "Rex", "Melee": "Rex"})
+
+    def test_taken_and_absorbed(self):
+        self.write(swing(BOSS, ANN, 100, absorbed=30, overkill=5),                      # overkill stays in
+                   f'SPELL_ABSORBED,{BOSS},{ANN},{BOB},17,"Shield",0x2,30,130,nil',
+                   f'SPELL_MISSED,{BOSS},{ANN},7,"Smash",0x1,ABSORB,nil,40,40,nil,ST',
+                   f'SPELL_ABSORBED,{BOSS},{ANN},7,"Smash",0x1,{BOB},17,"Shield",0x2,40,40,nil',
+                   spell(BOSS, PET, 7, "Smash", 500),                                   # pets are left out
+                   f"ENVIRONMENTAL_DAMAGE,{NONE},{ANN},{info(ANN)},Falling,{amounts(8)}",
+                   heal(BOB, ANN, 2, "Mend", 50, 20),
+                   f'SPELL_ABSORBED,{ANN},{BOSS},116,"Bolt",0x1,{BOSS},18,"Shell",0x2,60,60,nil')
+        out = self.ask()
+        self.assertEqual({k: v for k, v in out["data"]["totals"].items() if v}, {"damage_taken": 178, "healing": 100})
+        self.assertTrue(any("absorbed_by_target" in n for n in out["notes"]))
+        rows = self.rows(type="DamageTaken", target="Ann-Lee-Realm-US")
+        self.assertEqual({n: r["total"] for n, r in rows.items()},
+                         {"Melee": 130, "Smash": 40, "Falling (environment)": 8})
+        self.assertEqual((rows["Melee"]["absorbed"], rows["Smash"]["fully_absorbed"]), (30, 1))
+        rows = self.rows(type="Healing", source="Bob Ray")
+        self.assertEqual({n: (r["total"], r.get("overheal")) for n, r in rows.items()},
+                         {"Shield": (70, None), "Mend": (30, 20)})
+        self.assertEqual(self.rows(type="DamageDone")["Ann Lee"], {"name": "Ann Lee", "type": "Player", "total": 0,
+                                                                   "absorbed_by_target": 60})
+
+    def test_charmed_players_stay_on_the_raids_side(self):
+        self.write(spell(ANN, CHARMED, 116, "Bolt", 100), spell(CHARMED, BOSS, 8, "Shot", 7),
+                   spell(ANN, RIVAL, 116, "Bolt", 30), heal(ANN, CHARMED, 2, "Mend", 5))
+        out = self.ask()["data"]
+        self.assertEqual({k: v for k, v in out["totals"].items() if v},
+                         {"damage_done": 37, "damage_taken": 100, "healing": 5})
+
+    def test_deaths(self):
+        self.write((1, spell(BOSS, ANN, 7, "Smash", 11)), (14, spell(BOSS, ANN, 7, "Smash", 50)),
+                   (15, heal(BOB, ANN, 2, "Mend", 30)), (16, swing(BOSS, ANN, 90, overkill=40)),
+                   (16.01, spell(BOSS, ANN, 7, "Smash", 5)), (16.02, died(ANN)),
+                   (17, died(BOB, feigned=1)), (18, died(PET)), (31.02, died(ANN)))
+        out = self.ask(type="Deaths")
+        self.assertEqual(out["data"]["totals"], {"deaths": 1})
+        d = out["data"]["rows"][0]
+        self.assertEqual((d["name"], d["fight"], d["at_s"], d["damage_last_10s"], d["healing_last_10s"]),
+                         ("Ann Lee", 1, 16.0, 145, 30))
+        self.assertEqual((d["killing_blow"]["name"], d["killing_blow"]["overkill"]), ("Melee", 40))
+        self.assertEqual([h["amount"] for h in d["last_hits"]], [50, 90, 5])
+        self.assertEqual(sum("feigned" in n or "second death" in n for n in out["notes"]), 2)
+
+    def test_death_written_when_the_spirit_ends(self):
+        self.write((10, spell(BOSS, ANN, 7, "Smash", 50, overkill=9)), (25, died(ANN)))
+        d = self.ask(type="Deaths")["data"]["rows"][0]
+        self.assertEqual((d["at_s"], d["killing_blow"]["name"]), (10.0, "Smash"))
+
+    def test_parts_of_a_log(self):
+        self.write(spell(ANN, BOSS, 116, "Bolt", 100), (40, spell(ANN, BOSS, 116, "Bolt", 1)),
+                   before=[spell(ANN, BOSS, 116, "Bolt", 7)])
+        for kw, total, seconds in (({}, 101, 10.0), ({"fights": "all"}, 108, None),
+                                   ({"fights": "", "time": "21:00-21:01:30"}, 107, 90.0)):
+            with self.subTest(kw):
+                d = self.ask(**kw)["data"]
+                self.assertEqual((d["totals"]["damage_done"], d["time_s"]), (total, seconds))
+        self.assertEqual("dps" in self.ask(fights="all")["data"]["rows"][0], False)
+        for kw in ({"time": "21:00-21:01"}, {"fights": "", "time": "late"}, {"fights": "", "time": "22:00-22:10"},
+                   {"fights": "2"}, {"type": "Buffs"}, {"source": "Ann"}, {"ability": "Bol"}, {"view": "Source"}):
+            with self.subTest(kw):
+                out = self.ask(**{"type": "DamageDone"} | kw if "view" not in kw else kw)
+                self.assertIn("error", out["data"])
+        self.assertEqual(self.ask(source="Ann", type="DamageDone")["data"]["similar"], ["Ann Lee"])
+
+    def test_time_past_midnight(self):
+        at = lambda *a: datetime(2026, 12, *a, tzinfo=timezone.utc)     # noqa: E731
+        for began, ended, text, a, b in (
+                (at(22, 21), at(23, 2), "23:50-0:10", at(22, 23, 50), at(23, 0, 10)),
+                (at(22, 21), at(23, 2), "1:00-1:05", at(23, 1), at(23, 1, 5)),
+                (at(22, 0, 5), at(22, 2), "23:50-0:10", at(21, 23, 50), at(22, 0, 10)),
+                (at(22, 21, 0, 30), at(22, 23), "21:00-21:05", at(22, 21), at(22, 21, 5))):
+            with self.subTest(text, began=began):
+                ix = SimpleNamespace(started=began, ended=ended)
+                self.assertEqual(localparse.time_window(ix, text), (a, b))
+
+    def test_encounter_without_an_end(self):
+        path = self.write(spell(ANN, BOSS, 116, "Bolt", 100))
+        data = path.read_bytes()
+        path.write_bytes(data[:data.rfind(b"12/22/2026")] + b"12/22/2026 21:01:0")     # still being written
+        d = self.ask()["data"]
+        self.assertEqual((d["totals"]["damage_done"], d["fights"][0]["unfinished"], d["fights"][0]["duration_s"]),
+                         (100, True, 1.0))
+
+    def test_unmeasured_formats_show_no_numbers(self):
+        hit = spell(ANN, BOSS, 116, "Bolt", 100)
+        for text, kw in ((hit + ",1", {}), (hit, {"head": HEAD.replace("VERSION,22", "VERSION,23")}),
+                         (hit, {"head": HEAD.replace("ENABLED,1", "ENABLED,0")})):
+            with self.subTest(text[-20:], **kw):
+                self.write(text, **kw)
+                out = self.ask()["data"]
+                self.assertIn("error", out)
+                self.assertNotIn("totals", out)
+        self.write(*[hit] * 200, hit + ",1", f"SPELL_BUILDING_DAMAGE,{ANN},{BOSS}")
+        out = self.ask()
+        self.assertEqual(out["data"]["totals"]["damage_done"], 20000)
+        self.assertTrue(any("SPELL_BUILDING_DAMAGE" in n for n in out["notes"]))
+        self.assertTrue(any("1 lines could not be read" in n for n in out["notes"]))
+
+    def test_which_log(self):
+        path = self.write(spell(ANN, BOSS, 116, "Bolt", 100))
+        self.write(name="WoWCombatLog-122126_210000.txt")
+        for log in ("122226", str(path)):
+            self.assertEqual(self.ask(log=log)["data"]["log"], path.name)
+        other = self.root / "secret.txt"
+        other.write_text("x")
+        for log in ("1221_none", "210000", str(other), str(path.with_name("WoWCombatLog-0.txt")),
+                    r"\\server\share\WoWCombatLog-1.txt"):
+            with self.subTest(log):
+                self.assertIn("error", self.ask(log=log)["data"])
+        self.cfg.client = self.root / "none"
+        self.assertIn("/combatlog", self.ask()["next_step"])
 
 
 if __name__ == "__main__":

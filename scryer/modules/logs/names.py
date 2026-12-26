@@ -1,6 +1,6 @@
-"""Client names next to a report's own names.
+"""Client names next to the names in a report or a combat log.
 
-A report names every spell, NPC and boss it holds. The extracted client data
+A report or log names every spell, NPC and boss it holds. The extracted client data
 confirms a name or lacks it (most NPCs, some spells and bosses). It never
 replaces one: Warcraft Logs uses IDs of its own for some rows, and spell 1 in
 the client data is not what a report calls 1.
@@ -22,9 +22,11 @@ def base(name: str | None) -> str:
 
 class Names:
     """Use as a context manager: wow.db is open only inside the block. Without
-    an extracted build every lookup is empty and `build` is None."""
+    an extracted build every lookup is empty and `build` is None. `origin` says
+    whose names are checked: a report's or a log's."""
 
-    def __init__(self, cfg):
+    def __init__(self, cfg, origin: str = "report"):
+        self.origin = origin
         self.build, self.error, self._path = None, None, None
         self._db = self._con = None
         try:
@@ -54,17 +56,17 @@ class Names:
 
     def label(self, kind: str, ident, name: str | None) -> dict:
         """{} when the client has the same name, else what differs: name_from
-        'report' (the client lacks it) or the client's other name."""
+        the origin (the client lacks it) or the client's other name."""
         if self._con is None or kind == "spell" and ident is not None and ident <= 1:
             return {}                       # the site's own IDs: 1 and below are melee swings
         mine = self.client(kind, ident)
         if mine is None:
-            return {"name_from": "report"}
+            return {"name_from": self.origin}
         return {} if mine in (name, base(name)) else {"client_name": mine}
 
     def note(self) -> str:
         if self.build is None:
-            return f"names are the report's own; no client data to check them ({self.error})"
-        return (f"names are the report's own. Spell and boss names agree with client build {self.build} "
-                "unless marked name_from='report' (the client data lacks it) or client_name (it says "
+            return f"names are the {self.origin}'s own; no client data to check them ({self.error})"
+        return (f"names are the {self.origin}'s own. Spell and boss names agree with client build {self.build} "
+                f"unless marked name_from='{self.origin}' (the client data lacks it) or client_name (it says "
                 "otherwise); NPC names are marked only when the client's differs, as it lacks most")
