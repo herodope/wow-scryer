@@ -69,7 +69,7 @@ this trinket"), start from the character, not the preset:
 ## Specs
 
 - Pass `spec=` on **every** call about a spec other than the default
-  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`, `sub_rogue`, `ele_shaman`, `balance_druid` and `feral_cat`), results aside. Without it a tool sims the default spec,
+  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`, `sub_rogue`, `ele_shaman`, `balance_druid`, `feral_cat` and `arcane_mage`), results aside. Without it a tool sims the default spec,
   and its gear, rules and results do not carry over.
 - `preset` gear is the spec's upstream default set. It ignores the rules, so
   do not compare it with an optimized set as if the optimized set were worse.
@@ -130,6 +130,10 @@ this trinket"), start from the character, not the preset:
   point of Strength.
   Its optimized set can be about 0.5 % short (measured in a ring slot): always run
   `sim_upgrades` on it and pass on what is ahead.
+- `arcane_mage` is upstream's Arcane build only (Arcane Wrath, Arcane Blast, Arcane
+  Missiles, Fire Blast; Mage Armor). An Arcane Fire mage is matched to it and sims the
+  Arcane rotation: say so. A one-hander loses the staff-only Scroll of Imbue
+  Precision.
 
 ## Metrics
 

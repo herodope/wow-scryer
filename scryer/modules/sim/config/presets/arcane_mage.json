@@ -1,0 +1,549 @@
+{
+ "raid": {
+  "parties": [
+   {
+    "players": [
+     {
+      "race": "RaceHuman",
+      "class": "ClassMage",
+      "equipment": {
+       "items": [
+        {
+         "id": 280455,
+         "enchant": 2544
+        },
+        {
+         "id": 278495,
+         "enchant": 8218
+        },
+        {
+         "id": 280454
+        },
+        {
+         "id": 278270
+        },
+        {
+         "id": 280450,
+         "enchant": 1893
+        },
+        {
+         "id": 280208,
+         "enchant": 7665
+        },
+        {
+         "id": 280451,
+         "enchant": 7647
+        },
+        {
+         "id": 18405
+        },
+        {
+         "id": 278520,
+         "enchant": 2544
+        },
+        {
+         "id": 280452,
+         "enchant": 8492
+        },
+        {
+         "id": 278981
+        },
+        {
+         "id": 278395
+        },
+        {
+         "id": 272438
+        },
+        {
+         "id": 278304
+        },
+        {
+         "id": 278229,
+         "enchant": 7662
+        },
+        {},
+        {
+         "id": 278226
+        }
+       ]
+      },
+      "consumables": {
+       "flaskId": 13512,
+       "foodId": 13933,
+       "mhImbueId": 20750,
+       "elixirIds": [
+        13454,
+        250348,
+        250341,
+        250329
+       ],
+       "mhWeaponImbueId": 277502,
+       "resourcePotId": 13444
+      },
+      "buffs": {
+       "greaterBlessingOfKings": true,
+       "greaterBlessingOfWisdom": 1
+      },
+      "mage": {
+       "options": {
+        "classOptions": {
+         "defaultMageArmor": "MageArmorMageArmor"
+        }
+       }
+      },
+      "talentsString": "050205223101311531-5500003-003",
+      "profession1": "Engineering",
+      "profession2": "Tailoring",
+      "rotation": {
+       "type": "TypeAPL",
+       "prepullActions": [
+        {
+         "action": {
+          "castSpell": {
+           "spellId": {
+            "itemId": 13937
+           }
+          }
+         },
+         "doAtValue": {
+          "math": {
+           "op": "OpMul",
+           "lhs": {
+            "math": {
+             "op": "OpAdd",
+             "lhs": {
+              "spellCastTime": {
+               "spellId": {
+                "spellId": 1326082
+               }
+              }
+             },
+             "rhs": {
+              "spellGcdHastedDuration": {
+               "spellId": {
+                "spellId": 1326082
+               }
+              }
+             }
+            }
+           },
+           "rhs": {
+            "const": {
+             "val": "-1"
+            }
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "castSpell": {
+           "spellId": {
+            "spellId": 1259705
+           }
+          }
+         },
+         "doAtValue": {
+          "math": {
+           "op": "OpMul",
+           "lhs": {
+            "math": {
+             "op": "OpAdd",
+             "lhs": {
+              "spellCastTime": {
+               "spellId": {
+                "spellId": 1326082
+               }
+              }
+             },
+             "rhs": {
+              "spellGcdHastedDuration": {
+               "spellId": {
+                "spellId": 1259705
+               }
+              }
+             }
+            }
+           },
+           "rhs": {
+            "const": {
+             "val": "-1"
+            }
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "castSpell": {
+           "spellId": {
+            "spellId": 1326082
+           }
+          }
+         },
+         "doAtValue": {
+          "math": {
+           "op": "OpMul",
+           "lhs": {
+            "spellCastTime": {
+             "spellId": {
+              "spellId": 1326082
+             }
+            }
+           },
+           "rhs": {
+            "const": {
+             "val": "-1"
+            }
+           }
+          }
+         }
+        }
+       ],
+       "priorityList": [
+        {
+         "action": {
+          "condition": {
+           "cmp": {
+            "op": "OpLe",
+            "lhs": {
+             "currentManaPercent": {}
+            },
+            "rhs": {
+             "const": {
+              "val": "10%"
+             }
+            }
+           }
+          },
+          "groupReference": {
+           "groupName": "Evocation"
+          }
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "or": {
+            "vals": [
+             {
+              "auraIsActive": {
+               "auraId": {
+                "spellId": 400589
+               },
+               "includeReactionTime": true
+              }
+             },
+             {
+              "spellIsReady": {
+               "spellId": {
+                "spellId": 1326082
+               }
+              }
+             }
+            ]
+           }
+          },
+          "autocastOtherCooldowns": {}
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "auraIsActive": {
+            "auraId": {
+             "spellId": 400589
+            },
+            "includeReactionTime": true
+           }
+          },
+          "castSpell": {
+           "spellId": {
+            "spellId": 10212
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "condition": {
+           "spellIsReady": {
+            "spellId": {
+             "spellId": 1326082
+            }
+           }
+          },
+          "strictSequence": {
+           "actions": [
+            {
+             "castSpell": {
+              "spellId": {
+               "spellId": 12043
+              }
+             }
+            },
+            {
+             "castSpell": {
+              "spellId": {
+               "spellId": 1326082
+              }
+             }
+            }
+           ]
+          }
+         }
+        },
+        {
+         "action": {
+          "castSpell": {
+           "spellId": {
+            "spellId": 1326082
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "castSpell": {
+           "spellId": {
+            "spellId": 10199
+           }
+          }
+         }
+        },
+        {
+         "action": {
+          "castSpell": {
+           "spellId": {
+            "spellId": 1239700
+           }
+          }
+         }
+        }
+       ],
+       "groups": [
+        {
+         "name": "Evocation",
+         "actions": [
+          {
+           "action": {
+            "condition": {
+             "and": {
+              "vals": [
+               {
+                "not": {
+                 "val": {
+                  "auraIsActive": {
+                   "auraId": {
+                    "spellId": 1270842
+                   }
+                  }
+                 }
+                }
+               },
+               {
+                "spellIsKnown": {
+                 "spellId": {
+                  "spellId": 1259705
+                 }
+                }
+               }
+              ]
+             }
+            },
+            "strictSequence": {
+             "actions": [
+              {
+               "castSpell": {
+                "spellId": {
+                 "spellId": 1259705
+                }
+               }
+              },
+              {
+               "channelSpell": {
+                "spellId": {
+                 "spellId": 12051
+                },
+                "interruptIf": {
+                 "cmp": {
+                  "op": "OpGe",
+                  "lhs": {
+                   "currentManaPercent": {}
+                  },
+                  "rhs": {
+                   "const": {
+                    "val": "99%"
+                   }
+                  }
+                 }
+                }
+               }
+              }
+             ]
+            }
+           }
+          },
+          {
+           "action": {
+            "condition": {
+             "or": {
+              "vals": [
+               {
+                "not": {
+                 "val": {
+                  "spellIsKnown": {
+                   "spellId": {
+                    "spellId": 1259705
+                   }
+                  }
+                 }
+                }
+               },
+               {
+                "not": {
+                 "val": {
+                  "spellIsReady": {
+                   "spellId": {
+                    "spellId": 1259705
+                   }
+                  }
+                 }
+                }
+               },
+               {
+                "auraIsActive": {
+                 "auraId": {
+                  "spellId": 1270842
+                 }
+                }
+               }
+              ]
+             }
+            },
+            "channelSpell": {
+             "spellId": {
+              "spellId": 12051
+             },
+             "interruptIf": {
+              "cmp": {
+               "op": "OpGe",
+               "lhs": {
+                "currentManaPercent": {}
+               },
+               "rhs": {
+                "const": {
+                 "val": "99%"
+                }
+               }
+              }
+             }
+            }
+           }
+          }
+         ]
+        }
+       ]
+      },
+      "reactionTimeMs": 150,
+      "reactionTimeMaxMs": 350,
+      "channelClipDelayMs": 100,
+      "channelClipDelayMaxMs": 250,
+      "distanceFromTarget": 20
+     }
+    ],
+    "buffs": {
+     "manaSpringTotem": "TristateEffectImproved",
+     "manaTideTotems": 1,
+     "darkInspiration": 5
+    }
+   },
+   {},
+   {},
+   {},
+   {}
+  ],
+  "buffs": {
+   "arcaneIntellect": true,
+   "prayerOfSpirit": true,
+   "markOfTheWild": true,
+   "powerWordFortitude": true,
+   "moonkinAura": true
+  },
+  "debuffs": {
+   "judgementOfWisdom": true,
+   "curseOfElements": true
+  }
+ },
+ "encounter": {
+  "duration": 180,
+  "durationVariation": 5,
+  "executeProportion20": 0.2,
+  "executeProportion35": 0.35,
+  "targets": [
+   {
+    "id": 31146,
+    "name": "Raid Target",
+    "level": 63,
+    "stats": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     337.47,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     54,
+     0,
+     0,
+     3731,
+     0,
+     1428900,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "minBaseDamage": 5085.15,
+    "damageSpread": 0.116,
+    "swingSpeed": 3,
+    "parryHaste": true,
+    "canCrush": true,
+    "creatureMeleeDamageMod": 1.05
+   }
+  ],
+  "areaTypes": [
+   "AreaTypeForestGrassland",
+   "AreaTypeMountainous"
+  ],
+  "zoneId": 16597
+ },
+ "simOptions": {
+  "iterations": 12500,
+  "randomSeed": "1"
+ },
+ "type": "SimTypeIndividual"
+}

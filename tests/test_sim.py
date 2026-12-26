@@ -41,6 +41,7 @@ BALANCE_TALENTS = "5532220115001321--5553"
 CAT_TALENTS = "050021-53200032123012125001-055"
 CAT_HYBRID_TALENTS = "050012-50230302123110125011-055"
 BEAR_TALENTS = "-50230332123110125511-055"
+ARCANE_TALENTS = "050205223101311531-5500003-003"
 DALREND = (12940, 12939)    # Dal'Rend's Arms: a main-hand and an off-hand sword
 PERSUADER = 22384       # a one-hander, unique
 FLURRY_AXE = 871        # a one-hander, not unique
@@ -279,6 +280,18 @@ class SpecFileTest(unittest.TestCase):
         self.assertTrue(p["enableItemSwap"])
         self.assertEqual(p["itemSwap"]["items"][14]["id"], 9449)            # Manual Crowd Pummeler
 
+    def test_the_mage_plays_arcane(self):
+        from scryer.modules.sim.characters import has_talent
+        from scryer.modules.sim.consts import STAT_NAMES
+        sd = harness.load_specs()["arcane_mage"]
+        self.assertTrue({"ArcaneSP", "FireSP", "Mana"} <= {STAT_NAMES[s] for s in sd["weights"]["stats"]})
+        need = sd["character"]["talent"]
+        self.assertTrue(has_talent(ARCANE_TALENTS, need))
+        self.assertFalse(has_talent("050205223101301531-5500003-003", need))
+        p = json.loads(harness.preset_path("arcane_mage").read_text(encoding="utf-8"))["raid"]["parties"][0]["players"][0]
+        self.assertEqual(p["talentsString"], ARCANE_TALENTS)
+        self.assertEqual((p["consumables"]["mhImbueId"], p["consumables"]["mhWeaponImbueId"]), (20750, 277502))
+
     def test_every_toggle_seeds_its_set(self):
         # Without on_pieces for the metric a set is only met one piece at a time.
         for spec, sd in harness.load_specs().items():
@@ -309,7 +322,7 @@ class SpecFileTest(unittest.TestCase):
     def test_casters_mix_hands(self):
         from scryer.modules.sim.optimize import mixed_hands
         self.assertEqual(sorted(k for k, sd in harness.load_specs().items() if mixed_hands(sd)),
-                         ["aff_warlock", "balance_druid", "ele_shaman", "shadow_priest"])
+                         ["aff_warlock", "arcane_mage", "balance_druid", "ele_shaman", "shadow_priest"])
 
     def test_shadow_priest_needs_mind_flay(self):
         from scryer.modules.sim.characters import has_talent
@@ -828,7 +841,7 @@ class HarnessTest(TempRoot):
             build = Path(tmp) / "build" / "presets"
             shutil.copytree(paths.PRESETS_DIR, build)
             for cls in ("paladin", "hunter", "warlock", "priest", "shaman", "warrior", "rogue",
-                        "druid"):
+                        "druid", "mage"):
                 part = Path("ui") / "specs" / cls
                 shutil.copytree(REAL.checkout / part, Path(tmp) / "vendor" / "forever" / part)
             for spec, sd in harness.load_specs().items():
@@ -1335,6 +1348,9 @@ class CharacterTest(TempRoot):
         self.put(_export("Gruff Ironhide", [], cls="druid", spec="feral", race="Tauren", talents=CAT_HYBRID_TALENTS))
         with self.assertRaisesRegex(ValueError, "no local sim spec for feral druid.*Blood Frenzy"):
             api.character_setup("character:gruff ironhide")
+        self.put(_export("Lys Rune", [], cls="mage", spec="arcane", race="Undead", talents=ARCANE_TALENTS))
+        self.assertEqual(api.character_setup("character:lys rune")[:3],
+                         ("arcane_mage", "RaceUndead", ARCANE_TALENTS))
         self.put(_export("Bo Fletch", [], cls="hunter", spec="beast_mastery", race="Orc"))
         with self.assertRaisesRegex(ValueError, "no local sim spec for beast_mastery hunter"):
             api.character_setup("character:bo fletch")

@@ -236,7 +236,9 @@ Hamstring on, Recklessness and the book ranks off) the expansion is
 restates upstream's "Subtlety Death Mark" build, with upstream's `hemo.gear.json`
 and `default.apl.json` over it. That build's toggles (Slice and Dice, Backstab,
 Expose Armor, a stealth start and the book ranks all off) leave `default.apl.json`
-unchanged. The cat druid's
+unchanged. The mage is the same case (`ui/specs/mage/dps/presets.ts`):
+`config/presets/arcane_mage.siml` restates upstream's "Arcane" build, with
+upstream's `raidArcane.gear.json` and `arcane.apl.json` over it. The cat druid's
 defaults are in `ui/specs/druid/feralcat/presets.ts` and `spec.ts`:
 `config/presets/feral_cat.siml` restates them, its gear rows (upstream's
 `cat.gear.siml`) and its swap set, and uses upstream's `adaptive.apl.siml`. After
@@ -262,6 +264,7 @@ scryer sim preset sub_rogue.siml ui/specs/rogue/dps/gear_sets/hemo/hemo.gear.jso
 scryer sim preset ele_shaman.siml > ele_shaman.json
 scryer sim preset balance_druid.siml > balance_druid.json
 scryer sim preset feral_cat.siml > feral_cat.json
+scryer sim preset arcane_mage.siml ui/specs/mage/dps/gear_sets/raidArcane.gear.json ui/specs/mage/dps/apls/arcane.apl.json > arcane_mage.json
 ```
 
 Go's JSON output varies its whitespace from run to run, so compare a
@@ -322,6 +325,7 @@ and not plate only for a class without plate); `sim_compare` and `close-calls` d
 | `ele_shaman` | shaman elemental `defaults.siml` (Lightning Bolt, Chain Lightning, Flame Shock) | two-hander, or one-hander and shield or held item | `shaman_v1` | `dps` | trinkets, main hand, off hand, totem | `t05` (The Five Thunders, the damage caster pieces), on |
 | `balance_druid` | druid balance `defaults.siml` (Moonkin Form, Eclipse) | two-hander, or one-hander and held item | `druid_v1` | `dps` | trinkets, main hand, off hand, idol | `t05` (Feralheart, the damage caster pieces), on |
 | `feral_cat` | `feral_cat.siml` (upstream's Cat build, Manual Crowd Pummeler opener) | two-hander | `druid_v1` | `dps` | trinkets, two-hander, idol | `t05` (Feralheart, the cat pieces), on |
+| `arcane_mage` | `arcane_mage.siml` + upstream's `raidArcane.gear.json` and `arcane.apl.json` (Arcane) | two-hander, or one-hander and held item | `mage_v1` | `dps` | trinkets, main hand, off hand, wand | `t05` (Sorcerer's Regalia), on |
 
 A set toggle leaves a set in or out of the items the optimizer and
 `sim_compare`'s `top_n` consider: `sets={"t05": "off"}` on the MCP tools,
@@ -745,15 +749,15 @@ data_root, with an invented rules profile and invented characters.
 
 ## Limits
 
-- Twelve specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
+- Thirteen specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
   `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`,
-  `sub_rogue`, `ele_shaman`, `balance_druid`, `feral_cat`).
+  `sub_rogue`, `ele_shaman`, `balance_druid`, `feral_cat`, `arcane_mage`).
   Others need a preset JSON (`scryer sim preset`) and a spec file in `config/specs/`.
 - A one-slot swap does not move between a two-hander and a one-hander with an
   off hand: placing a two-hander beside an off-hand item, or an off-hand item
   beside a two-hander, is refused. `sim_optimize` does weigh one against the
   other for a spec that takes both
-  (`aff_warlock`, `shadow_priest`, `ele_shaman`, `balance_druid`),
+  (`aff_warlock`, `shadow_priest`, `ele_shaman`, `balance_druid`, `arcane_mage`),
   and `sim_upgrades` tries a two-hander over a worn pair.
 - `ret_paladin` sims the Unsealed Wrath build only. The Holy Shock build
   (`builds/holy_shock.siml` upstream) uses another APL and an item-swap set,
@@ -876,6 +880,11 @@ data_root, with an invented rules profile and invented characters.
   are simmed. With the converted attack power taken out, the same run ends at 1031.0
   with Don Julio's Band and Cutthroat's Signet on, and no single item in the pool is
   ahead of it. Run `sim_upgrades` on an optimized cat set and take what is ahead.
+- `arcane_mage` sims upstream's "Arcane" build only, in Mage Armor. Arcane Fire,
+  Frostfire Bolt, Fire and Frost have no preset. An Arcane Fire character has Arcane
+  Wrath too, so it is matched to the spec and sims this rotation, not its own.
+- `arcane_mage`'s Scroll of Imbue Precision (14 hit rating) goes on a staff only. A
+  one-hander sims without it and without another scroll in its place.
 - The optimizer changes one weapon at a time. Replayed on a table of 165 simmed
   weapon pairs with weapons left out at random, that missed the best pair by more
   than 1 DPS in 6 of 2,000 cases, by 4.8 at most. It may put two copies of a
