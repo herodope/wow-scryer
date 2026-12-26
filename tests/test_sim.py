@@ -37,6 +37,8 @@ MIND_FLAY_TALENTS = "00530200103-3-50042201251312051"
 FURY_TALENTS = "30303213102-050530035122100231"
 FURY_2H_TALENTS = "30303213032-050500350122110231"
 DEATH_MARK_TALENTS = "005320012-320002-025210231321101151"
+VENOM_TALENTS = "00530320241001-320013220201232115"
+COMBAT_SS_TALENTS = "00530320201-3200132202012321551"
 ELEMENTAL_TALENTS = "3500331023101351-04-053150001001"
 BALANCE_TALENTS = "5532220115001321--5553"
 CAT_TALENTS = "050021-53200032123012125001-055"
@@ -278,6 +280,36 @@ class SpecFileTest(unittest.TestCase):
         for name in ("Use Slice and Dice", "Use Backstab", "Use Expose Armor", "Start In Stealth"):
             self.assertEqual(flags[name], "false", name)
 
+    def test_combat_plays_venom_with_slice_and_dice(self):
+        from scryer.modules.sim.characters import has_talent
+        sd = harness.load_specs()["combat_rogue"]
+        self.assertEqual((sd["pool"]["main_hand"], sd["pool"]["off_hand"]), (["one_hand"], ["one_hand"]))
+        self.assertTrue({14, 15} <= set(sd["screen_slots"]))
+        self.assertEqual(sd["weights"]["unit"], {"Tps": 14, "Dps": 14})     # attack power
+        need = sd["character"]["talent"]
+        self.assertTrue(has_talent(VENOM_TALENTS, need))
+        self.assertFalse(has_talent(COMBAT_SS_TALENTS, need))
+        p = json.loads(harness.preset_path("combat_rogue").read_text(encoding="utf-8"))["raid"]["parties"][0]["players"][0]
+        self.assertEqual(p["talentsString"], VENOM_TALENTS)
+        c = p["consumables"]
+        self.assertEqual(c["mhImbueId"], c["ohImbueId"])
+        self.assertEqual((c["mhWeaponImbueId"], c["ohWeaponImbueId"]), (8928, 8985))    # Instant, Deadly
+        # Slice and Dice is off in the rotation file and on in the build.
+        flags = {v["name"]: v["value"].get("const", {}).get("val") for v in p["rotation"]["valueVariables"]}
+        self.assertEqual(sd["preset_vars"], {"Use Slice and Dice": True})
+        self.assertEqual(flags["Use Slice and Dice"], "true")
+        for name in ("Use Backstab", "Use Expose Armor", "Start In Stealth"):
+            self.assertEqual(flags[name], "false", name)
+
+    def test_rotation_variables_are_set_by_name(self):
+        req = {"raid": {"parties": [{"players": [{"rotation": {"valueVariables": [
+            {"name": "A", "value": {"const": {"val": "false"}}}, {"name": "B", "value": {"currentTime": {}}}]}}]}, {}]}}
+        harness.set_rotation_vars(req, {"A": True, "B": "3s"})
+        got = req["raid"]["parties"][0]["players"][0]["rotation"]["valueVariables"]
+        self.assertEqual([v["value"] for v in got], [{"const": {"val": "true"}}, {"const": {"val": "3s"}}])
+        with self.assertRaisesRegex(harness.SimError, "no variable 'C'; it has: A, B"):
+            harness.set_rotation_vars(req, {"C": True})
+
     def test_roles_sharing_a_set_id_name_their_own_pieces(self):
         specs = harness.load_specs()
         for a, b in (("enh_shaman", "ele_shaman"), ("balance_druid", "feral_cat")):
@@ -379,7 +411,8 @@ class SpecFileTest(unittest.TestCase):
         got = {k: sd["weights"]["weapons"] for k, sd in harness.load_specs().items()}
         self.assertEqual({k: v for k, v in got.items() if v}, {
             "prot_paladin": [14], "ret_paladin": [14], "enh_shaman": [14], "feral_cat": [14],
-            "fury_warrior": [14, 15], "sub_rogue": [14, 15], "sv_hunter": [14, 16], "mm_hunter": [16]})
+            "fury_warrior": [14, 15], "sub_rogue": [14, 15], "combat_rogue": [14, 15],
+            "sv_hunter": [14, 16], "mm_hunter": [16]})
 
     def test_toggles(self):
         from scryer.modules.sim import specs
@@ -759,6 +792,8 @@ class TablesTest(TempRoot):
         self.assertEqual([fits(i, "sub_rogue") for i in DALREND], [[14], [15]])
         self.assertEqual(fits(BLIGHT, "sub_rogue"), [])        # two-handed
         self.assertEqual(fits(226976, "sub_rogue"), [])        # plate
+        self.assertEqual([fits(i, "combat_rogue") for i in DALREND], [[14], [15]])
+        self.assertEqual(fits(BLIGHT, "combat_rogue"), [])     # two-handed
 
     def test_default_rules_suit_the_class(self):
         from scryer.modules.sim import api
@@ -876,7 +911,8 @@ class HarnessTest(TempRoot):
                                    capture_output=True, text=True, encoding="utf-8")
                 self.assertEqual(r.returncode, 0, r.stderr)
                 shipped = (paths.PRESETS_DIR / sd["preset"]).read_text(encoding="utf-8")
-                self.assertEqual(json.loads(r.stdout), json.loads(shipped), spec)
+                made = harness.set_rotation_vars(json.loads(r.stdout), sd["preset_vars"])
+                self.assertEqual(made, json.loads(shipped), spec)
 
     def test_a_build_replaces_only_what_it_states(self):
         def player(spec):
@@ -1630,6 +1666,12 @@ class CharacterTest(TempRoot):
                          talents=DEATH_MARK_TALENTS[:-1] + "0"))
         with self.assertRaisesRegex(ValueError, "no local sim spec for subtlety rogue.*Death Mark"):
             api.character_setup("character:fen cutter")
+        self.put(_export("Ada Quill", [], cls="rogue", spec="combat", race="Human", talents=VENOM_TALENTS))
+        self.assertEqual(api.character_setup("character:ada quill")[:3],
+                         ("combat_rogue", "RaceHuman", VENOM_TALENTS))
+        self.put(_export("Rook Dane", [], cls="rogue", spec="combat", race="Human", talents=COMBAT_SS_TALENTS))
+        with self.assertRaisesRegex(ValueError, "no local sim spec for combat rogue.*Venom"):
+            api.character_setup("character:rook dane")
         self.put(_export("Zul Ember", [], cls="shaman", spec="elemental", race="Troll", talents=ELEMENTAL_TALENTS))
         self.assertEqual(api.character_setup("character:zul ember")[:3],
                          ("ele_shaman", "RaceTroll", ELEMENTAL_TALENTS))

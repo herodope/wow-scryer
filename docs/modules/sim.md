@@ -238,7 +238,12 @@ Hamstring on, Recklessness and the book ranks off) the expansion is
 restates upstream's "Subtlety Death Mark" build, with upstream's `hemo.gear.json`
 and `default.apl.json` over it. That build's toggles (Slice and Dice, Backstab,
 Expose Armor, a stealth start and the book ranks all off) leave `default.apl.json`
-unchanged. The mage is the same case (`ui/specs/mage/dps/presets.ts`):
+unchanged. `config/presets/combat_rogue.siml` restates the "Combat Venom" build the
+same way, with `sinister_ar.gear.json`, the gear the site gives that build. Its
+Slice and Dice toggle is on, which sets the rotation's "Use Slice and Dice"
+variable: `--var "NAME=VALUE"` does that, and refuses a name the rotation does not
+declare. The spec file repeats it in `preset_vars`.
+The mage's defaults are in TypeScript too (`ui/specs/mage/dps/presets.ts`):
 `config/presets/arcane_mage.siml` restates upstream's "Arcane" build, with
 upstream's `raidArcane.gear.json` and `arcane.apl.json` over it. The cat druid's
 defaults are in `ui/specs/druid/feralcat/presets.ts` and `spec.ts`:
@@ -263,6 +268,7 @@ scryer sim preset shadow_priest.siml > shadow_priest.json
 scryer sim preset enh_shaman.siml > enh_shaman.json
 scryer sim preset fury_warrior.siml ui/specs/warrior/dps/gear_sets/bis_fury.gear.json ui/specs/warrior/dps/apls/fury.apl.json > fury_warrior.json
 scryer sim preset sub_rogue.siml ui/specs/rogue/dps/gear_sets/hemo/hemo.gear.json ui/specs/rogue/dps/apls/default.apl.json > sub_rogue.json
+scryer sim preset combat_rogue.siml ui/specs/rogue/dps/gear_sets/sinister/sinister_ar.gear.json ui/specs/rogue/dps/apls/default.apl.json --var "Use Slice and Dice=true" > combat_rogue.json
 scryer sim preset ele_shaman.siml > ele_shaman.json
 scryer sim preset balance_druid.siml > balance_druid.json
 scryer sim preset feral_cat.siml > feral_cat.json
@@ -324,6 +330,7 @@ and not plate only for a class without plate); `sim_compare` and `close-calls` d
 | `enh_shaman` | shaman enhancement `defaults.siml` (Windfury Weapon, Stormstrike, Maelstrom Weapon) | two-hander | `shaman_v1` | `dps` | trinkets, two-hander, totem | `t05` (The Five Thunders, the melee pieces), on |
 | `fury_warrior` | `fury_warrior.siml` + upstream's `bis_fury.gear.json` and `fury.apl.json` (Bloodthirst, dual wield) | a one-hander in each hand | `warrior_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Heroism, the damage pieces), on |
 | `sub_rogue` | `sub_rogue.siml` + upstream's `hemo.gear.json` and `default.apl.json` (Hemorrhage, Death Mark) | a one-hander in each hand | `rogue_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Darkmantle), on |
+| `combat_rogue` | `combat_rogue.siml` + upstream's `sinister_ar.gear.json` and `default.apl.json`, Slice and Dice on (Sinister Strike, Venom) | a one-hander in each hand | `rogue_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Darkmantle), on |
 | `ele_shaman` | shaman elemental `defaults.siml` (Lightning Bolt, Chain Lightning, Flame Shock) | two-hander, or one-hander and shield or held item | `shaman_v1` | `dps` | trinkets, main hand, off hand, totem | `t05` (The Five Thunders, the damage caster pieces), on |
 | `balance_druid` | druid balance `defaults.siml` (Moonkin Form, Eclipse) | two-hander, or one-hander and held item | `druid_v1` | `dps` | trinkets, main hand, off hand, idol | `t05` (Feralheart, the damage caster pieces), on |
 | `feral_cat` | `feral_cat.siml` (upstream's Cat build, Manual Crowd Pummeler opener) | two-hander | `druid_v1` | `dps` | trinkets, two-hander, idol | `t05` (Feralheart, the cat pieces), on |
@@ -686,7 +693,7 @@ tables`), read from the class and spec of the spec's preset.
 
 | Key | Holds |
 |---|---|
-| `label`, `preset`, `preset_source`, `character` | name, preset JSON, the `.siml` it is made from (or a list: a setup, then the build, gear or rotation files laid over it), the exporter's class and spec and, optionally, a `talent` (`name`, `tree`, `index`) the rotation needs: a character without it is not matched |
+| `label`, `preset`, `preset_source`, `preset_vars`, `character` | name, preset JSON, the `.siml` it is made from (or a list: a setup, then the build, gear or rotation files laid over it), the rotation variables set over that (`{ "Use Slice and Dice" = true }`), the exporter's class and spec and, optionally, a `talent` (`name`, `tree`, `index`) the rotation needs: a character without it is not matched |
 | `default_rules`, `default_metric` | defaults when a call names none |
 | `[pool]` | `phase`, `max_req_level`, `min_quality`, `min_ilvl`; `main_hand` (`one_hand`, `two_hand`) and `off_hand` (`shield`, `held`, `one_hand`) |
 | `[weights]` | `stats` measured by `sim_weights` and for EP; `unit`, the stat each metric is normalised to and its EP divides by; `weapons`, the hands (`main_hand`, `off_hand`, `ranged`) whose worn weapon `sim_weights` measures |
@@ -810,9 +817,10 @@ data_root, with an invented rules profile and invented characters.
 
 ## Limits
 
-- Thirteen specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
+- Fourteen specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
   `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`,
-  `sub_rogue`, `ele_shaman`, `balance_druid`, `feral_cat`, `arcane_mage`).
+  `sub_rogue`, `combat_rogue`, `ele_shaman`, `balance_druid`, `feral_cat`,
+  `arcane_mage`).
   Others need a preset JSON (`scryer sim preset`) and a spec file in `config/specs/`.
 - A one-slot swap does not move between a two-hander and a one-hander with an
   off hand: placing a two-hander beside an off-hand item, or an off-hand item
@@ -894,7 +902,7 @@ data_root, with an invented rules profile and invented characters.
   Hemorrhage and Ghostly Strike for combo points, Garrote out of Ghostly Strike and
   Vanish, Death Mark and Rupture as the finishers, no Slice and Dice, Eviscerate only as the
   fight ends, Deadly Poison on the main hand and Instant on the off hand.
-  Upstream's Mutilate, Combat and Hemo Seal Fate builds have no preset. A Subtlety
+  Upstream's Mutilate and Hemo Seal Fate builds have no preset. A Subtlety
   character without Death Mark is not matched to the spec. On this rotation and gear
   the build sims 1311 DPS as an Undead, its Slice and Dice talents 1306, Hemo Seal
   Fate's 1189.
@@ -910,6 +918,27 @@ data_root, with an invented rules profile and invented characters.
   0.33) and physical damage (5.0 against 6.8) are lower. The site published its
   EP for an earlier Subtlety build and gear set; the cause of each difference is not
   isolated.
+- `combat_rogue` sims upstream's "Combat Venom" build only (21/30/0): Sinister Strike
+  for combo points, Shank for energy and Venom, Slice and Dice and Eviscerate as the
+  finishers, Instant Poison on the main hand and Deadly on the off hand. Upstream's
+  Sinister Strike and Backstab builds of Combat take Adrenaline Rush instead of Venom
+  and have no preset, and a Combat character without Venom is not matched to the spec.
+  On this rotation and gear the build sims 1189 DPS as an Undead, the Sinister
+  Strike build's talents 1167 and the Backstab build's 1141. `spec="combat_rogue"` then
+  sims its gear on the preset's talents.
+- Slice and Dice is worth 45 DPS to `combat_rogue` on the preset gear, and the build's
+  poisons 20 over the same two swapped. Its pool takes every one-hander: neither
+  Sinister Strike nor Shank needs a dagger or a place behind the target.
+- `combat_rogue`'s hit keeps its worth past the 8 % cap of special attacks: the preset
+  gear carries 108 rating, 10.8 %, and there a point is worth 1.6 attack power, +40
+  rating gains 22 DPS and +120 gains 55, after which it stops. 80 rating off costs 55.
+  Expertise is at its cap on that gear and weighs 0; 40 rating off costs 29 DPS.
+- `combat_rogue`'s weights on upstream's pre-raid gear match the site's published
+  Combat Sinister EP within 0.12 for Strength, Agility, armor penetration and physical
+  damage. Crit (1.54 against 1.70), haste (1.42 against 1.72), hit (1.81 against 2.42)
+  and expertise (2.12 against 2.55) are lower, spell penetration (0.61 against 0.19)
+  higher. The site uses one EP set for both of its Combat builds with Sinister Strike;
+  the cause of each difference is not isolated.
 - `ele_shaman` sims the site's default Elemental setup on one target, with Wizard
   Oil on the weapon and no shaman imbue: Flametongue Weapon adds damage on melee
   hits, and the setup does not melee. Upstream's other talents (Shamanistic Focus)
@@ -943,7 +972,10 @@ data_root, with an invented rules profile and invented characters.
   weapon that is not unique in both hands; a character needs both.
 - The finishing pass changes two slots at a time at most, and tries only pairs of the
   swaps that sim best alone. A set bonus that needs three or more new pieces at once
-  is reached only by a forced-set seed.
+  is reached only by a forced-set seed, and one that needs two is missed when each
+  piece alone loses: on a pre-raid `combat_rogue` set with six Darkmantle pieces,
+  Devilsaur Gauntlets and Leggings lose 15 and 11 DPS alone and gain 3.3 (0.3 %)
+  together.
 - EP counts no weapon or bow damage: the main hand and ranged slots are
   screened by full sims, and `sim_job_result`'s excluded list, which is by EP,
   understates weapons.

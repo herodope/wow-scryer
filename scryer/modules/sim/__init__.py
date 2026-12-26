@@ -266,6 +266,9 @@ def add_cli(sub, ctx):
                    help="laid over the setup in turn: a build, as loading it on the site does "
                         "(.siml or .build.json), or the site's gear (.gear.json) or rotation "
                         "(.apl.json) file; a path in the sim checkout will do")
+    q.add_argument("--var", action="append", default=[], metavar="NAME=VALUE",
+                   help="set a variable of the rotation, as a build's toggle on the site does "
+                        "(repeatable)")
     add("status", "what is built, rules profiles, specs, recent jobs")
     q = add("sim", "sim one gear set")
     q.add_argument("--gear", default="preset")
@@ -409,7 +412,7 @@ def _run(a) -> int:
     if c == "build":
         return _build(a)
     if c == "preset":
-        return _preset(a.siml, *a.build)
+        return _preset(a.siml, *a.build, set_vars=a.var)
     if c == "rules":
         if a.action == "new":
             if not (a.name and a.template and a.race):
@@ -480,11 +483,14 @@ def _build(a) -> int:
     return 0
 
 
-def _preset(*simls: Path) -> int:
+def _preset(*simls: Path, set_vars=()) -> int:
     """bisrun preset on copies of the files (a setup, and what is laid over it)
     in data_root/sim/build/presets/, so their `use "../../vendor/forever/..."`
-    lines name the checkout."""
+    lines name the checkout. set_vars: "name=value" rotation variables to set."""
     from . import harness
+    bad = [v for v in set_vars if not v.partition("=")[2].strip()]
+    if bad:
+        raise SystemExit(f"--var takes NAME=VALUE; got {bad[0]!r}")
     harness.require_built()
     p = paths.current()
     d = p.root / "build" / "presets"
@@ -501,5 +507,13 @@ def _preset(*simls: Path) -> int:
     r = subprocess.run([str(p.bisrun), "preset", *names], cwd=d, capture_output=True,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     sys.stderr.write(r.stderr.decode("utf-8", "replace"))
-    sys.stdout.buffer.write(r.stdout)
+    out = r.stdout
+    if set_vars and not r.returncode:
+        pairs = (v.partition("=") for v in set_vars)
+        try:
+            req = harness.set_rotation_vars(json.loads(out), {n.strip(): v.strip() for n, _, v in pairs})
+        except harness.SimError as exc:
+            raise SystemExit(str(exc)) from exc
+        out = (json.dumps(req, indent=1, ensure_ascii=False) + "\n").encode("utf-8")
+    sys.stdout.buffer.write(out)
     return r.returncode

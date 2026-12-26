@@ -69,6 +69,23 @@ def preset_path(spec):
     return PRESETS_DIR / known[spec]["preset"]
 
 
+def set_rotation_vars(req, values):
+    """Set variables of a preset's rotation to constants, in place, as the site's
+    simple rotations do. req: RaidSimRequest data; values: {name: bool or text}.
+    A name the rotation does not declare is an error."""
+    have = {}
+    for party in req["raid"]["parties"]:
+        for player in party.get("players") or []:
+            for v in (player.get("rotation") or {}).get("valueVariables") or []:
+                have[v["name"]] = v
+    for name, val in values.items():
+        if name not in have:
+            raise SimError(f"the rotation has no variable {name!r}; it has: {', '.join(have) or 'none'}")
+        val = str(val).lower() if isinstance(val, bool) else str(val)
+        have[name]["value"] = {"const": {"val": val}}
+    return req
+
+
 def load_specs():
     """{spec: spec dict} from config/specs/*.toml (specs.load)."""
     from . import specs

@@ -103,6 +103,7 @@ are not configured.
 | `sv_hunter` | Survival Hunter, melee weave, no pet |
 | `mm_hunter` | Marksmanship Hunter, turret, raptor out |
 | `sub_rogue` | Subtlety Rogue, Death Mark with Hemorrhage |
+| `combat_rogue` | Combat Rogue, Venom with Sinister Strike and Slice and Dice |
 | `enh_shaman` | Enhancement Shaman, two-hander with Windfury Weapon |
 | `ele_shaman` | Elemental Shaman |
 | `feral_cat` | Feral Druid in Cat Form |
