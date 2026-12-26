@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import importlib
 import io
 import json
 import os
@@ -1936,6 +1937,8 @@ class TestVersus(LogsCase):
 
     def setUp(self):
         super().setUp()
+        # These keep the simdb.db they find when first imported: load them before it is faked.
+        importlib.import_module("scryer.modules.sim.characters")
         self.cfg.client = self.root
         (self.root / "Logs").mkdir()
         self.saved, self.asked = [self.PROFILE], []
