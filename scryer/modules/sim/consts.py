@@ -31,6 +31,8 @@ ENCHANT_TYPE_TWO_HAND, ENCHANT_TYPE_SHIELD, ENCHANT_TYPE_STAFF, ENCHANT_TYPE_OFF
 # items[].handType (proto.HandType) and weaponType (proto.WeaponType).
 HAND_MAIN, HAND_ONE, HAND_OFF, HAND_TWO = 1, 2, 3, 4
 WT_OFF_HAND, WT_SHIELD, WT_STAFF = 5, 7, 8
+# The names pool.weapon_types takes.
+WEAPON_TYPES = {"axe": 1, "dagger": 2, "fist": 3, "mace": 4, "polearm": 6, "staff": 8, "sword": 9}
 RANGED_SCOPED = {1, 2, 3}  # proto.RangedWeaponType a scope fits: bow, crossbow, gun
 
 # proto.Stat

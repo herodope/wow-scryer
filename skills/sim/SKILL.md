@@ -69,7 +69,7 @@ this trinket"), start from the character, not the preset:
 ## Specs
 
 - Pass `spec=` on **every** call about a spec other than the default
-  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`, `sub_rogue`, `combat_rogue`, `ele_shaman`, `balance_druid`, `feral_cat` and `arcane_mage`), results aside. Without it a tool sims the default spec,
+  (`prot_paladin`; also `ret_paladin`, `sv_hunter`, `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`, `sub_rogue`, `combat_rogue`, `mutilate_rogue`, `ele_shaman`, `balance_druid`, `feral_cat` and `arcane_mage`), results aside. Without it a tool sims the default spec,
   and its gear, rules and results do not carry over.
 - `preset` gear is the spec's upstream default set: raid drops for every
   spec but `prot_paladin`, `feral_cat` and the hunters. It ignores the rules, so do
@@ -113,8 +113,8 @@ this trinket"), start from the character, not the preset:
   Specialization talent is refused as the warlock without Wrack is. Hit stays worth
   about as much as Strength past the 8 % special cap, because white swings with two
   weapons go on missing: do not tell the user to stop at 8 %.
-- `sub_rogue` is Subtlety with Death Mark and Hemorrhage only: Mutilate and
-  Hemo Seal Fate are not configured, and a Subtlety rogue without the Death Mark
+- `sub_rogue` is Subtlety with Death Mark and Hemorrhage only: Hemo Seal Fate
+  is not configured, and a Subtlety rogue without the Death Mark
   talent is refused as the warlock without Wrack is. It casts no Slice and Dice and
   no Backstab, so it needs no dagger. Hit keeps some worth past the 8 % special cap,
   about half of Agility's per point.
@@ -124,6 +124,14 @@ this trinket"), start from the character, not the preset:
   dagger. Hit stays worth nearly as much as Agility past the 8 % special cap: do not
   tell the user to stop at 8 %. Expertise is worth 0 at its cap and more than hit
   below it: say where the gear stands.
+- `mutilate_rogue` is Assassination with Mutilate only (Mutilate, Shank, Slice and
+  Dice, Eviscerate): Hemo Seal Fate is not configured, and an Assassination rogue
+  without the Mutilate talent is refused as the warlock without Wrack is. Mutilate
+  needs a dagger in both hands, so only daggers are in the pool. A sword, mace, axe or
+  fist weapon named in `sim_compare`, or worn by a character, sims without Mutilate
+  and far lower: say that is why. Hit stays worth more than attack power past the
+  8 % special cap: do not tell the user to stop at 8 %. Expertise is worth 0 at its
+  cap and more than hit below it: say where the gear stands.
 - `ele_shaman` is Elemental on a single target with Wizard Oil, not Flametongue. Its
   T0.5 pieces are the damage caster third of The Five Thunders, not the melee or
   healing ones.

@@ -1,0 +1,62 @@
+# Assassination Rogue, upstream's "Mutilate" build (Mutilate for combo points,
+# Shank for energy and the Venom buff, Slice and Dice and Eviscerate as the
+# finishers, Cold Blood on cooldown).
+# Only choices live here: what the class can equip, its races and whether the
+# spec dual wields (it does) come from the sim's own tables (bisrun tables).
+# Slot names as in prot_paladin.toml.
+
+label = "Assassination Rogue (Mutilate)"
+preset = "mutilate_rogue.json"
+# Talents, options, consumables and buffs, then upstream's gear and rotation (paths in the sim checkout).
+preset_source = ["mutilate_rogue.siml", "ui/specs/rogue/dps/gear_sets/muti/muti.gear.json",
+                 "ui/specs/rogue/dps/apls/default.apl.json"]
+# The build's rotation toggle, off in the rotation file.
+preset_vars = { "Use Slice and Dice" = true }
+# Upstream's Hemo Seal Fate build is Assassination too, without Mutilate.
+character = { class = "rogue", spec = "assassination", talent = { name = "Mutilate", tree = 1, index = 17 } }
+default_rules = "rogue_v1"
+default_metric = "dps"
+
+[pool]
+phase = 1
+max_req_level = 60
+min_quality = 2
+min_ilvl = 45
+# Mutilate needs a dagger in both hands.
+weapon_types = ["dagger"]
+main_hand = ["one_hand"]
+off_hand = ["one_hand"]                 # a second weapon
+
+[weights]
+# The stats the site weighs for the spec (spec.ts epStats), less Stamina.
+# Weapon damage is not in EP: both hands are screened by full sims.
+stats = ["Str", "Agi", "AP", "ArPen", "Hit", "Crit", "Haste", "Exp", "SpellPen", "PhysDmg"]
+unit = { tps = "AP", dps = "AP" }
+weapons = ["main_hand", "off_hand"]
+
+[enchants]
+head = [1508, 1506, 2543]
+legs = [1508, 1506, 2543]
+neck = [904, 856]
+back = [7667]
+chest = [1891]
+wrist = [7656, 1885]
+hands = [8206, 931]
+feet = [1887, 8737]
+main_hand = [1900, 2564, 2563, 803, 1897]
+off_hand = [1900, 2564, 2563, 803, 1897]
+
+[optimizer]
+screen_slots = ["trinket1", "main_hand", "off_hand", "ranged"]
+close_call_slots = ["neck", "back", "finger1", "finger2", "trinket1", "trinket2", "main_hand", "off_hand", "ranged"]
+seed_sets = { grimstitch = 2099, devilsaur = 143, pvp6_warlord = 393, pvp6_field_marshal = 394, pvp6_champion = 522, pvp6_lt_commander = 348 }
+# With the armor sets, Spirit of Eskhandar (261) for its cloak and neck. The weapon sets have no pair of daggers.
+climb_set_ids = [1676, 2099, 143, 142, 393, 394, 522, 348, 184, 261]
+
+[toggles.t05]
+label = "T0.5"
+set_id = 1676                       # Darkmantle Armor
+default = "on"
+off_seed_sets = { shadowcraft = 184 }
+on_pieces.dps = ["Darkmantle Cap", "Darkmantle Spaulders", "Darkmantle Tunic", "Darkmantle Bracers",
+                 "Darkmantle Grips", "Darkmantle Belt", "Darkmantle Pants", "Darkmantle Footpads"]

@@ -243,6 +243,8 @@ same way, with `sinister_ar.gear.json`, the gear the site gives that build. Its
 Slice and Dice toggle is on, which sets the rotation's "Use Slice and Dice"
 variable: `--var "NAME=VALUE"` does that, and refuses a name the rotation does not
 declare. The spec file repeats it in `preset_vars`.
+`config/presets/mutilate_rogue.siml` restates the "Mutilate" build in the same way,
+with `muti.gear.json` and Slice and Dice on.
 The mage's defaults are in TypeScript too (`ui/specs/mage/dps/presets.ts`):
 `config/presets/arcane_mage.siml` restates upstream's "Arcane" build, with
 upstream's `raidArcane.gear.json` and `arcane.apl.json` over it. The cat druid's
@@ -269,6 +271,7 @@ scryer sim preset enh_shaman.siml > enh_shaman.json
 scryer sim preset fury_warrior.siml ui/specs/warrior/dps/gear_sets/bis_fury.gear.json ui/specs/warrior/dps/apls/fury.apl.json > fury_warrior.json
 scryer sim preset sub_rogue.siml ui/specs/rogue/dps/gear_sets/hemo/hemo.gear.json ui/specs/rogue/dps/apls/default.apl.json > sub_rogue.json
 scryer sim preset combat_rogue.siml ui/specs/rogue/dps/gear_sets/sinister/sinister_ar.gear.json ui/specs/rogue/dps/apls/default.apl.json --var "Use Slice and Dice=true" > combat_rogue.json
+scryer sim preset mutilate_rogue.siml ui/specs/rogue/dps/gear_sets/muti/muti.gear.json ui/specs/rogue/dps/apls/default.apl.json --var "Use Slice and Dice=true" > mutilate_rogue.json
 scryer sim preset ele_shaman.siml > ele_shaman.json
 scryer sim preset balance_druid.siml > balance_druid.json
 scryer sim preset feral_cat.siml > feral_cat.json
@@ -331,6 +334,7 @@ and not plate only for a class without plate); `sim_compare` and `close-calls` d
 | `fury_warrior` | `fury_warrior.siml` + upstream's `bis_fury.gear.json` and `fury.apl.json` (Bloodthirst, dual wield) | a one-hander in each hand | `warrior_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Heroism, the damage pieces), on |
 | `sub_rogue` | `sub_rogue.siml` + upstream's `hemo.gear.json` and `default.apl.json` (Hemorrhage, Death Mark) | a one-hander in each hand | `rogue_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Darkmantle), on |
 | `combat_rogue` | `combat_rogue.siml` + upstream's `sinister_ar.gear.json` and `default.apl.json`, Slice and Dice on (Sinister Strike, Venom) | a one-hander in each hand | `rogue_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Darkmantle), on |
+| `mutilate_rogue` | `mutilate_rogue.siml` + upstream's `muti.gear.json` and `default.apl.json`, Slice and Dice on (Mutilate, Venom) | a dagger in each hand | `rogue_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Darkmantle), on |
 | `ele_shaman` | shaman elemental `defaults.siml` (Lightning Bolt, Chain Lightning, Flame Shock) | two-hander, or one-hander and shield or held item | `shaman_v1` | `dps` | trinkets, main hand, off hand, totem | `t05` (The Five Thunders, the damage caster pieces), on |
 | `balance_druid` | druid balance `defaults.siml` (Moonkin Form, Eclipse) | two-hander, or one-hander and held item | `druid_v1` | `dps` | trinkets, main hand, off hand, idol | `t05` (Feralheart, the damage caster pieces), on |
 | `feral_cat` | `feral_cat.siml` (upstream's Cat build, Manual Crowd Pummeler opener) | two-hander | `druid_v1` | `dps` | trinkets, two-hander, idol | `t05` (Feralheart, the cat pieces), on |
@@ -518,7 +522,7 @@ point over both sides.
   (two-handers 2.6 to 3.9 s, daggers 1.3 to 2.0, other one-handers 1.5 to 2.9, ranged 1.8
   to 3.3). It is a run of its own, to 3 times the target's EP ± or 5,000
   iterations per side (more for a target below 0.1), so the stats' numbers and time do not
-  change; it adds 1 to 5 s. The two-seed method has none.
+  change; it adds 1 to 9 s. The two-seed method has none.
 - **What the weapon weights are for.** A first ranking of weapons; `sim_compare` decides.
   Measured on the 8 weapon specs' preset gear, against full sims of up to 60 weapons of the
   worn one's kind per spec: the correlation with the simmed DPS (prot: TPS) is 0.90
@@ -695,7 +699,7 @@ tables`), read from the class and spec of the spec's preset.
 |---|---|
 | `label`, `preset`, `preset_source`, `preset_vars`, `character` | name, preset JSON, the `.siml` it is made from (or a list: a setup, then the build, gear or rotation files laid over it), the rotation variables set over that (`{ "Use Slice and Dice" = true }`), the exporter's class and spec and, optionally, a `talent` (`name`, `tree`, `index`) the rotation needs: a character without it is not matched |
 | `default_rules`, `default_metric` | defaults when a call names none |
-| `[pool]` | `phase`, `max_req_level`, `min_quality`, `min_ilvl`; `main_hand` (`one_hand`, `two_hand`) and `off_hand` (`shield`, `held`, `one_hand`) |
+| `[pool]` | `phase`, `max_req_level`, `min_quality`, `min_ilvl`; `main_hand` (`one_hand`, `two_hand`) and `off_hand` (`shield`, `held`, `one_hand`); optionally `weapon_types` (`axe`, `dagger`, `fist`, `mace`, `polearm`, `staff`, `sword`), the only ones the hands take, for a rotation that needs them |
 | `[weights]` | `stats` measured by `sim_weights` and for EP; `unit`, the stat each metric is normalised to and its EP divides by; `weapons`, the hands (`main_hand`, `off_hand`, `ranged`) whose worn weapon `sim_weights` measures |
 | `[enchants]` | enchant effectIds per slot name, the first the default |
 | `[optimizer]` | `screen_slots`, `close_call_slots`, `seed_sets`, `climb_set_ids` |
@@ -709,7 +713,9 @@ ranged item by ranged weapon type; armor up to the class's heaviest type, so
 an item the sim's db gives no armor type fits every class. Items with a class
 allowlist fit only those classes. The spec file's hands narrow this: prot
 fills a one-hander and a shield, ret and the hunters a two-hander, so polearms
-are in their pools, and fury and the rogue a one-hander in each hand. "Plate only" stays a rules choice (`armor_slots_plate_only`): upstream
+are in their pools, and fury and the rogue a one-hander in each hand. `weapon_types`
+narrows it further: `mutilate_rogue` takes daggers only, because Mutilate cannot be
+used without one in each hand. "Plate only" stays a rules choice (`armor_slots_plate_only`): upstream
 lets paladins wear every armor type.
 
 The pool cache key holds a hash of the spec's `[pool]` choices and its
@@ -817,10 +823,10 @@ data_root, with an invented rules profile and invented characters.
 
 ## Limits
 
-- Fourteen specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
+- Fifteen specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
   `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`,
-  `sub_rogue`, `combat_rogue`, `ele_shaman`, `balance_druid`, `feral_cat`,
-  `arcane_mage`).
+  `sub_rogue`, `combat_rogue`, `mutilate_rogue`, `ele_shaman`, `balance_druid`,
+  `feral_cat`, `arcane_mage`).
   Others need a preset JSON (`scryer sim preset`) and a spec file in `config/specs/`.
 - A one-slot swap does not move between a two-hander and a one-hander with an
   off hand: placing a two-hander beside an off-hand item, or an off-hand item
@@ -902,7 +908,7 @@ data_root, with an invented rules profile and invented characters.
   Hemorrhage and Ghostly Strike for combo points, Garrote out of Ghostly Strike and
   Vanish, Death Mark and Rupture as the finishers, no Slice and Dice, Eviscerate only as the
   fight ends, Deadly Poison on the main hand and Instant on the off hand.
-  Upstream's Mutilate and Hemo Seal Fate builds have no preset. A Subtlety
+  Upstream's Hemo Seal Fate build has no preset. A Subtlety
   character without Death Mark is not matched to the spec. On this rotation and gear
   the build sims 1311 DPS as an Undead, its Slice and Dice talents 1306, Hemo Seal
   Fate's 1189.
@@ -939,6 +945,28 @@ data_root, with an invented rules profile and invented characters.
   and expertise (2.12 against 2.55) are lower, spell penetration (0.61 against 0.19)
   higher. The site uses one EP set for both of its Combat builds with Sinister Strike;
   the cause of each difference is not isolated.
+- `mutilate_rogue` sims upstream's "Mutilate" build only (31/19/1): Mutilate for
+  combo points, Shank for energy and Venom, Slice and Dice and Eviscerate as the
+  finishers, Instant Poison on the main hand and Deadly on the off hand. An
+  Assassination character without Mutilate is not matched to the spec: upstream's
+  other Assassination build, Hemo Seal Fate, has no preset. On this rotation and gear
+  the build sims 1185 DPS as an Undead and Hemo Seal Fate's talents 1209.
+- Mutilate needs a dagger in both hands, so `mutilate_rogue`'s pool holds no other
+  weapon. `sim_compare` still sims another one-hander when it is named, and a
+  character's worn one: a sword in either hand of the preset gear takes Mutilate out
+  of the rotation and leaves 394 to 417 of the 1185 DPS.
+- Slice and Dice is worth 1 DPS to `mutilate_rogue` on the preset gear, and the
+  build's poisons 23 over the same two swapped.
+- `mutilate_rogue`'s hit keeps its worth past the 8 % cap of special attacks: the
+  preset gear carries 128 rating, 12.8 %, and there a point is worth 1.3 attack power,
+  +40 rating gains 17 DPS and +120 gains 42, after which it stops. 80 rating off costs
+  47. Expertise is just below its cap on that gear: 20 rating more gains 12 DPS and
+  any beyond that nothing, 40 off costs 28.
+- `mutilate_rogue`'s weights on upstream's pre-raid gear match the site's published
+  Assassination EP within 0.1 for Strength, Agility and armor penetration. Crit (1.86
+  against 2.02), haste (1.34 against 1.93), hit (1.83 against 2.80), expertise (2.51
+  against 2.77) and physical damage (9.7 against 10.6) are lower, spell penetration
+  (0.80 against 0.65) higher. The cause of each difference is not isolated.
 - `ele_shaman` sims the site's default Elemental setup on one target, with Wizard
   Oil on the weapon and no shaman imbue: Flametongue Weapon adds damage on melee
   hits, and the setup does not melee. Upstream's other talents (Shamanistic Focus)
@@ -975,7 +1003,7 @@ data_root, with an invented rules profile and invented characters.
   is reached only by a forced-set seed, and one that needs two is missed when each
   piece alone loses: on a pre-raid `combat_rogue` set with six Darkmantle pieces,
   Devilsaur Gauntlets and Leggings lose 15 and 11 DPS alone and gain 3.3 (0.3 %)
-  together.
+  together; on a `mutilate_rogue` set with four they lose 4 each and gain 3.4.
 - EP counts no weapon or bow damage: the main hand and ranged slots are
   screened by full sims, and `sim_job_result`'s excluded list, which is by EP,
   understates weapons.

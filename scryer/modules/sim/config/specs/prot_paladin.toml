@@ -18,6 +18,8 @@ min_quality = 2
 min_ilvl = 45
 main_hand = ["one_hand"]                # one_hand | two_hand
 off_hand = ["shield"]                   # shield | held | one_hand (dual-wield specs only)
+# weapon_types = ["dagger"]             # only these weapon types, for a rotation that needs them:
+#                                         axe | dagger | fist | mace | polearm | staff | sword
 
 [weights]
 # Stats sim_weights measures (proto Stat short names) and the unit stat per metric.

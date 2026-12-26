@@ -16,8 +16,8 @@ import subprocess
 import tomllib
 
 from . import harness
-from .consts import (HAND_MAIN, HAND_OFF, HAND_ONE, HAND_TWO, ITEM_TYPE_SLOTS, SLOTS, WT_OFF_HAND,
-                     WT_SHIELD)
+from .consts import (HAND_MAIN, HAND_OFF, HAND_ONE, HAND_TWO, ITEM_TYPE_SLOTS, SLOTS, WEAPON_TYPES,
+                     WT_OFF_HAND, WT_SHIELD)
 from .paths import CONFIG_DIR, PRESETS_DIR, current
 
 # proto enums used here
@@ -93,7 +93,8 @@ def slots_for(it, spec, any_hands=False):
 
     The class rules are upstream's; the spec file's pool.main_hand and
     pool.off_hand say which of them the spec fills (one_hand, two_hand; shield,
-    held, one_hand). any_hands: every hand the class can fill instead.
+    held, one_hand), and its pool.weapon_types which weapon types it holds in
+    them. any_hands: every hand and weapon the class can use instead.
     Class-restricted items of another class fit nowhere.
     """
     from . import specs
@@ -119,6 +120,9 @@ def slots_for(it, spec, any_hands=False):
             return [15] if "shield" in oh else []
         if wt == WT_OFF_HAND:
             return [15] if "held" in oh else []
+        kinds = sd["pool"].get("weapon_types")
+        if kinds and not any_hands and wt not in {WEAPON_TYPES[k] for k in kinds}:
+            return []
         if hand == HAND_TWO:
             return [14] if cap["twoHand"] and "two_hand" in mh else []
         out = []

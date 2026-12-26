@@ -39,6 +39,8 @@ FURY_2H_TALENTS = "30303213032-050500350122110231"
 DEATH_MARK_TALENTS = "005320012-320002-025210231321101151"
 VENOM_TALENTS = "00530320241001-320013220201232115"
 COMBAT_SS_TALENTS = "00530320201-3200132202012321551"
+MUTILATE_TALENTS = "00530311231251031-32030302020103-001"
+HEMO_SF_TALENTS = "0053031121135102-02-0052030313210001"
 ELEMENTAL_TALENTS = "3500331023101351-04-053150001001"
 BALANCE_TALENTS = "5532220115001321--5553"
 CAT_TALENTS = "050021-53200032123012125001-055"
@@ -46,6 +48,7 @@ CAT_HYBRID_TALENTS = "050012-50230302123110125011-055"
 BEAR_TALENTS = "-50230332123110125511-055"
 ARCANE_TALENTS = "050205223101311531-5500003-003"
 DALREND = (12940, 12939)    # Dal'Rend's Arms: a main-hand and an off-hand sword
+FELSTRIKER = 12590
 PERSUADER = 22384       # a one-hander, unique
 FLURRY_AXE = 871        # a one-hander, not unique
 CHARGE = 13937          # Headmaster's Charge, a staff
@@ -301,6 +304,36 @@ class SpecFileTest(unittest.TestCase):
         for name in ("Use Backstab", "Use Expose Armor", "Start In Stealth"):
             self.assertEqual(flags[name], "false", name)
 
+    def test_mutilate_holds_two_daggers(self):
+        from scryer.modules.sim.characters import has_talent
+        sd = harness.load_specs()["mutilate_rogue"]
+        self.assertEqual((sd["pool"]["main_hand"], sd["pool"]["off_hand"]), (["one_hand"], ["one_hand"]))
+        self.assertEqual(sd["pool"]["weapon_types"], ["dagger"])
+        self.assertTrue({14, 15} <= set(sd["screen_slots"]))
+        self.assertEqual(sd["weights"]["unit"], {"Tps": 14, "Dps": 14})     # attack power
+        need = sd["character"]["talent"]
+        self.assertTrue(has_talent(MUTILATE_TALENTS, need))
+        self.assertFalse(has_talent(HEMO_SF_TALENTS, need))
+        p = json.loads(harness.preset_path("mutilate_rogue").read_text(encoding="utf-8"))["raid"]["parties"][0]["players"][0]
+        self.assertEqual(p["talentsString"], MUTILATE_TALENTS)
+        c = p["consumables"]
+        self.assertEqual((c["mhWeaponImbueId"], c["ohWeaponImbueId"]), (8928, 8985))    # Instant, Deadly
+        flags = {v["name"]: v["value"].get("const", {}).get("val") for v in p["rotation"]["valueVariables"]}
+        self.assertEqual(sd["preset_vars"], {"Use Slice and Dice": True})
+        self.assertEqual(flags["Use Slice and Dice"], "true")
+        for name in ("Use Backstab", "Use Expose Armor", "Start In Stealth"):
+            self.assertEqual(flags[name], "false", name)
+
+    def test_weapon_types_are_checked(self):
+        from scryer.modules.sim import specs
+        raw = {"label": "X", "preset": "x.json", "default_metric": "dps",
+               "pool": {"phase": 1, "max_req_level": 60, "min_quality": 2, "min_ilvl": 45}}
+        self.assertNotIn("weapon_types", specs.parse("x", raw)["pool"])
+        for bad in (["knife"], [], "dagger"):
+            raw["pool"]["weapon_types"] = bad
+            with self.assertRaisesRegex(specs.SpecError, "pool.weapon_types takes a list of axe, dagger"):
+                specs.parse("x", raw)
+
     def test_rotation_variables_are_set_by_name(self):
         req = {"raid": {"parties": [{"players": [{"rotation": {"valueVariables": [
             {"name": "A", "value": {"const": {"val": "false"}}}, {"name": "B", "value": {"currentTime": {}}}]}}]}, {}]}}
@@ -412,6 +445,7 @@ class SpecFileTest(unittest.TestCase):
         self.assertEqual({k: v for k, v in got.items() if v}, {
             "prot_paladin": [14], "ret_paladin": [14], "enh_shaman": [14], "feral_cat": [14],
             "fury_warrior": [14, 15], "sub_rogue": [14, 15], "combat_rogue": [14, 15],
+            "mutilate_rogue": [14, 15],
             "sv_hunter": [14, 16], "mm_hunter": [16]})
 
     def test_toggles(self):
@@ -794,6 +828,12 @@ class TablesTest(TempRoot):
         self.assertEqual(fits(226976, "sub_rogue"), [])        # plate
         self.assertEqual([fits(i, "combat_rogue") for i in DALREND], [[14], [15]])
         self.assertEqual(fits(BLIGHT, "combat_rogue"), [])     # two-handed
+        # Mutilate needs a dagger in each hand; the class can still hold a sword.
+        self.assertEqual(fits(FELSTRIKER, "mutilate_rogue"), [14, 15])
+        self.assertEqual([fits(i, "mutilate_rogue") for i in DALREND], [[], []])
+        self.assertEqual([self.t.slots_for(self.db.item(i), "mutilate_rogue", any_hands=True) for i in DALREND],
+                         [[14], [15]])
+        self.assertEqual(fits(BOW, "mutilate_rogue"), [16])
 
     def test_default_rules_suit_the_class(self):
         from scryer.modules.sim import api
@@ -1672,6 +1712,12 @@ class CharacterTest(TempRoot):
         self.put(_export("Rook Dane", [], cls="rogue", spec="combat", race="Human", talents=COMBAT_SS_TALENTS))
         with self.assertRaisesRegex(ValueError, "no local sim spec for combat rogue.*Venom"):
             api.character_setup("character:rook dane")
+        self.put(_export("Mir Vane", [], cls="rogue", spec="assassination", race="Human", talents=MUTILATE_TALENTS))
+        self.assertEqual(api.character_setup("character:mir vane")[:3],
+                         ("mutilate_rogue", "RaceHuman", MUTILATE_TALENTS))
+        self.put(_export("Tess Marlow", [], cls="rogue", spec="assassination", race="Human", talents=HEMO_SF_TALENTS))
+        with self.assertRaisesRegex(ValueError, "no local sim spec for assassination rogue.*Mutilate"):
+            api.character_setup("character:tess marlow")
         self.put(_export("Zul Ember", [], cls="shaman", spec="elemental", race="Troll", talents=ELEMENTAL_TALENTS))
         self.assertEqual(api.character_setup("character:zul ember")[:3],
                          ("ele_shaman", "RaceTroll", ELEMENTAL_TALENTS))
