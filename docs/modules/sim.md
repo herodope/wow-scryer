@@ -618,11 +618,16 @@ random streams, and which of those causes it is not isolated.
    a short sim (Finish iters). The best of them (Finish moves, at most two of one
    slot) and every pair of those are ranked against the set on the Batch ranking
    to the Finish Target ±, and the first row is taken when it is ahead by 0.05 %
-   and by 2 paired standard errors. It stops when none is, or after 8 changes.
+   and by 2 paired standard errors. When none is, every two pieces of an item set
+   that together switch on a bonus neither does alone are tried the same way,
+   whatever each piece is worth alone: a short sim picks the best of them (Finish
+   moves), which are ranked to ±0.1 % on every budget. It stops when none of
+   those is ahead either, or after 8 changes. The piece counts that give a bonus
+   come from the sim.
    Two swaps can gain together what neither gains alone, through a set bonus or
    hit: a climb of one slot at a time stops short of those. For `dtps` and `tmi`,
    whose rankings run to the iterations cap, the sets are scored at twice the climb
-   iterations instead.
+   iterations instead (`quick`'s set piece pairs at eight times).
 7. Rank: the climbed and finished sets (seeds that climbed to the same set share a row)
    are ranked against the starting gear (the `seed_from` set, else the
    preset's) on the Batch ranking, every set a shown row, to the budget's
@@ -665,7 +670,22 @@ nothing to change for the other five specs. From one set of climbed seeds,
 `ret_paladin` sims 978.0 DPS with it and 958.7 without, `sv_hunter` 1082.0 and 1075.2,
 `mm_hunter` 1024.2 and 1017.4. On the 13 finished sets no single item of the pool
 is ahead (`sim_upgrades`). Whole runs took 55 to 95 s for the five casters and 185 to
-335 s for the others timed, `ret_paladin` 274 s.
+335 s for the others timed, `ret_paladin` 274 s. Those runs did not try the pairs of
+set pieces.
+
+The pairs of set pieces, measured on `quick` with T0.5 on and pre-raid Horde rules,
+from one set of climbed seeds with and without them (20,000 iterations, two seeds):
+
+| Spec | DPS gained | Pairs taken on the way to the kept set |
+|---|---|---|
+| `combat_rogue` | 9.8, 10.3 | Darkmantle chest and wrist |
+| `ele_shaman` | 8.0, 7.8 | The Five Thunders head and wrist |
+| `ret_paladin` | 3.3, 3.2 | Soulforge wrist and waist |
+| `sub_rogue` | 2.8, 1.7 | Darkmantle chest and wrist, then hands and legs |
+| `mutilate_rogue` | 1.8, 1.6 | Devilsaur hands and legs |
+
+The other ten specs, and `prot_paladin` on DTPS, keep the set they had. Whole runs
+took 74 to 377 s, 3 to 36 s of it the short sims of the pairs.
 
 Objectives: `tps`, `dps`, `dtps` (ties broken by TMI), `tmi` (ties broken by
 DTPS), `dtps_min_hp:<N>` (DTPS plus 0.1 per HP below N).
@@ -998,12 +1018,12 @@ data_root, with an invented rules profile and invented characters.
   weapon pairs with weapons left out at random, that missed the best pair by more
   than 1 DPS in 6 of 2,000 cases, by 4.8 at most. It may put two copies of a
   weapon that is not unique in both hands; a character needs both.
-- The finishing pass changes two slots at a time at most, and tries only pairs of the
-  swaps that sim best alone. A set bonus that needs three or more new pieces at once
-  is reached only by a forced-set seed, and one that needs two is missed when each
-  piece alone loses: on a pre-raid `combat_rogue` set with six Darkmantle pieces,
-  Devilsaur Gauntlets and Leggings lose 15 and 11 DPS alone and gain 3.3 (0.3 %)
-  together; on a `mutilate_rogue` set with four they lose 4 each and gain 3.4.
+- The finishing pass changes two slots at a time at most. Its pairs are the swaps
+  that sim best alone, and two pieces of one set that switch on a bonus. A set bonus
+  that needs three or more new pieces at once is reached only by a forced-set seed.
+  A pair of set pieces takes each slot's best piece of that set by EP (the best two
+  for rings, trinkets and weapons), and counts only when ahead by 2 paired standard
+  errors at ±0.1 %: a smaller gain can be missed.
 - EP counts no weapon or bow damage: the main hand and ranged slots are
   screened by full sims, and `sim_job_result`'s excluded list, which is by EP,
   understates weapons.

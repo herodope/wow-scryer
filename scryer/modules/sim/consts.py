@@ -79,9 +79,13 @@ LOWER_BETTER = {"Dtps", "Tmi"}
 # finish_*: the pass over the best finish_seeds climbed sets (Optimizer.finish):
 # a short sim of every swap at finish_iters, the best finish_moves of them and
 # their pairs on the Batch ranking to finish_target, for at most FINISH_ROUNDS
-# changes per set, no more than FINISH_PER_SLOT swaps of one slot in a round.
+# changes per set, no more than FINISH_PER_SLOT swaps of one slot in a round. When
+# nothing is ahead, the best finish_moves pairs of set pieces that switch on a
+# bonus run to BONUS_TARGET: such a pair is worth a few tenths of a percent, which
+# quick's finish_target does not tell from noise.
 SCREEN_FIRST, SCREEN_KEEP = 0.2, 3
 FINISH_ROUNDS, FINISH_PER_SLOT = 8, 2
+BONUS_TARGET = 0.1
 BUDGETS = {
     "quick":    {"climb_iters": 1000, "passes": 2, "armor_cands": 4, "screen_top": 5,
                  "screen_iters": 1000, "ench_iters": 2000, "final_target": 0.1,

@@ -1592,6 +1592,79 @@ class FinishTest(TempRoot):
         self.assertEqual(opt.finish(g, vec, "ep"), g)
         self.assertEqual(opt.finish(g, vec, "ep", [other]).items[4], other.items[4])
 
+    def _set_pair(self, opt, g, vec):
+        """(set id, slots, piece ids) of a set with one bonus pair g wears none of."""
+        for sid, by_slot in self._pieces(opt, vec).items():
+            slots = [s for s in by_slot if s < 10]
+            if len(slots) > 1 and all(not it or opt.ctx.cand(it).get("setId") != sid for it in g.items):
+                return sid, slots[:2], [by_slot[s][0][0] for s in slots[:2]]
+        self.fail("no set to try")
+
+    def _pieces(self, opt, vec):
+        out = {}
+        for s in range(17):
+            for _, c in opt.best_suffix_by_id(s, vec).values():
+                if c.get("setId"):
+                    out.setdefault(c["setId"], {}).setdefault(s, []).append((c["id"], c["suffix"]))
+        return out
+
+    def _bonus_finisher(self, value, counts, metric="dps"):
+        """_finisher whose sim gives every set the bonuses `counts`, and whose
+        ranking to a coarse target has too large an error for a small gain."""
+        opt, g, vec, ran = self._finisher(value, metric)
+        run, bulk, targets = opt.ctx.run, opt.ctx.bulk, []
+
+        def with_sets(jobs, **kw):
+            r = run(jobs)
+            for j in jobs:
+                if j.get("statsOnly"):
+                    r[j["name"]]["Sets"] = [f"A Set ({n}pc)" for n in counts if n <= len(j["items"])]
+            return r
+
+        def ranked(baseline, candidates, metric, *, target, **kw):
+            r = bulk(baseline, candidates, metric)
+            targets.append(target)
+            for row in r["Rows"]:
+                row["Metrics"][metric]["DiffSe"] = 14.0 * target
+            return r
+        opt.ctx.run, opt.ctx.bulk = with_sets, ranked
+        return opt, g, vec, targets
+
+    def test_the_finish_takes_a_set_bonus_whose_pieces_lose_alone(self):
+        opt, g, vec, _ = self._finisher(lambda ids: 0.0)
+        sid, slots, pair = self._set_pair(opt, g, vec)
+        worn = {it[0] for it in g.items if it}
+        # +3.4 together, far below every other swap alone: never among the best single swaps.
+        for metric, sign in (("dps", 1), ("dtps", -1)):
+            def value(ids):
+                return 1000 + sign * (3.4 if set(pair) <= ids else 0 if ids == worn else -20 - len(ids & set(pair)))
+            opt, g, vec, targets = self._bonus_finisher(value, (2,), metric)
+            done = opt.finish(g, vec, "ep")
+            self.assertEqual({done.items[s][0] for s in slots}, set(pair), metric)
+            self.assertEqual([s for s in range(17) if done.items[s] != g.items[s]], sorted(slots), metric)
+            if metric == "dps":
+                self.assertEqual(targets[:2], [0.2, 0.1])       # the bonus pairs run finer
+        # No bonus at two pieces: the pair is not offered.
+        for counts, offered in (((2,), True), ((3,), False)):
+            opt, g, vec, _ = self._bonus_finisher(value, counts)
+            self.assertEqual(any(set(pair) <= {it[0] for it in t.items if it}
+                                 for _, t in opt.bonus_moves(g, vec)), offered, counts)
+
+    def test_bonus_pairs_count_the_pieces_worn(self):
+        opt, g, vec, _ = self._bonus_finisher(lambda ids: 0.0, (3,))
+        sid, by_slot = next((i, p) for i, p in self._pieces(opt, vec).items()
+                            if len([s for s in p if s < 10]) > 3 and i in opt.set_bonuses(vec))
+        keys = opt.set_bonuses(vec)[sid][1]
+        slots = [s for s in keys if s < 10]
+        one = g.with_slot(slots[0], keys[slots[0]][0])
+        pieces = lambda t: sum(opt.ctx.cand(it).get("setId") == sid for it in t.items if it)  # noqa: E731
+        moves = [t for _, t in opt.bonus_moves(one, vec) if pieces(t) > 1]
+        self.assertTrue(moves)
+        for t in moves:
+            self.assertEqual(pieces(t), 3)
+            self.assertEqual(t.items[slots[0]], one.items[slots[0]])
+            self.assertIsNone(opt.ctx.limits.over([it[0] for it in t.items if it]))
+
     def test_seeds_with_one_set_are_finished_once(self):
         opt, g, vec, _ = self._finisher(lambda ids: 0.0)
         low = g.copy()
