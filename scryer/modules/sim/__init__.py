@@ -138,9 +138,9 @@ def register(host):
         "a metric (dps|tps|dtps|tmi|dtps_min_hp:N) with the sim's own Batch ranking: paired Δ ± "
         "its standard error, a verdict (ahead, behind, tie, unsettled), tie group and iterations "
         "per row, the other metrics' deltas and each item's source. Runs to a Target ± (target, "
-        "percent of the mean, default 0.1; cap 40000 iterations per row); iterations alone runs "
+        "percent of the mean, default 0.1, DTPS 0.5, TMI 1; cap 40000 iterations per row); iterations alone runs "
         "that fixed count. DPS/TPS rows stop once settled (seconds); DTPS/TMI rows run together "
-        "with no early stop (about 40 s for five items). Give items (names or ids; in main_hand "
+        "with no early stop (slower; target=0.1 settles a DTPS or TMI near-tie). Give items (names or ids; in main_hand "
         "also 'one-hander + off-hand item' as one entry), top_n (best allowed under the rules "
         "profile: a full-sim screen for the spec's proc slots such as trinkets and weapons, EP "
         "otherwise), or owned=true with gear='character:<name>' to try the items in that "
@@ -174,7 +174,7 @@ def register(host):
         "placements it answers at once (about a minute); a larger search, such as the whole pool "
         "(about 3 minutes), starts a background job and returns its id: poll sim_job_status, "
         "then sim_job_result. background forces either way. Runs to a Target ± (target, percent "
-        "of the mean, default 0.1, cap 40000 iterations); iterations alone runs that count."))
+        "of the mean, default 0.1, DTPS 0.5, TMI 1; cap 40000 iterations); iterations alone runs that count."))
     def sim_upgrades(gear: str = "preset", metric: str | None = None,
                      slots: list[str] | None = None, source: str | None = None, top_n: int = 15,
                      sets: dict[str, str | bool] | None = None, spec: str | None = None,
@@ -349,7 +349,7 @@ def add_cli(sub, ctx):
 
 def _precision_args(q):
     q.add_argument("--target", type=float,
-                   help="Target ±: percent of the mean, 95 %% (default 0.1)")
+                   help="Target ±: percent of the mean, 95 %% (default 0.1; a ranking on DTPS 0.5, on TMI 1)")
     q.add_argument("--iterations", type=int,
                    help="alone: a fixed count; with --target: the cap (sim only)")
 

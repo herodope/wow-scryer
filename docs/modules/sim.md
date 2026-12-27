@@ -395,6 +395,8 @@ tools say so and how to make one.
   minute-long sim does not block other calls.
 - `sim_upgrades` ranks the next upgrades for a set (see Upgrades); a large
   search runs as a background job like `sim_optimize`'s.
+- Background jobs and the sims they start run below normal priority: they use
+  every core, and give way to a game or another program that wants it.
 - `sim_optimize` spawns `runner.py` detached, with the job id and the
   data_root on its command line, and returns a job id. The job writes
   `jobs/<id>/{args.json, state.json, log.txt, result.json}` and keeps running
@@ -418,8 +420,10 @@ differences to the baseline, so a row carries every metric's Δ.
 
 - **Target ±.** The baseline (and, when rows rank together, every row) runs
   until its 95 % interval is at most the target percent of its mean. `target`
-  sets it (default 0.1, upstream's site default); `iterations` alone sets a
-  fixed count instead.
+  sets it. The default depends on the ranked metric: 0.1 on DPS and TPS
+  (upstream's site default), 0.5 on DTPS and 1 on TMI. `iterations` alone sets
+  a fixed count for the current gear instead; rows ranked together still run on
+  until they settle.
 - **Settled.** A pair is settled once its Δ passes 3 paired standard errors
   (ahead or behind) or 3 of them fit in the tie margin, the Target ± percent of
   the lower mean (0.1 % with a count): a tie. Pairs that reach the cap
@@ -440,13 +444,29 @@ differences to the baseline, so a row carries every metric's Δ.
   told apart from that group's first row at 3 paired standard errors.
 - **Caps.** Upstream's: 40,000 iterations per lane (`BulkRankingMaxIterations`,
   lowered for very many rows), a 1,000-iteration floor, settle z 3.0
-  (`BulkRankingSettleZ`). TMI and DTPS vary so much per iteration that a 0.1 %
-  target is rarely reached: their rankings usually stop at the cap and say so.
+  (`BulkRankingSettleZ`). TMI and DTPS vary so much per iteration that at a 0.1 %
+  target their rankings run to the cap and say so. Measured on the prot preset,
+  trinket slot, six alternatives, iterations over every lane:
+
+  | Metric | Target ± | Iterations | Verdicts |
+  |---|---|---|---|
+  | DTPS | 0.1 % | 280,000 (the cap) | |
+  | DTPS | 0.5 % | 60,900 | one of six differs: a 1.5 DTPS gain (0.4 %) reads as a tie |
+  | TMI | 0.1 %, 0.5 % | 280,000 (the cap) | |
+  | TMI | 1 % | 181,300 | the same |
+
+  Pass `target=0.1` when a smaller difference decides the answer.
+- **Rows with the same values.** Two items the sim gives the same stats and no
+  effect (Darkmoon Card: Twisting Nether and Hook of the Master Angler) make
+  lanes with the same value in every metric and iteration. Lanes still the same
+  at the 1,000-iteration floor, upstream's own test for a duplicate, share one
+  run from there; each row reads as if it had run alone, and the note under the
+  table counts them. A harness built before this runs every lane.
 - **Imbues.** A dense sharpening stone or weightstone is swapped to fit each
   lane's weapon, as on the site; other imbues stay as the preset gives them.
 
 Measured on a 12-thread desktop (prot preset, trinket slot, five
-alternatives, Target ±0.1 %): TPS ranked to the baseline about 4 s (current
+alternatives, Target ±0.1 % on both metrics): TPS ranked to the baseline about 4 s (current
 gear 9,400 iterations, rows 1,000-9,400); TMI ranked together about 42 s
 (every lane at the 40,000 cap, ±0.37 % reached). The fixed method this
 replaced (two seeds × 4,000 iterations) took about 35 s for the same TMI
@@ -475,7 +495,8 @@ rules profile allows instead of one source's loot:
 - **Ranking.** Upstream's Batch ranking through `bisrun bulk`, at
   `sim_compare`'s seed, on every metric alike: the `top_n` rows (default 15)
   run together with the current gear until adjacent rows are in settled order
-  or measured to the tie margin and each meets the Target ± (default 0.1 %), or
+  or measured to the tie margin and each meets the Target ± (defaults as in
+  Ranking), or
   to the 40,000 cap; every other placement leaves once it cannot reach those
   rows (upstream's cull, h(C) paired standard errors: about 4.3 for 1,200
   placements). Each row has its Δ ± paired standard error, a verdict against the
@@ -491,7 +512,8 @@ Measured on a 12-thread desktop with a prot paladin's own gear, the whole pool
 (1,013 items, 1,238 placements): TPS 145 s (shown rows at 32,600 iterations,
 ±0.4), TMI 159-172 s (shown rows at the cap). Items from Scholomance (38
 placements), TPS: 65 s. The same rows through `sim_compare` give identical
-numbers where both run the same iterations (TMI: every row at the cap). A
+numbers where both run the same iterations (TMI: every row at the cap). Those runs
+were to Target ±0.1 %. A
 `sim_compare` TPS row ranked to the baseline can stop at 1,000-3,000
 iterations, so its Δ is only as precise as its ±: measured with fixed sims at
 seed 77, Band of the Damned reads +4.6 at 1,700 iterations (where sim_compare
@@ -647,8 +669,9 @@ random streams, and which of those causes it is not isolated.
    come from the sim.
    Two swaps can gain together what neither gains alone, through a set bonus or
    hit: a climb of one slot at a time stops short of those. For `dtps` and `tmi`,
-   whose rankings run to the iterations cap, the sets are scored at twice the climb
-   iterations instead (`quick`'s set piece pairs at eight times).
+   whose rankings run to the iterations cap, the sets are scored at a fixed count
+   instead (`quick` 2,000, `standard` 3,000, `thorough` 5,000; `quick`'s set piece
+   pairs at 8,000).
 7. Rank: the climbed and finished sets (seeds that climbed to the same set share a row)
    are ranked against the starting gear (the `seed_from` set, else the
    preset's) on the Batch ranking, every set a shown row, to the budget's

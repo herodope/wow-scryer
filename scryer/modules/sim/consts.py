@@ -82,7 +82,8 @@ LOWER_BETTER = {"Dtps", "Tmi"}
 # changes per set, no more than FINISH_PER_SLOT swaps of one slot in a round. When
 # nothing is ahead, the best finish_moves pairs of set pieces that switch on a
 # bonus run to BONUS_TARGET: such a pair is worth a few tenths of a percent, which
-# quick's finish_target does not tell from noise.
+# quick's finish_target does not tell from noise. finish_fixed: the count a DTPS or
+# TMI objective's changes are scored at instead of that ranking.
 SCREEN_FIRST, SCREEN_KEEP = 0.2, 3
 FINISH_ROUNDS, FINISH_PER_SLOT = 8, 2
 BONUS_TARGET = 0.1
@@ -90,15 +91,18 @@ BUDGETS = {
     "quick":    {"climb_iters": 1000, "passes": 2, "armor_cands": 4, "screen_top": 5,
                  "screen_iters": 1000, "ench_iters": 2000, "final_target": 0.1,
                  "weight_target": 0.1, "weight_iters": 4000, "post_ench_passes": 0,
-                 "finish_seeds": 2, "finish_moves": 14, "finish_iters": 400, "finish_target": 0.2},
+                 "finish_seeds": 2, "finish_moves": 14, "finish_iters": 400, "finish_target": 0.2,
+                 "finish_fixed": 2000},
     "standard": {"climb_iters": 1500, "passes": 3, "armor_cands": 6, "screen_top": 7,
                  "screen_iters": 1500, "ench_iters": 4000, "final_target": 0.05,
                  "weight_target": 0.05, "weight_iters": 8000, "post_ench_passes": 1,
-                 "finish_seeds": 3, "finish_moves": 18, "finish_iters": 600, "finish_target": 0.1},
+                 "finish_seeds": 3, "finish_moves": 18, "finish_iters": 600, "finish_target": 0.1,
+                 "finish_fixed": 3000},
     "thorough": {"climb_iters": 2500, "passes": 4, "armor_cands": 8, "screen_top": 10,
                  "screen_iters": 2500, "ench_iters": 4000, "final_target": 0.05,
                  "weight_target": 0.03, "weight_iters": 16000, "post_ench_passes": 1,
-                 "finish_seeds": 4, "finish_moves": 22, "finish_iters": 1000, "finish_target": 0.1},
+                 "finish_seeds": 4, "finish_moves": 22, "finish_iters": 1000, "finish_target": 0.1,
+                 "finish_fixed": 5000},
 }
 
 # Encounter presets: overrides applied to the base request's first target.
@@ -131,6 +135,9 @@ SEED_COMPARE = 77
 # its site defaults to (percent of the mean, 95 %), the paired standard errors
 # past which two rows' order is settled, and the iterations cap per lane.
 DEFAULT_TARGET = 0.1
+# The Target ± a ranking of items defaults to on the metrics that vary most per
+# iteration: at DEFAULT_TARGET every row of a DTPS or TMI ranking runs to the cap.
+RANKING_TARGETS = {"Dtps": 0.5, "Tmi": 1.0}
 SETTLE_Z = 3.0
 RANKING_CAP = 40000
 

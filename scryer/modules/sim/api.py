@@ -268,12 +268,12 @@ def rules_show(name=None):
     return f"{r.describe()}\n" + json.dumps(r.data, indent=2)
 
 
-def _precision(target, iterations):
+def _precision(target, iterations, default=DEFAULT_TARGET):
     """(target, iterations) for a run: a count alone runs fixed; otherwise Target
-    ± (default DEFAULT_TARGET) capped at the count, else at RANKING_CAP."""
+    ± (else default) capped at the count, else at RANKING_CAP."""
     if target is None and iterations:
         return None, int(iterations)
-    t = float(DEFAULT_TARGET if target is None else target)
+    t = float(default if target is None else target)
     if not t > 0:
         raise ValueError(f"target is a percent of the mean above 0, e.g. 0.1; got {target!r}")
     return t, int(iterations or RANKING_CAP)
@@ -461,7 +461,7 @@ def compare_items(gear, slot, items=None, top_n=None, metric=None, iterations=No
                   spec=None, race=None, encounter=None, targets=1, tschool=None, rules=None,
                   owned=False, target=None):
     """iterations alone: rank at that fixed count; otherwise to a Target ±
-    (target, default DEFAULT_TARGET percent)."""
+    (target, default analysis.ranking_target)."""
     spec, race, talents, prof = character_setup(gear, spec, race)
     ctx = context(spec, rules, race, talents=talents)
     g, label = load_gear(ctx, gear, prof)
@@ -494,7 +494,7 @@ def compare_items(gear, slot, items=None, top_n=None, metric=None, iterations=No
         # A character's own one-handers go beside its own off-hand items.
         offs = C.owned(prof, 15, ctx.spec)[0] if owned else None
         alts = analysis.with_off_hands(ctx, g, alts, obj, tog, offs, **enc)
-    t, its = _precision(target, iterations)
+    t, its = _precision(target, iterations, analysis.ranking_target(obj.metric))
     r = analysis.compare(ctx, g, s, alts, obj, target=t, iterations=None if t else its, keep=keep,
                          **enc)
     mu = obj.metric.upper()
@@ -560,11 +560,13 @@ def ranking_note(ri, mu, lower_better):
                f"until adjacent rows are apart by {settle} and each meets the target, or to the "
                f"cap of {ri['cap']} iterations; the verdict against the current item reads the "
                f"same rule at the full count")
+    shared = (f"{ri['shared']} row(s) with the same values as another through 1,000 iterations "
+              "share its run from there. " if ri.get("shared") else "")
     return (f"{run}. Ranked by the sim's own Batch rule (wowsims sim/core/bulk): {how}. Δ is "
             f"alternative minus current over the row's own iterations; ± is its paired standard "
             f"error (1 σ). Rows sharing a tie group are not told apart from the group's first "
             f"row. {'Lower' if lower_better else 'Higher'} {mu} is better. "
-            f"{ri['seconds']:.0f} s.")
+            f"{shared}{ri['seconds']:.0f} s.")
 
 
 # Upgrade searches with more placements than this run as a background job.
@@ -622,7 +624,8 @@ def run_upgrades(args, log=None, progress=None):
     obj = parse_objective(args.get("metric") or default_metric(ctx.spec))
     tog = ctx.toggles(args.get("sets"))
     enc = _enc(args.get("encounter"), args.get("targets") or 1, args.get("tschool"))
-    t, its = _precision(args.get("target"), args.get("iterations"))
+    t, its = _precision(args.get("target"), args.get("iterations"),
+                        analysis.ranking_target(obj.metric))
     if progress:
         progress("ranking")
     r = analysis.upgrades(ctx, g, obj, tog, slots=_upgrade_slots(args.get("slots")),
@@ -898,7 +901,7 @@ def close_calls(gear, metric=None, sets=None, n=4, iterations=None, spec=None, r
     ctx = context(spec, rules, race, talents=talents)
     g, label = load_gear(ctx, gear, prof)
     obj = parse_objective(metric or default_metric(ctx.spec))
-    t, its = _precision(target, iterations)
+    t, its = _precision(target, iterations, analysis.ranking_target(obj.metric))
     res = analysis.close_calls(ctx, g, obj, ctx.toggles(sets), n=n, target=t,
                                iterations=None if t else its)
     rows = []

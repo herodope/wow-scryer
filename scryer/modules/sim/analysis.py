@@ -2,8 +2,8 @@
 
 from . import tables
 from . import weights as W
-from .consts import (BUDGETS, DEFAULT_TARGET, ENCOUNTERS, METRICS, PAIRED, SEED_COMPARE, SEED_SCREEN,
-                     SETTLE_Z, SLOTS, SPELL_SCHOOLS)
+from .consts import (BUDGETS, DEFAULT_TARGET, ENCOUNTERS, METRICS, PAIRED, RANKING_TARGETS, SEED_COMPARE,
+                     SEED_SCREEN, SETTLE_Z, SLOTS, SPELL_SCHOOLS)
 from .optimize import _two_hand
 from .simdb import db
 
@@ -187,23 +187,30 @@ def verdict(diff, se, mean_row, mean_base, margin_pct, lower_better):
 TO_BASELINE = {"Dps", "Tps"}
 
 
+def ranking_target(metric):
+    """The Target ± (percent of the mean) a ranking of items on metric defaults to."""
+    return RANKING_TARGETS.get(metric, DEFAULT_TARGET)
+
+
 def ranking_info(r, to_baseline=True):
     """What a bulk ranking ran to: target or count, the baseline's iterations and
     the ± it reached (the widest ± of the lanes that finish on the target), the
     cap, the wall time and whether rows ranked against the baseline one by one."""
     return {"target": r.get("TargetErrorPct"), "count": r.get("Iterations"),
             "observed": r.get("ObservedErrorPct"), "cap": r["MaxIterations"],
+            "shared": sum(1 for x in r["Rows"] if x.get("SameAs")),
             "base_iterations": r["Baseline"]["Iterations"], "seconds": r["Seconds"],
             "seed": r["Seed"], "to_baseline": to_baseline}
 
 
-def compare(ctx, gear, slot, alts, objective, target=DEFAULT_TARGET, iterations=None,
+def compare(ctx, gear, slot, alts, objective, target=None, iterations=None,
             seed=SEED_COMPARE, keep=None, **enc):
     """Swap each alternative (placed) into slot and rank it against the current gear
     on upstream's Batch ranking at common seeds. keep: only the best that many rows
     are returned.
 
-    target: Target ± in percent of the mean; iterations instead: a fixed count.
+    target: Target ± in percent of the mean (default ranking_target); iterations
+    instead: a fixed count.
     DPS and TPS rank to the baseline (rank_to_baseline): the current gear runs
     until its 95 % ± is at most the target, and each row leaves once its Δ is
     clear or measured to the tie margin. DTPS and TMI rank every row together
@@ -213,8 +220,7 @@ def compare(ctx, gear, slot, alts, objective, target=DEFAULT_TARGET, iterations=
     A row's delta is its mean paired difference over its own iterations and its
     noise the paired standard error of that mean (1 σ).
     """
-    if iterations:
-        target = None
+    target = None if iterations else target or ranking_target(objective.metric)
     skipped, named = [], {}
 
     def skip(alt, why):
@@ -322,7 +328,7 @@ def upgrade_candidates(ctx, gear, tog, slots=None, source=None, ep_vec=None):
     return sets, len(best)
 
 
-def upgrades(ctx, gear, objective, tog, slots=None, source=None, top_n=15, target=DEFAULT_TARGET,
+def upgrades(ctx, gear, objective, tog, slots=None, source=None, top_n=15, target=None,
              iterations=None, seed=SEED_COMPARE, on_progress=None, log=None, **enc):
     """Rank every single-change upgrade with the worn gear as the baseline on
     upstream's Batch ranking at common seeds, every metric alike: the top_n rows
@@ -332,9 +338,8 @@ def upgrades(ctx, gear, objective, tog, slots=None, source=None, top_n=15, targe
     Returns compare()'s shape plus the counts, rows best first, every row with
     its slot and the item it replaces."""
     log = log or (lambda m: None)
-    if iterations:
-        target = None
     m = objective.metric
+    target = None if iterations else target or ranking_target(m)
 
     def vec():
         q = BUDGETS["quick"]
@@ -380,7 +385,7 @@ def upgrades(ctx, gear, objective, tog, slots=None, source=None, top_n=15, targe
             "dropped": r.get("Dropped", 0), "ranking": ranking_info(r, False)}
 
 
-def close_calls(ctx, gear, objective, tog, slots=None, n=4, target=DEFAULT_TARGET,
+def close_calls(ctx, gear, objective, tog, slots=None, n=4, target=None,
                 iterations=None, **enc):
     """Per slot (default: the spec's close_call_slots), the best alternatives and
     how far behind the current item they are."""

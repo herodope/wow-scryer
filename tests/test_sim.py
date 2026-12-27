@@ -10,8 +10,10 @@ the temporary folder. Characters, GUIDs and rules profiles are invented.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -64,6 +66,8 @@ STAFF = 13161            # Trindlehaven Staff
 ACA = 272437            # Adaptive Combat Assistant: not unique, limit category 707
 WEAKNESS = 272438       # Weakness Analyzer: limit category 707
 HOTS = 13164            # Heart of the Scale: unique
+TWISTING_NETHER = 19290 # Darkmoon Card: Twisting Nether
+MASTER_ANGLER = 19979   # Hook of the Master Angler
 SIGNET = 275968         # Initiate's Signet of Ferocity: limit category 710
 FURY_VISOR = 20521      # warrior Sunken Temple quest reward
 BAND = 284716           # Band of the Better Half
@@ -154,11 +158,18 @@ class RankingRuleTest(unittest.TestCase):
         self.assertEqual(verdict(0.05, 0.1, 14.5, 14.45, 0.1, True), "unsettled")
 
     def test_precision_choice(self):
+        from scryer.modules.sim.analysis import ranking_target
         from scryer.modules.sim.api import _precision
         from scryer.modules.sim.consts import DEFAULT_TARGET, RANKING_CAP
         self.assertEqual(_precision(None, 2000), (None, 2000))          # a count alone: fixed
         self.assertEqual(_precision(None, None), (DEFAULT_TARGET, RANKING_CAP))
         self.assertEqual(_precision(0.5, 8000), (0.5, 8000))            # target, capped
+        # A ranking's default depends on its metric; a given target or count wins.
+        for metric, t in (("Dps", 0.1), ("Tps", 0.1), ("Dtps", 0.5), ("Tmi", 1.0)):
+            self.assertEqual(ranking_target(metric), t)
+            self.assertEqual(_precision(None, None, ranking_target(metric)), (t, RANKING_CAP))
+        self.assertEqual(_precision(0.1, None, 1.0), (0.1, RANKING_CAP))
+        self.assertEqual(_precision(None, 2000, 1.0), (None, 2000))
         with self.assertRaises(ValueError):
             _precision(0, None)
 
@@ -722,6 +733,17 @@ class RunnerTest(TempRoot):
         self.assertIn(st["spawned_by"], ("breakaway", "wmi"))
         self.assertTrue((self.p.jobs / jid / "log.txt").is_file())
 
+    @unittest.skipUnless(os.name == "nt", "Windows priority classes")
+    def test_a_job_and_its_sims_run_below_normal_priority(self):
+        show = ("import ctypes; k = ctypes.WinDLL('kernel32'); k.GetCurrentProcess.restype = ctypes.c_void_p; "
+                "k.GetPriorityClass.argtypes = [ctypes.c_void_p]; print(k.GetPriorityClass(k.GetCurrentProcess()))")
+        code = ("import subprocess, sys; from scryer.modules.sim import runner; runner.lower_priority(); "
+                "print(subprocess.run([sys.executable, '-c', sys.argv[1]], capture_output=True, text=True, "
+                "creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip())")
+        r = subprocess.run([sys.executable, "-c", code, show], capture_output=True, text=True,
+                           cwd=Path(__file__).resolve().parents[1])
+        self.assertEqual(r.stdout.strip(), str(0x4000), r.stderr)
+
     def test_an_upgrades_job_reads_back(self):
         from scryer.modules.sim import api
         d = self.p.jobs / "20260101-000000-upgrades-abcd"
@@ -1150,6 +1172,23 @@ class HarnessTest(TempRoot):
             self.assertAlmostEqual(h["Metrics"][m]["Diff"],
                                    h["Metrics"][m]["Mean"] - b["Metrics"][m]["Mean"], places=6)
             self.assertGreater(h["Metrics"][m]["DiffSe"], 0)
+
+    def test_bulk_rows_with_the_same_values_share_a_run(self):
+        # Neither trinket gives a stat or an effect in the sim.
+        item = lambda iid: lambda g: g.with_slot(12, (iid, 0)).job(str(iid))  # noqa: E731
+        kw = dict(targetErrorPct=0.8, metric="PrecisionMetricDtps", rankToBaseline=False)
+        r, _ = self._bulk([item(TWISTING_NETHER), item(MASTER_ANGLER), item(HOTS)], **kw)
+        rows = {x["Name"]: x for x in r["Rows"]}
+        a, b = rows[str(TWISTING_NETHER)], rows[str(MASTER_ANGLER)]
+        self.assertEqual((a.get("SameAs"), b.get("SameAs")), (None, str(TWISTING_NETHER)))
+        self.assertNotIn("SameAs", rows[str(HOTS)])
+        self.assertEqual((a["Metrics"], a["Iterations"]), (b["Metrics"], b["Iterations"]))
+        self.assertGreater(a["Iterations"], 1000)
+        # The shared row reads as when it runs alone.
+        alone, _ = self._bulk([item(MASTER_ANGLER), item(HOTS)], **kw)
+        c = next(x for x in alone["Rows"] if x["Name"] == str(MASTER_ANGLER))
+        self.assertEqual(c["Iterations"], b["Iterations"])
+        self.assertEqual(c["Metrics"], b["Metrics"])
 
     def test_bulk_skips_a_candidate_that_cannot_build(self):
         bad = lambda g: {**g.job("bad"), "race": "RaceNope"}

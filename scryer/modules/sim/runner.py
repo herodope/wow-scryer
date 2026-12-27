@@ -1,12 +1,14 @@
 """Run one background sim job: python <this file> <job id> --data-root <folder>.
 
-Spawned detached by jobs.start(); not meant to be run by hand except to re-run
-a job folder. Run as a script, it puts the Scryer checkout on sys.path. Reads
-<data_root>/sim/jobs/<id>/args.json, logs to log.txt (its stdout), writes
-state.json as it goes and result.json at the end.
+Runs below normal priority, and so do the sims it starts: they use every core
+but give way to other programs. Spawned detached by jobs.start(); not meant to
+be run by hand except to re-run a job folder. Run as a script, it puts the
+Scryer checkout on sys.path. Reads <data_root>/sim/jobs/<id>/args.json, logs to
+log.txt (its stdout), writes state.json as it goes and result.json at the end.
 """
 import argparse
 import json
+import os
 import sys
 import time
 import traceback
@@ -22,6 +24,19 @@ if not __package__:
 from scryer.modules.sim import api, jobs, paths  # noqa: E402
 
 
+def lower_priority() -> None:
+    """Put this process below normal priority; the processes it starts inherit it."""
+    if os.name != "nt":
+        os.nice(5)
+        return
+    import ctypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.GetCurrentProcess.restype = ctypes.c_void_p       # a pseudo handle, -1: cut to 32 bits it is refused
+    k.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    if not k.SetPriorityClass(k.GetCurrentProcess(), 0x4000):       # BELOW_NORMAL_PRIORITY_CLASS
+        print(f"priority not lowered: Windows error {ctypes.get_last_error()}", flush=True)
+
+
 def main(job_id: str, data_root: Path) -> None:
     p = paths.use(data_root)
     d = p.jobs / job_id
@@ -29,6 +44,8 @@ def main(job_id: str, data_root: Path) -> None:
     paths.use(data_root, args.get("client"))
     # Started detached (possibly through WMI): no console, no inherited handles.
     sys.stdout = sys.stderr = open(d / "log.txt", "a", encoding="utf-8", buffering=1)
+
+    lower_priority()
 
     def log(msg):
         print(f"{datetime.now():%H:%M:%S} {msg}", flush=True)

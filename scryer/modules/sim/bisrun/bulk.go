@@ -16,6 +16,10 @@ package main
 // rows (0: every candidate) run together until their adjacent pairs settle. Every lane stops at the cap,
 // BulkRankingMaxIterations (40,000) or lower for many rows.
 //
+// Lanes with the same value in every metric and iteration through the result floor (1,000), upstream's test for a
+// duplicate, run once from there: one lane is simmed on and its blocks count for each of them, so every row reads as if
+// it had run alone. Two items the sim gives the same stats and no effect make such lanes.
+//
 // stdout: JSON lines {"Progress": {...}} while it runs, then one {"Result": {...}}.
 //
 // As in the site's Batch, a Dense sharpening stone or weightstone becomes the one each lane's weapon takes (fitStones).
@@ -25,6 +29,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -61,6 +66,7 @@ type LaneOut struct {
 	TieGroup   int32                  `json:",omitempty"` // as BulkGearResult.tie_group; rows only
 	Metrics    map[string]*MetricStat // Dps, Hps, Tps, Dtps, Tmi
 	Cod        float64                // chance of death over the lane's iterations
+	SameAs     string                 `json:",omitempty"` // the job whose lane this one shared from the result floor on
 	Final      []float64
 	Gear       []float64
 	Sets       []string
@@ -107,10 +113,18 @@ type laneAcc struct {
 	sums   [5]rounds.Sums
 	diff   [5]rounds.Sums
 	codSum float64 // chance of death × iterations, per block
+	hash   uint64  // FNV-1a over every value's bits, in order
+}
+
+// Whether two lanes had the same values so far.
+func (a *laneAcc) same(b *laneAcc) bool {
+	return a.hash == b.hash && a.sums == b.sums
 }
 
 // rankRule hands each round to the ranking session and keeps every metric per lane.
 type rankRule struct {
+	live      []int32 // the lanes the session still ranks, ascending
+	host      []int32 // by lane: the lane whose blocks it takes, itself unless it is a duplicate
 	session   string
 	metricIdx int
 	acc       []laneAcc
@@ -123,20 +137,35 @@ func (r *rankRule) Extract(_ int32, result *proto.RaidSimResult) laneBlock {
 	return laneBlock{values: rounds.MetricValuesOf(result), cod: result.RaidMetrics.Parties[0].Players[0].ChanceOfDeath}
 }
 
-func (r *rankRule) Decide(round int32, live []int32, blocks []laneBlock) rounds.Decision {
-	if len(live) == 0 || live[0] != 0 {
-		r.err = &proto.ErrorOutcome{Message: fmt.Sprintf("round %d has no baseline block; lanes %v", round, live)}
-		return rounds.Decision{Leave: live, End: true}
+func newRankRule(session string, metric proto.PrecisionMetric, lanes int) *rankRule {
+	r := &rankRule{session: session, metricIdx: rounds.MetricIndex(metric), acc: make([]laneAcc, lanes)}
+	for lane := range int32(lanes) {
+		r.live, r.host = append(r.live, lane), append(r.host, lane)
+	}
+	return r
+}
+
+// running: the lanes that were simmed, which host every live lane.
+func (r *rankRule) Decide(round int32, running []int32, blocks []laneBlock) rounds.Decision {
+	if len(running) == 0 || running[0] != 0 {
+		r.err = &proto.ErrorOutcome{Message: fmt.Sprintf("round %d has no baseline block; lanes %v", round, running)}
+		return rounds.Decision{Leave: running, End: true}
 	}
 	base := blocks[0].values
 	req := &proto.BulkRankingDecideRequest{Session: r.session, Round: round}
-	for i, lane := range live {
+	for _, lane := range r.live {
+		i, ok := slices.BinarySearch(running, r.host[lane])
+		if !ok {
+			r.err = &proto.ErrorOutcome{Message: fmt.Sprintf("round %d has no block for lane %d", round, lane)}
+			return rounds.Decision{Leave: running, End: true}
+		}
 		b := blocks[i]
 		a := &r.acc[lane]
 		n := len(b.values[0])
 		for k := range metricNames {
 			for _, v := range b.values[k] {
 				a.sums[k].Add(v)
+				a.hash = (a.hash ^ math.Float64bits(v)) * 1099511628211
 			}
 			if lane > 0 {
 				a.diff[k].AddDifferences(b.values[k], base[k])
@@ -148,13 +177,39 @@ func (r *rankRule) Decide(round int32, live []int32, blocks []laneBlock) rounds.
 	res := bulk.BulkRankingDecide(req)
 	if res.Error != nil {
 		r.err = res.Error
-		return rounds.Decision{Leave: live, End: true}
+		return rounds.Decision{Leave: running, End: true}
 	}
 	r.last = res
 	if res.End {
 		r.result = res.Result
 	}
-	return rounds.Decision{Leave: res.Leave, End: res.End, ProjectedIterations: res.ProjectedIterations}
+	r.live = slices.DeleteFunc(r.live, func(lane int32) bool { return slices.Contains(res.Leave, lane) })
+	if r.acc[0].sums[0].N == rounds.FloorIterations {
+		r.shareDuplicates()
+	}
+	hosts := make(map[int32]bool, len(r.live))
+	for _, lane := range r.live {
+		hosts[r.host[lane]] = true
+	}
+	var leave []int32
+	for _, lane := range running {
+		if !hosts[lane] {
+			leave = append(leave, lane)
+		}
+	}
+	return rounds.Decision{Leave: leave, End: res.End, ProjectedIterations: res.ProjectedIterations}
+}
+
+// Gives each live lane with the same values as an earlier one that lane's blocks.
+func (r *rankRule) shareDuplicates() {
+	for i, lane := range r.live {
+		for _, first := range r.live[:i] {
+			if r.host[first] == first && r.acc[lane].same(&r.acc[first]) {
+				r.host[lane] = first
+				break
+			}
+		}
+	}
 }
 
 func (r *rankRule) lane(lane int32, name string, o *Out, base bool) *LaneOut {
@@ -270,7 +325,7 @@ func runBulk(workers int, emit func(any)) (out *BulkOut) {
 	defer bulk.BulkRankingClose(&proto.BulkRankingCloseRequest{Session: session})
 	out.MaxIterations = opened.MaxIterations
 
-	rule := &rankRule{session: session, metricIdx: rounds.MetricIndex(metric), acc: make([]laneAcc, len(lanes))}
+	rule := newRankRule(session, metric, len(lanes))
 	var lastEmit time.Time
 	onProgress := func(p rounds.Progress) {
 		if time.Since(lastEmit) < time.Second && p.LanesDone < p.Lanes {
@@ -315,6 +370,9 @@ func runBulk(workers int, emit func(any)) (out *BulkOut) {
 		lane := row.CandidateIndex
 		lo := rule.lane(lane, names[lane], laneOuts[lane], false)
 		lo.TieGroup = row.TieGroup
+		if host := rule.host[lane]; host != lane {
+			lo.SameAs = names[host]
+		}
 		// The ranked metric's row as upstream's ranking reads it.
 		m := lo.Metrics[metricNames[rule.metricIdx]]
 		m.Diff, m.DiffSe = row.PairedDiffToBaseline, row.PairedErrorToBaseline

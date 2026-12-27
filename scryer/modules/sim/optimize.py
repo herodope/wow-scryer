@@ -710,7 +710,7 @@ class Optimizer:
         m = self.obj.metric
         target = target or self.b["finish_target"]
         if m in LOWER_BETTER:
-            iters = round(2 * self.b["climb_iters"] * (self.b["finish_target"] / target) ** 2)
+            iters = round(self.b["finish_fixed"] * (self.b["finish_target"] / target) ** 2)
             r = self.sim({"b": g, **sets}, iters, SEED_FINISH)
             base = self.obj.score(r["b"])
             name = max(sets, key=lambda n: self.obj.score(r[n]))

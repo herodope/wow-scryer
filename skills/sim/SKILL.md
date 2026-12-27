@@ -227,11 +227,12 @@ see what the rules cost.
 7. **Comparisons use common random numbers** and the sim's own Batch ranking.
    On DPS and TPS each row runs until its Δ to the current item is clear (3
    paired standard errors) or measured to the tie margin (the Target ±,
-   default 0.1 % of the mean); a row clearly behind stops at about 1,000
+   default 0.1 % of the mean on DPS and TPS, 0.5 % on DTPS, 1 % on TMI); a row clearly behind stops at about 1,000
    iterations, so its Δ is only as precise as its ±. On DTPS and TMI every row
-   runs with no early stop, usually to the 40,000-iteration cap (about 40 s for
-   five items); the output says when the target was not reached. `target=`
-   loosens or tightens it; `iterations=` alone runs a fixed count.
+   runs with no early stop, so a DTPS difference under about 0.5 % reads as a tie:
+   pass `target=0.1` when one decides the answer (every row then runs to the
+   40,000-iteration cap, about 40 s for five items). The output says when the
+   target was not reached. `iterations=` alone runs a fixed count.
 8. **Objectives and toggles are structured arguments**, never matched by
    substring (`'t05' in 'Tmi_not05'` is True).
 9. **Soulforge items have several ilvl variants** (`soulforge_gauntlets_ilvl55`
