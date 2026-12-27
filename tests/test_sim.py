@@ -37,6 +37,8 @@ MIND_FLAY_TALENTS = "00530200103-3-50042201251312051"
 FURY_TALENTS = "30303213102-050530035122100231"
 FURY_2H_TALENTS = "30303213032-050500350122110231"
 ARMS_TALENTS = "30303213132215201-05050005012-1"
+SHIELD_SLAM_TALENTS = "04-05050005-050530120301021351"
+SHIELD_SLAM_OFFENSIVE_TALENTS = "103-0505000500-050032120331021351"
 DEATH_MARK_TALENTS = "005320012-320002-025210231321101151"
 VENOM_TALENTS = "00530320241001-320013220201232115"
 COMBAT_SS_TALENTS = "00530320201-3200132202012321551"
@@ -304,6 +306,33 @@ class SpecFileTest(unittest.TestCase):
             self.assertEqual(arms[k], fury[k], k)
         self.assertNotEqual(arms["rotation"], fury["rotation"])
 
+    def test_protection_warrior_needs_shield_slam(self):
+        from scryer.modules.sim.characters import has_talent
+        specs = harness.load_specs()
+        sd = specs["prot_warrior"]
+        self.assertEqual((sd["pool"]["main_hand"], sd["pool"]["off_hand"]), (["one_hand"], ["shield"]))
+        self.assertTrue({3, 14, 15} <= set(sd["screen_slots"]))         # a cloak's proc counts for a tank
+        self.assertEqual(sd["default_metric"], "tps")
+        self.assertEqual(sd["weights"]["unit"], {"Tps": 0, "Dps": 0, "Tmi": 2})     # Strength, Stamina
+        # Both of upstream's tank builds have the talent; no damage build does.
+        need = sd["character"]["talent"]
+        for tank in (SHIELD_SLAM_TALENTS, SHIELD_SLAM_OFFENSIVE_TALENTS):
+            self.assertTrue(has_talent(tank, need))
+        for other in (FURY_TALENTS, FURY_2H_TALENTS, ARMS_TALENTS):
+            self.assertFalse(has_talent(other, need))
+        # The set toggle holds a full set for each kind of objective, with no piece in both.
+        tank, dps = (sd["toggles"]["t05"]["on_pieces"][k] for k in ("tank", "dps"))
+        self.assertEqual((len(tank), len(dps), set(tank) & set(dps)), (8, 8, set()))
+        self.assertEqual(dps, specs["arms_warrior"]["toggles"]["t05"]["on_pieces"]["dps"])
+        # The same fight and tank healing as the other tank spec.
+        war, pal = (json.loads(harness.preset_path(k).read_text(encoding="utf-8")) for k in ("prot_warrior", "prot_paladin"))
+        self.assertEqual(war["encounter"], pal["encounter"])
+        self.assertEqual(war["raid"]["tanks"], pal["raid"]["tanks"])
+        w, p = (x["raid"]["parties"][0]["players"][0] for x in (war, pal))
+        self.assertEqual(w["talentsString"], SHIELD_SLAM_TALENTS)
+        for k in ("healingModel", "inFrontOfTarget"):
+            self.assertEqual(w[k], p[k], k)
+
     def test_subtlety_wields_a_weapon_in_each_hand(self):
         from scryer.modules.sim.characters import has_talent
         sd = harness.load_specs()["sub_rogue"]
@@ -505,7 +534,7 @@ class SpecFileTest(unittest.TestCase):
         got = {k: sd["weights"]["weapons"] for k, sd in harness.load_specs().items()}
         self.assertEqual({k: v for k, v in got.items() if v}, {
             "prot_paladin": [14], "ret_paladin": [14], "enh_shaman": [14], "feral_cat": [14],
-            "fury_2h_warrior": [14], "arms_warrior": [14],
+            "fury_2h_warrior": [14], "arms_warrior": [14], "prot_warrior": [14],
             "fury_warrior": [14, 15], "sub_rogue": [14, 15], "combat_rogue": [14, 15],
             "mutilate_rogue": [14, 15],
             "sv_hunter": [14, 16], "mm_hunter": [16]})
@@ -888,6 +917,9 @@ class TablesTest(TempRoot):
         self.assertEqual(fits(BLIGHT, "fury_2h_warrior"), [14])
         self.assertEqual([fits(i, "fury_2h_warrior") for i in (*DALREND, FLURRY_AXE, SHIELD)], [[], [], [], []])
         self.assertEqual([fits(i, "arms_warrior") for i in (BLIGHT, FLURRY_AXE, SHIELD)], [[14], [], []])
+        # The class can dual wield; the tank spec holds a shield.
+        self.assertEqual([fits(i, "prot_warrior") for i in (FLURRY_AXE, *DALREND, SHIELD, BLIGHT)],
+                         [[14], [14], [], [15], []])
         self.assertEqual([fits(i, "sub_rogue") for i in DALREND], [[14], [15]])
         self.assertEqual(fits(BLIGHT, "sub_rogue"), [])        # two-handed
         self.assertEqual(fits(226976, "sub_rogue"), [])        # plate
@@ -1849,6 +1881,14 @@ class CharacterTest(TempRoot):
                          talents=ARMS_TALENTS.replace("5201-", "5200-")))
         with self.assertRaisesRegex(ValueError, "no local sim spec for arms warrior.*Mortal Strike"):
             api.character_setup("character:wyn torrel")
+        for name, talents in (("Gerta Voss", SHIELD_SLAM_TALENTS), ("Tomas Reyk", SHIELD_SLAM_OFFENSIVE_TALENTS)):
+            self.put(_export(name, [], cls="warrior", spec="protection", race="Orc", talents=talents))
+            self.assertEqual(api.character_setup(f"character:{name.lower()}")[:3],
+                             ("prot_warrior", "RaceOrc", talents))
+        self.put(_export("Lene Harrow", [], cls="warrior", spec="protection", race="Orc",
+                         talents=SHIELD_SLAM_TALENTS[:-1] + "0"))
+        with self.assertRaisesRegex(ValueError, "no local sim spec for protection warrior.*Shield Slam"):
+            api.character_setup("character:lene harrow")
         self.put(_export("Nix Shade", [], cls="rogue", spec="subtlety", race="Undead", talents=DEATH_MARK_TALENTS))
         self.assertEqual(api.character_setup("character:nix shade")[:3],
                          ("sub_rogue", "RaceUndead", DEATH_MARK_TALENTS))
@@ -1897,10 +1937,10 @@ class CharacterTest(TempRoot):
 
     def test_unsupported_class_and_spec(self):
         from scryer.modules.sim import api
-        self.put(_export("Ada Quill", [], cls="warrior", spec="protection", race="Orc"))
-        with self.assertRaisesRegex(ValueError, "no local sim spec for protection warrior"):
+        self.put(_export("Ada Quill", [], cls="priest", spec="holy", race="Undead"))
+        with self.assertRaisesRegex(ValueError, "no local sim spec for holy priest"):
             api.character_setup("character:ada quill")
-        with self.assertRaisesRegex(ValueError, "is a warrior; spec prot_paladin sims a paladin"):
+        with self.assertRaisesRegex(ValueError, "is a priest; spec prot_paladin sims a paladin"):
             api.character_setup("character:ada quill", spec="prot_paladin")
 
     def test_owned_items_fit_the_slot(self):

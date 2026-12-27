@@ -238,7 +238,12 @@ Hamstring on, Recklessness and the book ranks off) the expansion is
 stone, with `bis_fury_2h.gear.json` and `fury_2h.apl.json` over it; for a two-hander
 the same default toggles expand to `fury_2h.apl.json` unchanged.
 `config/presets/arms_warrior.siml` does the same for the "Arms" build, with
-`bis_arms.gear.json` and `arms.apl.json`, also unchanged by the default toggles. The
+`bis_arms.gear.json` and `arms.apl.json`, also unchanged by the default toggles.
+`config/presets/prot_warrior.siml` restates the "BiS - Balanced" build of the tank spec
+(`ui/specs/warrior/protection/presets.ts`, `spec.ts`), the gear, talents and consumables
+the site starts a Protection warrior in, with `bis_balanced.gear.json` and
+`default.apl.json`, which has no toggles. The site starts its tanks on Umbrinoth; both tank
+presets take the Raid Target instead, with upstream's healing model for it. The
 rogue is the same case
 (`ui/specs/rogue/dps/presets.ts`, `spec.ts`): `config/presets/sub_rogue.siml`
 restates upstream's "Subtlety Death Mark" build, with upstream's `hemo.gear.json`
@@ -279,6 +284,7 @@ scryer sim preset enh_shaman.siml > enh_shaman.json
 scryer sim preset fury_warrior.siml ui/specs/warrior/dps/gear_sets/bis_fury.gear.json ui/specs/warrior/dps/apls/fury.apl.json > fury_warrior.json
 scryer sim preset fury_2h_warrior.siml ui/specs/warrior/dps/gear_sets/bis_fury_2h.gear.json ui/specs/warrior/dps/apls/fury_2h.apl.json > fury_2h_warrior.json
 scryer sim preset arms_warrior.siml ui/specs/warrior/dps/gear_sets/bis_arms.gear.json ui/specs/warrior/dps/apls/arms.apl.json > arms_warrior.json
+scryer sim preset prot_warrior.siml ui/specs/warrior/protection/gear_sets/bis_balanced.gear.json ui/specs/warrior/protection/apls/default.apl.json > prot_warrior.json
 scryer sim preset sub_rogue.siml ui/specs/rogue/dps/gear_sets/hemo/hemo.gear.json ui/specs/rogue/dps/apls/default.apl.json > sub_rogue.json
 scryer sim preset combat_rogue.siml ui/specs/rogue/dps/gear_sets/sinister/sinister_ar.gear.json ui/specs/rogue/dps/apls/default.apl.json --var "Use Slice and Dice=true" > combat_rogue.json
 scryer sim preset mutilate_rogue.siml ui/specs/rogue/dps/gear_sets/muti/muti.gear.json ui/specs/rogue/dps/apls/default.apl.json --var "Use Slice and Dice=true" > mutilate_rogue.json
@@ -345,6 +351,7 @@ and not plate only for a class without plate); `sim_compare` and `close-calls` d
 | `fury_warrior` | `fury_warrior.siml` + upstream's `bis_fury.gear.json` and `fury.apl.json` (Bloodthirst, dual wield) | a one-hander in each hand | `warrior_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Heroism, the damage pieces), on |
 | `fury_2h_warrior` | `fury_2h_warrior.siml` + upstream's `bis_fury_2h.gear.json` and `fury_2h.apl.json` (Bloodthirst, two-hander) | two-hander | `warrior_v1` | `dps` | trinkets, two-hander, ranged | `t05` (Heroism, the damage pieces), on |
 | `arms_warrior` | `arms_warrior.siml` + upstream's `bis_arms.gear.json` and `arms.apl.json` (Mortal Strike, Slam) | two-hander | `warrior_v1` | `dps` | trinkets, two-hander, ranged | `t05` (Heroism, the damage pieces), on |
+| `prot_warrior` | `prot_warrior.siml` + upstream's `bis_balanced.gear.json` and `default.apl.json` (Shield Slam, Balanced) | one-hander and shield | `warrior_v1` | `tps` | back, trinkets, main hand, shield, ranged | `t05` (Heroism: the tank pieces for `dtps` and `tmi`, the damage pieces for `tps` and `dps`), on |
 | `sub_rogue` | `sub_rogue.siml` + upstream's `hemo.gear.json` and `default.apl.json` (Hemorrhage, Death Mark) | a one-hander in each hand | `rogue_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Darkmantle), on |
 | `combat_rogue` | `combat_rogue.siml` + upstream's `sinister_ar.gear.json` and `default.apl.json`, Slice and Dice on (Sinister Strike, Venom) | a one-hander in each hand | `rogue_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Darkmantle), on |
 | `mutilate_rogue` | `mutilate_rogue.siml` + upstream's `muti.gear.json` and `default.apl.json`, Slice and Dice on (Mutilate, Venom) | a dagger in each hand | `rogue_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Darkmantle), on |
@@ -745,8 +752,8 @@ when the class uses its weapon type, two-handed only where the class can, an
 off-hand weapon only for a dual-wield spec (shields and held items aside); a
 ranged item by ranged weapon type; armor up to the class's heaviest type, so
 an item the sim's db gives no armor type fits every class. Items with a class
-allowlist fit only those classes. The spec file's hands narrow this: prot
-fills a one-hander and a shield, ret, the hunters, `fury_2h_warrior` and
+allowlist fit only those classes. The spec file's hands narrow this: the two
+tank specs fill a one-hander and a shield, ret, the hunters, `fury_2h_warrior` and
 `arms_warrior` a two-hander, so polearms are in their pools, and `fury_warrior` and the rogue a
 one-hander in each hand. `weapon_types`
 narrows it further: `mutilate_rogue` takes daggers only, because Mutilate cannot be
@@ -837,7 +844,7 @@ stamp.
 - The preset boss deals no magic damage; `tschool` models magic melee.
 - **TMI counts healing.** A tank's TMI windows take the health healed (the
   player's healing model and regen) from the damage taken, so TMI and the
-  chance of death depend on the preset's `healingModel`: prot's is 550 HPS
+  chance of death depend on the preset's `healingModel`: both tank presets' is 550 HPS
   against the Raid Target. Overhealing and raises of maximum health stay out.
 - **Health per Stamina is 15** beyond the first 20 points, which give 1 each.
 - The `trash62` encounter overrides the Raid Target's level, minimum damage,
@@ -858,10 +865,10 @@ data_root, with an invented rules profile and invented characters.
 
 ## Limits
 
-- Eighteen specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
+- Nineteen specs are configured (`prot_paladin`, `ret_paladin`, `sv_hunter`,
   `mm_hunter`, `aff_warlock`, `shadow_priest`, `enh_shaman`, `fury_warrior`,
-  `fury_2h_warrior`, `arms_warrior`, `sub_rogue`, `combat_rogue`, `mutilate_rogue`,
-  `ele_shaman`, `balance_druid`, `feral_cat`, `arcane_mage`, `arcane_fire_mage`).
+  `fury_2h_warrior`, `arms_warrior`, `prot_warrior`, `sub_rogue`, `combat_rogue`,
+  `mutilate_rogue`, `ele_shaman`, `balance_druid`, `feral_cat`, `arcane_mage`, `arcane_fire_mage`).
   Others need a preset JSON (`scryer sim preset`) and a spec file in `config/specs/`.
 - A one-slot swap does not move between a two-hander and a one-hander with an
   off hand: placing a two-hander beside an off-hand item, or an off-hand item
@@ -926,7 +933,7 @@ data_root, with an invented rules profile and invented characters.
   each difference is not isolated.
 - `fury_warrior` sims upstream's dual-wield Fury build only (18/33/0: Bloodthirst,
   Whirlwind and Heroic Strike, with Rend, Overpower and Spearing Strike from
-  Battle Stance). Protection has no preset. A Fury character
+  Battle Stance). A Fury character
   without Dual Wield Specialization is not matched to the spec: the two-hander
   talents sim 1077 DPS on it against 1185. One with Two-Handed Weapon Specialization is
   matched to `fury_2h_warrior`, one with neither to no spec; `spec="fury_warrior"` then
@@ -971,6 +978,29 @@ data_root, with an invented rules profile and invented characters.
   is higher (2.10 against 1.57); the site measured that set with other talents. Whether
   that is the whole difference is not measured. The site's pre-raid hit EP (5.03) is its
   value below the cap.
+- `prot_warrior` sims upstream's rotation for a one-hander and a shield (Shield Slam,
+  Revenge, Concussion Blow, Heroic Strike) on its "Balanced" build (4/15/32). A Protection
+  character with Shield Slam is matched to it and simmed on its own talents; without the
+  talent the preset gear sims 1748 TPS against 2116, and such a character is not matched.
+  `spec="prot_warrior"` then sims its gear on the preset's talents.
+- Upstream's "Offensive" build has the same rotation and no preset here. On the Balanced
+  preset gear its talents sim 2189 TPS and 426 DTPS against 2116 and 390; on its own gear
+  2336 TPS and 437 DTPS.
+- `prot_warrior`'s hit stops at the 8 % cap: on the preset gear +20 rating gains 21 TPS and
+  more gains nothing, 40 off costs 94. Expertise gains 76 TPS at +40 rating and 104 at most.
+- `prot_warrior`'s Defense, dodge and parry have negative TPS weights on the preset gear
+  (-0.5, -0.2 and -0.1 Strength per point). A set optimized for threat gives them up: pre-raid it
+  has a chance of death of 17 % under the preset's 550 HPS of healing. Compare it with a
+  `dtps` or `tmi` set before wearing it.
+- `prot_warrior` screens the back slot by full sims, because Howling Hide's proc does not
+  show in EP: without it a quick pre-raid `dtps` set takes 302 DTPS, with it 293. The best
+  single swap left on the quick sets is 5 TPS (0.25 %) for `tps` and 1 DTPS (0.4 %) for
+  `dtps`; `sim_upgrades` on the finished set finds it.
+- The site's published EP for `prot_warrior` is 0.6 x threat (Strength = 1) plus 1.15 x TMI
+  (Stamina = 1), measured on another fight than the preset's: a boss that swings every
+  2 s for 2601, not every 3 s for 5085, and 760 HPS of healing. On that fight our weights
+  give the site's EP for the preset gear within the noise. On the preset's, expertise is worth more
+  (2.0 against 0.8) and Defense, dodge and parry about 0 (against 0.5, 0.2 and 0.2).
 - `sub_rogue` sims upstream's "Subtlety Death Mark" build only (13/7/31):
   Hemorrhage and Ghostly Strike for combo points, Garrote out of Ghostly Strike and
   Vanish, Death Mark and Rupture as the finishers, no Slice and Dice, Eviscerate only as the

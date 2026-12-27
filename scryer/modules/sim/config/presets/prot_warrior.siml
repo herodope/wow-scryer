@@ -1,0 +1,58 @@
+siml 1
+spec protection_warrior
+// Source of prot_warrior.json, with upstream's gear_sets/bis_balanced.gear.json and
+// apls/default.apl.json laid over it: the site's "BiS - Balanced" build, which it
+// starts a Protection warrior in. Upstream has no .siml for the warrior; its defaults
+// are in TypeScript (protection/presets.ts and spec.ts, shared/presets.ts), which this
+// file restates: the build's talents ("Balanced") and consumables (BiSConsumables), and
+// the spec's options, buffs and debuffs. The rotation is the APL itself, with no toggles.
+// It names no encounter, so `preset` gives the sim's Raid Target in Hyjal Summit, 180 s,
+// as for prot_paladin, with the healing model upstream gives that target. The site
+// starts its tanks on Umbrinoth instead.
+//   scryer sim preset prot_warrior.siml ui/specs/warrior/protection/gear_sets/bis_balanced.gear.json ui/specs/warrior/protection/apls/default.apl.json > prot_warrior.json
+talents "04-05050005-050530120301021351"
+
+settings:
+  race orc
+  profession1 engineering
+  profession2 blacksmithing
+  reaction_time 150ms 350ms
+  in_front_of_target
+  distance_from_target 0
+  healing_model(hps=550,
+      cadence_seconds=0.63,
+      cadence_variation=1.45,
+      absorb_frac=0.033,
+      burst_window=6,
+      inspiration_uptime=0.53)
+  tanks player1
+  default_stance defensive
+  stance_snapshot
+  use_battle_shout
+  queue_delay 250
+
+consumables:
+  flask flask_of_the_titans
+  food smoked_desert_dumplings
+  conjured major_healthstone
+  explosive saf_t_clever_dynamite
+  mh_imbue elemental_sharpening_stone
+  extra rumsey_rum_black_label, juju_power, juju_might, r_o_i_d_s, dragonbreath_chili
+  elixir elixir_of_the_mongoose, elixir_of_the_phalanx, gift_of_arthas
+  resource_pot mighty_rage_potion
+  defensive_pot greater_stoneshield_potion
+  offensive_pot major_frenzy_potion
+
+buffs:
+  greater_blessing_of_kings
+  greater_blessing_of_might 1
+
+raid_buffs:
+  power_word_fortitude, mark_of_the_wild, shadow_protection
+  strength_of_earth_totem 1
+  grace_of_air_totem 1
+  windfury_totem
+  leader_of_the_pack
+
+debuffs:
+  curse_of_recklessness, faerie_fire, expose_armor, insect_swarm, curse_of_weakness, vindication
