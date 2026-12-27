@@ -669,9 +669,18 @@ random streams, and which of those causes it is not isolated.
    come from the sim.
    Two swaps can gain together what neither gains alone, through a set bonus or
    hit: a climb of one slot at a time stops short of those. For `dtps` and `tmi`,
-   whose rankings run to the iterations cap, the sets are scored at a fixed count
-   instead (`quick` 2,000, `standard` 3,000, `thorough` 5,000; `quick`'s set piece
-   pairs at 8,000).
+   whose rankings run to the iterations cap, `standard` and `thorough` score the
+   sets at a fixed count instead (3,000 and 5,000).
+   `quick` takes four shortcuts. With more than 60 swaps, all run 100 iterations
+   first and only the best 60 run Finish iters. After the first change, only those 60 and the
+   swaps not tried yet are looked at again (the same goes for the set piece pairs,
+   when there are more than 60). A set an earlier climbed set already went
+   through, its rings or trinkets in either order, takes that one's result. `dtps`
+   and `tmi` changes run on the Batch ranking, to ±0.35 % and ±1 %, and are taken
+   when ahead by 0.05 % and by 1 paired standard error; `dtps_min_hp`, whose health
+   floor the ranking does not score, stays on a fixed count (2,000, set piece
+   pairs 8,000). These shortcuts are **not thoroughly tested**: see the
+   measurements below.
 7. Rank: the climbed and finished sets (seeds that climbed to the same set share a row)
    are ranked against the starting gear (the `seed_from` set, else the
    preset's) on the Batch ranking, every set a shown row, to the budget's
@@ -687,7 +696,7 @@ random streams, and which of those causes it is not isolated.
 
 | Budget | Weights: EP ± (TPS, DPS) | Weights: iters (DTPS, TMI) | Climb iters | Passes | Armor cands | Screen top | Screen iters | Enchant iters | Final Target ± | Finish seeds | Finish moves | Finish iters | Finish Target ± |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| quick | 0.1 | 4000 | 400 | 2 | 4 | 5 | 1000 | 2000 | 0.1 % | 2 | 14 | 400 | 0.2 % |
+| quick | 0.1 | 4000 | 400 | 2 | 4 | 5 | 1000 | 2000 | 0.1 % | 2 | 8 | 400 | 0.2 % |
 | standard | 0.05 | 8000 | 1500 | 3 | 6 | 7 | 1500 | 4000 | 0.05 % | 3 | 18 | 600 | 0.1 % |
 | thorough | 0.03 | 16000 | 2500 | 4 | 8 | 10 | 2500 | 4000 | 0.05 % | 4 | 22 | 1000 | 0.1 % |
 
@@ -742,6 +751,31 @@ from one set of climbed seeds with and without them (20,000 iterations, two seed
 
 The other ten specs, and `prot_paladin` on DTPS, keep the set they had. Whole runs
 took 74 to 377 s, 3 to 36 s of it the short sims of the pairs.
+
+The measurements of the finishing pass above ran without `quick`'s shortcuts and with
+14 finish moves. The shortcuts with 8 finish moves, measured in a prototype against
+that pass (T0.5 on, pre-raid Horde rules, from one set of climbed seeds; iterations are
+the finishing pass's alone; the difference is that of the finished sets, on two seeds):
+
+| Spec, objective | Iterations without | With | The set found with them |
+|---|---|---|---|
+| `sub_rogue`, DPS | 758 k | 418 k | the same |
+| `ret_paladin`, DPS | 632 k | 320 k | the same |
+| `enh_shaman`, DPS | 638 k | 362 k | the same |
+| `sv_hunter`, DPS | 441 k | 251 k | the same |
+| `prot_paladin`, TPS | 578 k | 337 k | the same |
+| `combat_rogue`, DPS | 756 k | 475 k | 0.7 and 0.7 DPS better (±0.3) |
+| `ele_shaman`, DPS | 653 k | 462 k | 0.9 and 0.8 DPS better (±0.25) |
+| `mm_hunter`, DPS | 696 k | 324 k | 0.8 and 0.5 DPS worse (±0.35) |
+| `fury_warrior`, DPS | 838 k | 431 k | 1.3 and 1.9 DPS worse (±0.34) |
+| `prot_paladin`, DTPS | 1,583 k | 464 k | the same |
+| `prot_paladin`, TMI | 3,142 k | 563 k | the same |
+| `prot_warrior`, DTPS | 1,942 k | 403 k | a tie (±1.2) |
+| `prot_warrior`, TMI | 1,564 k | 332 k | a tie (±0.02) |
+
+NOT MEASURED: a whole `quick` run with the shortcuts as shipped, its time, the other
+specs, `dtps_min_hp`, rules other than pre-raid Horde, and what each shortcut does on
+its own.
 
 Objectives: `tps`, `dps`, `dtps` (ties broken by TMI), `tmi` (ties broken by
 DTPS), `dtps_min_hp:<N>` (DTPS plus 0.1 per HP below N).
@@ -1150,6 +1184,10 @@ data_root, with an invented rules profile and invented characters.
   weapon pairs with weapons left out at random, that missed the best pair by more
   than 1 DPS in 6 of 2,000 cases, by 4.8 at most. It may put two copies of a
   weapon that is not unique in both hands; a character needs both.
+- `quick`'s shortcuts in the finishing pass are not thoroughly tested. They were
+  measured in a prototype on ten specs, where the set was at most 0.2 % worse; the shipped
+  code has had no full optimize run. `standard` does not use them: check a `quick` set
+  that matters with `sim_upgrades` or a `standard` run.
 - The finishing pass changes two slots at a time at most. Its pairs are the swaps
   that sim best alone, and two pieces of one set that switch on a bonus. A set bonus
   that needs three or more new pieces at once is reached only by a forced-set seed.

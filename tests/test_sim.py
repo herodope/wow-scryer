@@ -1689,7 +1689,7 @@ class FinishTest(TempRoot):
 
     def _finisher(self, value, metric="dps"):
         """(optimizer, EP-greedy set, items simmed so far) with made-up results:
-        value(item ids) is a set's score, in the sims and in the Batch ranking."""
+        value(item ids) is a set's mean, in the sims and in the Batch ranking."""
         from scryer.modules.sim import api
         from scryer.modules.sim.optimize import Optimizer
         ctx = FinishTest.ctx = FinishTest.ctx or api.context("arcane_mage", "test_rules", log=lambda m: None)
@@ -1709,8 +1709,9 @@ class FinishTest(TempRoot):
             base = score(baseline)
             rows = [{"Name": j["name"], "Metrics": {metric: {"Diff": score(j) - base, "DiffSe": 1.0}}}
                     for j in candidates]
+            sign = 1 if metric in ("Dtps", "Tmi") else -1
             return {"Baseline": {"Metrics": {metric: {"Mean": base}}},
-                    "Rows": sorted(rows, key=lambda r: -r["Metrics"][metric]["Diff"])[:1]}
+                    "Rows": sorted(rows, key=lambda r: sign * r["Metrics"][metric]["Diff"])[:1]}
         ctx.run, ctx.bulk = run, bulk
         return opt, opt.epgreedy(vec), vec, ran
 
@@ -1790,7 +1791,7 @@ class FinishTest(TempRoot):
             r = bulk(baseline, candidates, metric)
             targets.append(target)
             for row in r["Rows"]:
-                row["Metrics"][metric]["DiffSe"] = 14.0 * target
+                row["Metrics"][metric]["DiffSe"] = 14.0 * target if metric == "Dps" else 1.0
             return r
         opt.ctx.run, opt.ctx.bulk = with_sets, ranked
         return opt, g, vec, targets
@@ -1840,6 +1841,46 @@ class FinishTest(TempRoot):
         r = opt.finish_best({"a": (g, 5.0), "b": (low, 4.0), "c": (g, 5.0)}, vec)
         self.assertEqual(asked, [("a", 1)])
         self.assertEqual({n: x[0] for n, x in r.items()}, {"a": done, "b": low, "c": done})
+
+    def test_a_set_with_its_rings_swapped_is_not_finished_again(self):
+        opt, g, vec, _ = self._finisher(lambda ids: 0.0)
+        g = g.with_slot(11, next(k for k in opt.cands_for(11, g, vec, 8) if k != g.items[10]))
+        swapped = g.copy()
+        swapped.items[10], swapped.items[11] = g.items[11], g.items[10]
+        swapped.ench = {{10: 11, 11: 10}.get(s, s): e for s, e in g.ench.items()}
+        self.assertNotEqual(swapped.key(), g.key())
+        for keep, rounds in ((60, 1), (0, 2)):
+            asked = []
+            opt.b = {**opt.b, "finish_seeds": 2, "finish_keep": keep}
+            opt.best_moves = lambda g, vec, others: asked.append(g) or []
+            opt.best_bonus_moves = lambda g, vec: []
+            opt.finish_best({"a": (g, 5.0), "b": (swapped, 4.0)}, vec)
+            self.assertEqual(len(asked), rounds, keep)
+
+    def test_later_rounds_try_the_kept_and_the_new_swaps(self):
+        opt, g, vec, _ = self._finisher(lambda ids: 0.0)
+        a, b, c, d = [({0}, g.with_slot(0, k)) for k in opt.cands_for(0, g, vec, 8)[:4]]
+        good = {a[1].items[0][0]: 5.0, b[1].items[0][0]: 9.0}
+        opt, g, vec, _ = self._finisher(lambda ids: sum(v for i, v in good.items() if i in ids))
+        opt.b = {**opt.b, "finish_keep": 1}
+        self.assertEqual(opt.shortlist("swap", [a, b]), [b])
+        self.assertEqual(opt.shortlist("swap", [a, b, c]), [b])
+        self.assertEqual(opt.shortlist("swap", [a, c, d]), [d])         # a and c were tried and not kept
+        self.assertEqual(opt.shortlist("bonus", [a]), [a])              # counted by kind
+        opt.b = {**opt.b, "finish_keep": 0}
+        self.assertEqual(opt.shortlist("swap", [a, b, c]), [a, b, c])
+
+    def test_damage_taken_runs_on_the_ranking_without_a_health_floor(self):
+        for metric, budget, target in (("dtps", 60, 0.35), ("tmi", 60, 1.0), ("dtps", 0, None),
+                                       ("dtps_min_hp:5000", 60, None)):
+            opt, g, vec, _ = self._finisher(lambda ids: 1000.0 + 5 * len(ids), metric)
+            bulk, targets = opt.ctx.bulk, []
+            opt.ctx.bulk = lambda *a, target, **kw: targets.append(target) or bulk(*a)
+            opt.b = {**opt.b, "finish_keep": budget}
+            won = opt.best_ahead(g, {"less": g.with_slot(0, None)})
+            self.assertEqual(targets, [target] if target else [], (metric, budget))
+            if not opt.obj.min_hp:
+                self.assertEqual(won[0], "less")
 
     def test_a_set_is_simmed_once_per_count_and_seed(self):
         opt, g, vec, ran = self._finisher(lambda ids: float(len(ids)))

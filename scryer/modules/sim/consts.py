@@ -84,25 +84,31 @@ LOWER_BETTER = {"Dtps", "Tmi"}
 # bonus run to BONUS_TARGET: such a pair is worth a few tenths of a percent, which
 # quick's finish_target does not tell from noise. finish_fixed: the count a DTPS or
 # TMI objective's changes are scored at instead of that ranking.
+# finish_keep: 0, or the number of swaps, and of bonus pairs, that get past a short
+# sim at a quarter of finish_iters and are tried again in the set's next round. With
+# it, two climbed sets that meet are finished once, and DTPS and TMI changes run on
+# the Batch ranking to FINISH_TARGETS, but for dtps_min_hp: the ranking does not
+# score the health floor.
 SCREEN_FIRST, SCREEN_KEEP = 0.2, 3
 FINISH_ROUNDS, FINISH_PER_SLOT = 8, 2
 BONUS_TARGET = 0.1
+FINISH_TARGETS = {"Dtps": 0.35, "Tmi": 1.0}
 BUDGETS = {
     "quick":    {"climb_iters": 400, "passes": 2, "armor_cands": 4, "screen_top": 5,
                  "screen_iters": 1000, "ench_iters": 2000, "final_target": 0.1,
                  "weight_target": 0.1, "weight_iters": 4000, "post_ench_passes": 0,
-                 "finish_seeds": 2, "finish_moves": 14, "finish_iters": 400, "finish_target": 0.2,
-                 "finish_fixed": 2000},
+                 "finish_seeds": 2, "finish_moves": 8, "finish_iters": 400, "finish_target": 0.2,
+                 "finish_fixed": 2000, "finish_keep": 60},
     "standard": {"climb_iters": 1500, "passes": 3, "armor_cands": 6, "screen_top": 7,
                  "screen_iters": 1500, "ench_iters": 4000, "final_target": 0.05,
                  "weight_target": 0.05, "weight_iters": 8000, "post_ench_passes": 1,
                  "finish_seeds": 3, "finish_moves": 18, "finish_iters": 600, "finish_target": 0.1,
-                 "finish_fixed": 3000},
+                 "finish_fixed": 3000, "finish_keep": 0},
     "thorough": {"climb_iters": 2500, "passes": 4, "armor_cands": 8, "screen_top": 10,
                  "screen_iters": 2500, "ench_iters": 4000, "final_target": 0.05,
                  "weight_target": 0.03, "weight_iters": 16000, "post_ench_passes": 1,
                  "finish_seeds": 4, "finish_moves": 22, "finish_iters": 1000, "finish_target": 0.1,
-                 "finish_fixed": 5000},
+                 "finish_fixed": 5000, "finish_keep": 0},
 }
 
 # Encounter presets: overrides applied to the base request's first target.

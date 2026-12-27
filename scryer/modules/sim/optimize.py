@@ -39,8 +39,8 @@ from itertools import combinations, product
 
 from . import harness, pool, specs, tables
 from . import weights as W
-from .consts import (BONUS_TARGET, BUDGETS, FINISH_PER_SLOT, FINISH_ROUNDS, LOWER_BETTER, METRICS, PAIRED,
-                     RANKING_CAP, SCREEN_FIRST, SCREEN_KEEP, SEED_CLIMB, SEED_ENCH, SEED_FINAL,
+from .consts import (BONUS_TARGET, BUDGETS, FINISH_PER_SLOT, FINISH_ROUNDS, FINISH_TARGETS, LOWER_BETTER,
+                     METRICS, PAIRED, RANKING_CAP, SCREEN_FIRST, SCREEN_KEEP, SEED_CLIMB, SEED_ENCH, SEED_FINAL,
                      SEED_FINISH, SEED_RANK, SEED_SCREEN, SEED_WEIGHTS, SLOTS)
 from .gear import Gear
 from .simdb import db
@@ -236,6 +236,14 @@ class Context:
         return g
 
 
+def either_way(g):
+    """A key of set g that is the same with its rings or its trinkets swapped."""
+    worn = [(it, g.ench.get(s)) for s, it in enumerate(g.items)]
+    for a, b in ((10, 11), (12, 13)):
+        worn[a], worn[b] = sorted((worn[a], worn[b]), key=str)
+    return tuple(worn)
+
+
 class Optimizer:
     def __init__(self, ctx, objective, toggles, budget="quick", log=None, progress=None):
         if budget not in BUDGETS:
@@ -254,6 +262,8 @@ class Optimizer:
         self._ranked = {}       # (slot, EP vector): best_suffix_by_id
         self._simmed = {}       # (gear key, iterations, seed): result
         self._bonuses = None    # set_bonuses
+        self._short = {}        # kind of change: (keys tried, keys kept), of the set being finished: shortlist
+        self._finished = None   # {either_way(set): that set finished}, while finish_best runs with finish_keep
         self.low_vec = None     # EP below the hit and expertise caps, where that differs
 
     def log(self, msg):
@@ -571,8 +581,17 @@ class Optimizer:
     def finish(self, g, vec, label, others=()):
         """g after the best changes of one or two slots, taken one at a time until
         none is clearly ahead, then the best pair of set pieces that switches on
-        a bonus. others: more sets whose items are tried in g."""
+        a bonus. others: more sets whose items are tried in g. A set that an
+        earlier finish of this finish_best went through ends as that one did."""
+        self._short, path = {}, []
         for _ in range(FINISH_ROUNDS):
+            if self._finished is not None:
+                at = either_way(g)
+                if at in self._finished:
+                    self.log(f"  [{label}] finish: a set already finished")
+                    g = self._finished[at]
+                    break
+                path.append(at)
             moves = self.best_moves(g, vec, others)
             moves += self.move_pairs(moves)
             why = "finish"
@@ -586,7 +605,29 @@ class Optimizer:
             move, gain = moves[int(won[0])], won[1]
             self.log(f"  [{label}] {why}: {self.move_label(g, move)}  {gain:+.2f}")
             g = self.ctx.fit_ench(move[1].copy())
+        for at in path:
+            self._finished.setdefault(at, g)
         return g
+
+    def shortlist(self, kind, moves):
+        """The finish_keep best of the moves by a sim of a quarter of finish_iters.
+        After the first round of a set, only the moves kept the round before and
+        those not tried yet are looked at. All of them when finish_keep is 0."""
+        keep = self.b["finish_keep"]
+        if not keep:
+            return moves
+
+        def key(m):
+            return tuple((s, m[1].items[s]) for s in sorted(m[0]))
+        tried, kept = self._short.get(kind, (set(), set()))
+        moves = [m for m in moves if key(m) in kept or key(m) not in tried]
+        tried = tried | {key(m) for m in moves}
+        if len(moves) > keep:
+            r = self.sim({str(i): t for i, (_, t) in enumerate(moves)}, self.b["finish_iters"] // 4, SEED_FINISH)
+            order = sorted(range(len(moves)), key=lambda i: -self.obj.score(r[str(i)]))
+            moves = [moves[i] for i in sorted(order[:keep])]
+        self._short[kind] = tried, {key(m) for m in moves}
+        return moves
 
     def moves(self, g, vec, others=()):
         """Every single swap worth a short sim, as ({changed slots}, set)."""
@@ -606,7 +647,7 @@ class Optimizer:
     def best_moves(self, g, vec, others=()):
         """The best finish_moves swaps by a short sim, few of one slot. A swap that
         sims exactly as g or as another of its slot has the same stats: left out."""
-        moves = self.moves(g, vec, others)
+        moves = self.shortlist("swap", self.moves(g, vec, others))
         r = self.sim({"b": g, **{str(i): t for i, (_, t) in enumerate(moves)}},
                      self.b["finish_iters"], SEED_FINISH)
         score = {i: self.obj.score(r[str(i)]) for i in range(len(moves))}
@@ -691,6 +732,8 @@ class Optimizer:
         """The best finish_moves of the bonus_moves by a short sim, of three times
         as many by one of a quarter the length."""
         moves, n = self.bonus_moves(g, vec), self.b["finish_moves"]
+        if len(moves) > self.b["finish_keep"]:
+            moves = self.shortlist("bonus", moves)
         for iters, keep in ((self.b["finish_iters"] // 4, 3 * n), (self.b["finish_iters"], n)):
             if len(moves) > keep:
                 r = self.sim({str(i): t for i, (_, t) in enumerate(moves)}, iters, SEED_FINISH)
@@ -705,27 +748,35 @@ class Optimizer:
     def best_ahead(self, g, sets, target=None):
         """(name, gain) of the best of sets when it beats g, or None. DPS and TPS:
         on the Batch ranking to target (the budget's finish_target), ahead by
-        IMPROVE and 2 paired standard errors. DTPS and TMI, whose rankings run to
-        the cap, by score at a fixed count, raised as the square of a finer target."""
+        IMPROVE and 2 paired standard errors. DTPS and TMI with finish_keep: on
+        the ranking to FINISH_TARGETS, ahead by IMPROVE and 1 standard error.
+        Without it, and for a health floor, which the ranking does not score: by
+        score at a fixed count, raised as the square of a finer target."""
         m = self.obj.metric
         target = target or self.b["finish_target"]
-        if m in LOWER_BETTER:
+        lower = m in LOWER_BETTER
+        if lower and (self.obj.min_hp or not self.b["finish_keep"]):
             iters = round(self.b["finish_fixed"] * (self.b["finish_target"] / target) ** 2)
             r = self.sim({"b": g, **sets}, iters, SEED_FINISH)
             base = self.obj.score(r["b"])
             name = max(sets, key=lambda n: self.obj.score(r[n]))
             gain = self.obj.score(r[name]) - base
             return (name, gain) if gain > abs(base) * IMPROVE else None
+        if lower:
+            target = FINISH_TARGETS[m]
         r = self.ctx.bulk(g.job("b"), [t.job(n) for n, t in sets.items()], m, rank_to_baseline=False,
                           top_results=1, target=target, seed=SEED_FINISH)
-        rows = [(x["Metrics"][m]["Diff"], x["Metrics"][m]["DiffSe"], x["Name"]) for x in r["Rows"]]
+        sign = -1 if lower else 1
+        rows = [(sign * x["Metrics"][m]["Diff"], x["Metrics"][m]["DiffSe"], x["Name"]) for x in r["Rows"]]
         if not rows:
             return None
         gain, se, name = max(rows)
-        return (name, gain) if gain > max(2 * se, r["Baseline"]["Metrics"][m]["Mean"] * IMPROVE) else None
+        least = max((1 if lower else 2) * se, r["Baseline"]["Metrics"][m]["Mean"] * IMPROVE)
+        return (name, gain) if gain > least else None
 
     def finish_best(self, results, vec):
         """results with the best finish_seeds distinct climbed sets finished."""
+        self._finished = {} if self.b["finish_keep"] else None
         sets = {}
         for n, (g, sc) in sorted(results.items(), key=lambda t: -t[1][1]):
             sets.setdefault(g.key(), (n, g, sc))
