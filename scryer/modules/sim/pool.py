@@ -34,7 +34,7 @@ def candidates(spec):
     for it in d.items.values():
         if it["phase"] != sp["phase"] or it.get("reqLvl", 0) > sp["max_req_level"]:
             continue
-        if it["quality"] < sp["min_quality"]:
+        if it["quality"] < sp["min_quality"] or it["id"] in (sp.get("exclude_items") or ()):
             continue
         slots = tables.slots_for(it, spec)
         if not slots:

@@ -311,7 +311,7 @@ class SpecFileTest(unittest.TestCase):
         specs = harness.load_specs()
         sd = specs["prot_warrior"]
         self.assertEqual((sd["pool"]["main_hand"], sd["pool"]["off_hand"]), (["one_hand"], ["shield"]))
-        self.assertTrue({3, 14, 15} <= set(sd["screen_slots"]))         # a cloak's proc counts for a tank
+        self.assertTrue({14, 15} <= set(sd["screen_slots"]))
         self.assertEqual(sd["default_metric"], "tps")
         self.assertEqual(sd["weights"]["unit"], {"Tps": 0, "Dps": 0, "Tmi": 2})     # Strength, Stamina
         # Both of upstream's tank builds have the talent; no damage build does.
@@ -403,6 +403,16 @@ class SpecFileTest(unittest.TestCase):
         for bad in (["knife"], [], "dagger"):
             raw["pool"]["weapon_types"] = bad
             with self.assertRaisesRegex(specs.SpecError, "pool.weapon_types takes a list of axe, dagger"):
+                specs.parse("x", raw)
+
+    def test_excluded_items_are_checked(self):
+        from scryer.modules.sim import specs
+        raw = {"label": "X", "preset": "x.json", "default_metric": "dps",
+               "pool": {"phase": 1, "max_req_level": 60, "min_quality": 2, "min_ilvl": 45}}
+        self.assertNotIn("exclude_items", specs.parse("x", raw)["pool"])
+        for bad in (["Howling Hide"], 284262, [True]):
+            raw["pool"]["exclude_items"] = bad
+            with self.assertRaisesRegex(specs.SpecError, "pool.exclude_items takes a list of item ids"):
                 specs.parse("x", raw)
 
     def test_rotation_variables_are_set_by_name(self):
@@ -871,6 +881,7 @@ RUNED_RING = 862                                   # random suffix options 13002
 
 
 BLIGHT = 7959          # a two-handed polearm
+HOWLING_HIDE = 284262  # back; its attack power debuff stacks with Demoralizing Shout in the sim only
 SHIELD = 13375         # off hand of T05_GEAR
 LIBRAM = 23203         # ranged of T05_GEAR
 
@@ -931,6 +942,24 @@ class TablesTest(TempRoot):
         self.assertEqual([self.t.slots_for(self.db.item(i), "mutilate_rogue", any_hands=True) for i in DALREND],
                          [[14], [15]])
         self.assertEqual(fits(BOW, "mutilate_rogue"), [16])
+
+    def test_enchants_are_of_the_pools_phase(self):
+        from scryer.modules.sim.consts import SLOT_ENCHANT_TYPE, SLOTS
+        later = {}
+        for name, sd in harness.load_specs().items():
+            for slot, ids in sd["enchant_options"].items():
+                for e in ids:       # one effectId can be a later glove enchant and a weapon enchant of this phase
+                    on_slot = [x for x in self.db.enchants[e]
+                               if SLOT_ENCHANT_TYPE[slot] in [x["type"], *(x.get("extraTypes") or [])]]
+                    if not any(x.get("phase", 1) <= sd["pool"]["phase"] for x in on_slot):
+                        later.setdefault(name, []).append((SLOTS[slot], e))
+        self.assertEqual(later, {})
+
+    def test_tank_pools_leave_howling_hide_out(self):
+        from scryer.modules.sim import pool
+        has = {k: HOWLING_HIDE in {c["id"] for c in pool.candidates(k)}
+               for k in ("prot_paladin", "prot_warrior", "ret_paladin")}
+        self.assertEqual(has, {"prot_paladin": False, "prot_warrior": False, "ret_paladin": True})
 
     def test_default_rules_suit_the_class(self):
         from scryer.modules.sim import api

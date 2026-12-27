@@ -11,7 +11,8 @@ load() returns {spec: dict} with slots as indices:
   rotation file the build sets), character {class, spec, talent {name, tree,
   index}: a point the rotation needs}, default_rules, default_metric,
   pool {phase, max_req_level, min_quality, min_ilvl, main_hand, off_hand,
-  weapon_types: the weapon type names the rotation needs, only when limited},
+  weapon_types: the weapon type names the rotation needs, only when limited,
+  exclude_items: [item id] the sim overrates for the spec, only when any},
   weights {stats: [stat index], unit: {Metric: stat index}, weapons: [slot index]},
   enchant_options {slot: [effectId]}, screen_slots, close_call_slots,
   seed_sets {name: set id}, climb_set_ids,
@@ -62,6 +63,9 @@ def parse(key, raw):
     kinds = pool.get("weapon_types")
     if kinds is not None and (not isinstance(kinds, list) or not kinds or set(kinds) - set(WEAPON_TYPES)):
         raise SpecError(f"{w}: pool.weapon_types takes a list of {', '.join(WEAPON_TYPES)}; got {kinds!r}")
+    ids = pool.get("exclude_items")
+    if ids is not None and (not isinstance(ids, list) or not all(type(i) is int for i in ids)):
+        raise SpecError(f"{w}: pool.exclude_items takes a list of item ids; got {ids!r}")
     need = (raw.get("character") or {}).get("talent")
     if need is not None and not (need.get("name") and all(
             isinstance(need.get(k), int) and need[k] > 0 for k in ("tree", "index"))):

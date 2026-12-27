@@ -20,6 +20,8 @@ main_hand = ["one_hand"]                # one_hand | two_hand
 off_hand = ["shield"]                   # shield | held | one_hand (dual-wield specs only)
 # weapon_types = ["dagger"]             # only these weapon types, for a rotation that needs them:
 #                                         axe | dagger | fist | mace | polearm | staff | sword
+exclude_items = [284262]                # Howling Hide: its attack power debuff does not stack with
+#                                         Demoralizing Shout in game (user-reported); the sim adds them up
 
 [weights]
 # Stats sim_weights measures (proto Stat short names) and the unit stat per metric.
@@ -29,16 +31,17 @@ unit = { tps = "SP", dps = "SP", tmi = "Sta" }
 weapons = ["main_hand"]    # worn weapons sim_weights measures: DPS, damage per hit, speed
 
 [enchants]
-# Enchant effectIds the optimizer tries per slot, the first one the default.
-head = [1507, 1503, 1508, 2544, 1506]
-legs = [1507, 1503, 1508, 2544, 1506]
-back = [1889, 7667, 2622]
-chest = [1892, 1891, 7645]
+# Enchant effectIds the optimizer tries per slot, the first one the default. Only enchants
+# of [pool].phase on that slot: the sim's db gives each a phase and nothing filters by it.
+head = [1507, 1503, 1508, 2544, 1506, 2545]
+legs = [1507, 1503, 1508, 2544, 1506, 2545]
+back = [1889, 7667]
+chest = [1892, 1891, 8719]
 wrist = [1886, 8214, 7665, 1885]
-hands = [2613, 7646, 2563, 2564]
+hands = [7646, 2563, 8206]
 feet = [929, 1887]
-main_hand = [1900, 2504, 7940, 2563, 2564]
-off_hand = [7663, 7603, 1886, 863, 7664]
+main_hand = [1900, 2504, 2563, 2564]
+off_hand = [7663, 1886, 863, 7664]
 
 [optimizer]
 # Slots simmed item by item (procs, on-use effects and weapon damage do not show in EP);

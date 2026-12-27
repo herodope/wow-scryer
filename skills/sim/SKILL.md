@@ -125,6 +125,9 @@ this trinket"), start from the character, not the preset:
   talents are used either way. It ranks by TPS unless asked. A threat set gives up Defense
   and health: state its DTPS and CoD, and offer a `dtps` or `tmi` set for survival.
   Hit is worth nothing past 8 %.
+- Never recommend Howling Hide to a tank for its proc: the sim stacks its attack power debuff
+  with Demoralizing Shout, the game does not. The tank pools leave it out; if `sim_compare`
+  shows it ahead, say why that gain is not real in a raid.
 - `sub_rogue` is Subtlety with Death Mark and Hemorrhage only: Hemo Seal Fate
   is not configured, and a Subtlety rogue without the Death Mark
   talent is refused as the warlock without Wrack is. It casts no Slice and Dice and

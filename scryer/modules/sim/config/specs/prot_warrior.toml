@@ -20,6 +20,8 @@ min_quality = 2
 min_ilvl = 45
 main_hand = ["one_hand"]
 off_hand = ["shield"]
+exclude_items = [284262]                # Howling Hide: its attack power debuff does not stack with
+#                                         Demoralizing Shout in game (user-reported); the sim adds them up
 
 [weights]
 # The stats the site weighs for the spec (spec.ts epStats) that have a measuring step,
@@ -42,8 +44,7 @@ main_hand = [1900, 2563, 2564, 803, 1897]
 off_hand = [1704, 7664, 7663, 1886, 863]
 
 [optimizer]
-# The back slot too: Howling Hide's proc is worth 3 % of the damage taken and does not show in EP.
-screen_slots = ["back", "trinket1", "main_hand", "off_hand", "ranged"]
+screen_slots = ["trinket1", "main_hand", "off_hand", "ranged"]
 close_call_slots = ["neck", "back", "finger1", "finger2", "trinket1", "trinket2", "main_hand", "off_hand", "ranged"]
 seed_sets = { glory = 2102, glory_tank = 2103, devilsaur = 143, pvp6_warlord = 383, pvp6_field_marshal = 384, pvp6_champion = 281, pvp6_lt_commander = 282 }
 climb_set_ids = [1778, 2102, 2103, 143, 383, 384, 281, 282, 189]

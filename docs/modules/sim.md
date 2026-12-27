@@ -351,7 +351,7 @@ and not plate only for a class without plate); `sim_compare` and `close-calls` d
 | `fury_warrior` | `fury_warrior.siml` + upstream's `bis_fury.gear.json` and `fury.apl.json` (Bloodthirst, dual wield) | a one-hander in each hand | `warrior_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Heroism, the damage pieces), on |
 | `fury_2h_warrior` | `fury_2h_warrior.siml` + upstream's `bis_fury_2h.gear.json` and `fury_2h.apl.json` (Bloodthirst, two-hander) | two-hander | `warrior_v1` | `dps` | trinkets, two-hander, ranged | `t05` (Heroism, the damage pieces), on |
 | `arms_warrior` | `arms_warrior.siml` + upstream's `bis_arms.gear.json` and `arms.apl.json` (Mortal Strike, Slam) | two-hander | `warrior_v1` | `dps` | trinkets, two-hander, ranged | `t05` (Heroism, the damage pieces), on |
-| `prot_warrior` | `prot_warrior.siml` + upstream's `bis_balanced.gear.json` and `default.apl.json` (Shield Slam, Balanced) | one-hander and shield | `warrior_v1` | `tps` | back, trinkets, main hand, shield, ranged | `t05` (Heroism: the tank pieces for `dtps` and `tmi`, the damage pieces for `tps` and `dps`), on |
+| `prot_warrior` | `prot_warrior.siml` + upstream's `bis_balanced.gear.json` and `default.apl.json` (Shield Slam, Balanced) | one-hander and shield | `warrior_v1` | `tps` | trinkets, main hand, shield, ranged | `t05` (Heroism: the tank pieces for `dtps` and `tmi`, the damage pieces for `tps` and `dps`), on |
 | `sub_rogue` | `sub_rogue.siml` + upstream's `hemo.gear.json` and `default.apl.json` (Hemorrhage, Death Mark) | a one-hander in each hand | `rogue_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Darkmantle), on |
 | `combat_rogue` | `combat_rogue.siml` + upstream's `sinister_ar.gear.json` and `default.apl.json`, Slice and Dice on (Sinister Strike, Venom) | a one-hander in each hand | `rogue_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Darkmantle), on |
 | `mutilate_rogue` | `mutilate_rogue.siml` + upstream's `muti.gear.json` and `default.apl.json`, Slice and Dice on (Mutilate, Venom) | a dagger in each hand | `rogue_v1` | `dps` | trinkets, both weapons, ranged | `t05` (Darkmantle), on |
@@ -740,9 +740,9 @@ tables`), read from the class and spec of the spec's preset.
 |---|---|
 | `label`, `preset`, `preset_source`, `preset_vars`, `character` | name, preset JSON, the `.siml` it is made from (or a list: a setup, then the build, gear or rotation files laid over it), the rotation variables set over that (`{ "Use Slice and Dice" = true }`), the exporter's class and spec and, optionally, a `talent` (`name`, `tree`, `index`) the rotation needs: a character without it is not matched |
 | `default_rules`, `default_metric` | defaults when a call names none |
-| `[pool]` | `phase`, `max_req_level`, `min_quality`, `min_ilvl`; `main_hand` (`one_hand`, `two_hand`) and `off_hand` (`shield`, `held`, `one_hand`); optionally `weapon_types` (`axe`, `dagger`, `fist`, `mace`, `polearm`, `staff`, `sword`), the only ones the hands take, for a rotation that needs them |
+| `[pool]` | `phase`, `max_req_level`, `min_quality`, `min_ilvl`; `main_hand` (`one_hand`, `two_hand`) and `off_hand` (`shield`, `held`, `one_hand`); optionally `weapon_types` (`axe`, `dagger`, `fist`, `mace`, `polearm`, `staff`, `sword`), the only ones the hands take, for a rotation that needs them, and `exclude_items`, item ids the sim overrates for the spec |
 | `[weights]` | `stats` measured by `sim_weights` and for EP; `unit`, the stat each metric is normalised to and its EP divides by; `weapons`, the hands (`main_hand`, `off_hand`, `ranged`) whose worn weapon `sim_weights` measures |
-| `[enchants]` | enchant effectIds per slot name, the first the default |
+| `[enchants]` | enchant effectIds per slot name, the first the default. Only enchants of the `[pool]` phase on that slot: later ones are not in the game yet. Nothing filters them; a unit test checks every spec file against the sim's db |
 | `[optimizer]` | `screen_slots`, `close_call_slots`, `seed_sets`, `climb_set_ids` |
 | `[toggles.<name>]` | `label`, `set_id`, `default`, `on_pieces.tank` / `.dps`, `off_seed_sets` |
 
@@ -877,6 +877,17 @@ data_root, with an invented rules profile and invented characters.
   (`aff_warlock`, `shadow_priest`, `ele_shaman`, `balance_druid`, `arcane_mage`,
   `arcane_fire_mage`),
   and `sim_upgrades` tries a two-hander over a worn pair.
+- **Howling Hide is left out of both tank specs' pools** (`exclude_items`). Its proc lowers
+  the enemy's attack power by 60, and the sim adds that to Demoralizing Shout. In game the
+  two do not stack (player-reported, not measured here), and a raid boss has the shout on it.
+  Upstream's logs show the debuff landing beside the shout, not whether it lowers the damage.
+  Counted as stacking, the cloak sims 7 to 8 DTPS ahead of Cloak of Warding; without
+  the proc it is 8 behind. `sim_compare` still sims it when it is named or owned, proc
+  included: discount that gain.
+- `prot_paladin`'s pre-raid `dtps` set takes 241.5 DTPS with Cloak of Warding (pre-raid Horde
+  rules, T0.5 on, Undead, 20,000 iterations). The quick `tps` set sims 1847 TPS and has a
+  chance of death of 72 % under the preset's 550 HPS of healing: compare it with a `dtps`
+  or `tmi` set before wearing it.
 - `ret_paladin` sims the Unsealed Wrath build only. The Holy Shock build
   (`builds/holy_shock.siml` upstream) uses another APL and an item-swap set,
   and has no preset.
@@ -992,10 +1003,8 @@ data_root, with an invented rules profile and invented characters.
   (-0.5, -0.2 and -0.1 Strength per point). A set optimized for threat gives them up: pre-raid it
   has a chance of death of 17 % under the preset's 550 HPS of healing. Compare it with a
   `dtps` or `tmi` set before wearing it.
-- `prot_warrior` screens the back slot by full sims, because Howling Hide's proc does not
-  show in EP: without it a quick pre-raid `dtps` set takes 302 DTPS, with it 293. The best
-  single swap left on the quick sets is 5 TPS (0.25 %) for `tps` and 1 DTPS (0.4 %) for
-  `dtps`; `sim_upgrades` on the finished set finds it.
+- `prot_warrior`'s quick pre-raid `dtps` set takes 302 DTPS. The best single swap left on the
+  quick `tps` set is worth 5 TPS (0.25 %); `sim_upgrades` on the finished set finds it.
 - The site's published EP for `prot_warrior` is 0.6 x threat (Strength = 1) plus 1.15 x TMI
   (Stamina = 1), measured on another fight than the preset's: a boss that swings every
   2 s for 2601, not every 3 s for 5085, and 760 HPS of healing. On that fight our weights
