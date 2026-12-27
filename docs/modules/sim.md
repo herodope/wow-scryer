@@ -461,7 +461,7 @@ differences to the baseline, so a row carries every metric's Δ.
   lanes with the same value in every metric and iteration. Lanes still the same
   at the 1,000-iteration floor, upstream's own test for a duplicate, share one
   run from there; each row reads as if it had run alone, and the note under the
-  table counts them. A harness built before this runs every lane.
+  table counts them.
 - **Imbues.** A dense sharpening stone or weightstone is swapped to fit each
   lane's weapon, as on the site; other imbues stay as the preset gives them.
 
@@ -687,7 +687,7 @@ random streams, and which of those causes it is not isolated.
 
 | Budget | Weights: EP ± (TPS, DPS) | Weights: iters (DTPS, TMI) | Climb iters | Passes | Armor cands | Screen top | Screen iters | Enchant iters | Final Target ± | Finish seeds | Finish moves | Finish iters | Finish Target ± |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| quick | 0.1 | 4000 | 1000 | 2 | 4 | 5 | 1000 | 2000 | 0.1 % | 2 | 14 | 400 | 0.2 % |
+| quick | 0.1 | 4000 | 400 | 2 | 4 | 5 | 1000 | 2000 | 0.1 % | 2 | 14 | 400 | 0.2 % |
 | standard | 0.05 | 8000 | 1500 | 3 | 6 | 7 | 1500 | 4000 | 0.05 % | 3 | 18 | 600 | 0.1 % |
 | thorough | 0.03 | 16000 | 2500 | 4 | 8 | 10 | 2500 | 4000 | 0.05 % | 4 | 22 | 1000 | 0.1 % |
 
@@ -706,6 +706,18 @@ every slot's five best items by the full count. The `quick` sets of
 `sub_rogue`, `fury_warrior`, `enh_shaman`, `mm_hunter` and `sv_hunter` sim the same
 DPS with it as with every item at the full count.
 `standard` and `thorough` have not been timed, nor their first stage checked.
+The runs timed here and below climbed at 1,000 iterations.
+
+`quick` climbs at 400 iterations, measured against 1,000 (T0.5 on, pre-raid Horde
+rules; iterations are the whole run's):
+
+| Spec, objective | Iterations at 1,000 | At 400 | The set found at 400 |
+|---|---|---|---|
+| `shadow_priest`, DPS | 1.09 M | 0.84 M | the same |
+| `sub_rogue`, DPS | 1.89 M | 1.54 M | 0.8 DPS better (0.07 %) |
+| `prot_paladin`, TPS | 1.55 M | 1.20 M | 2 TPS worse (0.1 %) |
+| `prot_paladin`, DTPS | 2.70 M | 2.40 M | 3 DTPS better (1.2 %) |
+| `prot_paladin`, TMI | 4.30 M | 3.90 M | the same |
 
 The finishing pass, measured on `quick` with T0.5 on and pre-raid Horde rules: it
 changes the climbed sets of `ret_paladin`, `mm_hunter`, `sv_hunter`, `feral_cat`,

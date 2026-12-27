@@ -88,7 +88,7 @@ SCREEN_FIRST, SCREEN_KEEP = 0.2, 3
 FINISH_ROUNDS, FINISH_PER_SLOT = 8, 2
 BONUS_TARGET = 0.1
 BUDGETS = {
-    "quick":    {"climb_iters": 1000, "passes": 2, "armor_cands": 4, "screen_top": 5,
+    "quick":    {"climb_iters": 400, "passes": 2, "armor_cands": 4, "screen_top": 5,
                  "screen_iters": 1000, "ench_iters": 2000, "final_target": 0.1,
                  "weight_target": 0.1, "weight_iters": 4000, "post_ench_passes": 0,
                  "finish_seeds": 2, "finish_moves": 14, "finish_iters": 400, "finish_target": 0.2,
