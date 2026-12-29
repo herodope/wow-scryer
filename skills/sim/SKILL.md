@@ -260,3 +260,9 @@ see what the rules cost.
     Ve'han is `horn_of_veho`). A wrong name fails `sim_gear` / `sim_compare`
     with a bare error; `sim_compare` `items` take ids, so look the id up
     before writing siml.
+15. **All potions share one 2 minute cooldown**: offensive (Spellblasting, Frenzy,
+    Mighty Rage), defensive (Stoneshield, protection, healing) and mana. Never advise
+    one of each, or add up their gains: each drink is a choice of one, and a potion
+    before the pull starts the same cooldown. The sim applies this. Healthstones,
+    Demonic and Dark Runes and Thistle Tea share a separate 2 minute cooldown, so one
+    of them goes beside a potion.

@@ -933,6 +933,17 @@ stamp.
 - **`limitCategory` is not enforced by the sim**, including an item paired
   with itself (Adaptive Combat Assistant is not unique but is limit category
   707).
+- **All potions share one 2 minute cooldown**: offensive (Spellblasting, Frenzy, Mighty Rage),
+  defensive (Stoneshield, protection, healing) and mana. Drinking one locks the rest, so
+  a preset's `resource_pot`, `defensive_pot` and `offensive_pot` compete for the same
+  drink. Measured in the client data (build 1.60.1.71619) and the sim's item db: every
+  potion the sim holds is in spell category 4, stated on the item or, as for the
+  Spellblasting and Frenzy potions, on its spell. The category cooldown is 120 s, but
+  300 s for four draughts (Major and Superior, Healing and Mana). The sim
+  applies it, a potion drunk before the pull included: one simmed 180 s `prot_warrior` fight
+  drinks Major Frenzy at -1.5 s and 118.9 s and no other potion. Healthstones,
+  Demonic and Dark Runes and Thistle Tea are not potions: they share a 2 minute
+  cooldown of their own (category 1153).
 - The preset boss deals no magic damage; `tschool` models magic melee.
 - **TMI counts healing.** A tank's TMI windows take the health healed (the
   player's healing model and regen) from the damage taken, so TMI and the
