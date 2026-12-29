@@ -140,10 +140,11 @@ def register(host) -> None:
         "talents at the pull, simmed for the fight's length. For 'how close was I to my sim' or 'was my DPS good for my "
         "gear'. Gives both numbers, the gap, the simmed spread of one fight, the auras at the pull and what the sim "
         "assumes; for a local log also a second sim with only the buffs and consumables they had at the pull, so how much "
-        "of the gap missing buffs explain. report: a link or code; left out, the newest local combat log (log= names another), at no points. "
+        "of the gap missing buffs explain. Also the player's casts per minute and first casts next to the sim's: for 'was my "
+        "rotation right' or 'compare my opener'. report: a link or code; left out, the newest local combat log (log= names another), at no points. "
         "fight: one ID, or last (default). player: a name from the fight; left out, the user's own saved character. "
         "race: only when the answer says it is not known. targets: how many the sim hits (default 1). DPS specs and tanks "
-        "that sim_status lists; not healing. Up to 4 points for a report not read before."))
+        "that sim_status lists; not healing. Up to 5 points for a report not read before."))
     def logs_vs_sim(report: str = "", log: str = "", fight: str = "", player: str = "", race: str = "",
                     targets: int = 1, target: float = 0) -> dict:
         return with_config(lambda c: versus.logs_vs_sim(c, report, log, fight, player, race, targets, target))

@@ -62,7 +62,8 @@ and any other MCP client can launch the server.
   your own API client: fights, tables, events, percentiles, rankings,
   characters and guilds
 - your logged DPS in a fight next to a sim of the gear and talents you had in
-  it, and, from a local combat log, how much of the gap missing buffs explain
+  it, your casts against the sim's rotation, and, from a local combat log, how
+  much of the gap missing buffs explain
 - auction prices from the auction addons you run (Naowh Forever's Market,
   Auctionator, aux, TSM's desktop app data), kept as one price history
 
@@ -349,7 +350,7 @@ stores in your data folder.
 | Tool | Does |
 |---|---|
 | `sim_status` | what is built, specs, rules profiles and recent jobs |
-| `sim_gear` | sims one gear set: DPS, threat, damage taken |
+| `sim_gear` | sims one gear set: DPS, threat, damage taken, what each ability did, the order of casts |
 | `sim_weights` | stat weights at a gear set, for one or more targets |
 | `sim_compare` | items in one slot against the worn one, also from your own bags and bank |
 | `sim_upgrades` | your next upgrades, from every source or one dungeon, boss or vendor (**writes**: a large search runs as a job) |
@@ -364,7 +365,7 @@ stores in your data folder.
 | Tool | Does |
 |---|---|
 | `logs_local_parse` | damage, healing, damage taken, casts and deaths from your own combat log |
-| `logs_vs_sim` | a player's logged DPS next to a sim of that fight's gear |
+| `logs_vs_sim` | a player's logged DPS and casts next to a sim of that fight's gear |
 | `logs_report` | a report's fights, players and NPCs |
 | `logs_table` | the site's tables for chosen fights: damage, healing, deaths, buffs, dispels and others |
 | `logs_events` | a fight's events in order, and gear at the pull |

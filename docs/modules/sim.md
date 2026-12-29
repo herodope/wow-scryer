@@ -133,11 +133,22 @@ unless `statsOnly`, `core.RunRaidSim` (`core.RunRaidSimConcurrent` with
 | `statsOnly` | ComputeStats only |
 | `concurrent` | split iterations over every core |
 | `printGear` | return the gear as `.gear.siml` text (`Siml`) |
+| `actions` | return what each ability of the player and the pets did (`Actions`) and the mean fight length (`Seconds`) |
+| `castLog` | sim one more fight at the job's seed and return the sim's own log of it (`Log`) |
 
 Result: `Name, Dps, Tps, Dtps, Tmi, Cod, Hps, DpsSd, TpsSd, DtpsSd, TmiSd,
-Iterations, ErrorPct, Err, Final[], Gear[], Sets[], Items[], Siml`. `Final`
-and `Gear` are indexed by proto `Stat`; `ErrorPct` is a Target ± run's 95 %
-interval in percent of the mean.
+Iterations, ErrorPct, Err, Final[], Gear[], Sets[], Items[], Siml, Actions[],
+Seconds, Log`. `Final` and `Gear` are indexed by proto `Stat`; `ErrorPct` is a
+Target ± run's 95 % interval in percent of the mean.
+
+An `Actions` entry is one action of the sim (`Spell`, `Item` or `Other`, with a
+`Tag`, and `Pet` for a pet's) with its `Casts`, `Damage` and `Threat` in a fight, on
+average. The sim counts an ability's own effects and many procs as casts too
+(Deep Wound, poisons, the hits of Arcane Missiles), so `Pressed` marks what the
+rotation cast: bisrun logs 20 more fights and looks for the casts that name an
+entry of the rotation. An ability the sim keeps no metrics of, such as a paladin's
+Judgement, is counted from those 20 fights. The other results of the job stay the
+same. For a 180-second fight, `actions` adds 0.03 to 0.26 s (measured on every spec).
 
 `bulk` (source in `bulk.go`) reads one request: `baseline` and `candidates`
 (jobs as above; their own seed and iterations are not read), `metric` (proto
@@ -375,6 +386,18 @@ tools say so and how to make one.
   `iterations` alone it runs that fixed count. It reports each metric with the
   standard error of its mean, the iterations run and the ± reached; a run that
   stops at the cap says the target was not reached.
+- `sim_gear` also lists what each ability did, by name, all ranks together: casts
+  per minute, DPS and TPS with their shares. Casts/min counts what the rotation cast,
+  the white hits and a pet's own abilities; `–` marks what something else sets off.
+  A pet's threat is not part of the set's TPS and gets no share. The rows add up to the
+  set's DPS and TPS within 2 % (measured on every spec); the shares are of the rows'
+  sum. An ability cast less than once in two minutes that does under 1 DPS and TPS is
+  left out.
+- `cast_order` (CLI `--cast-order SECONDS`) adds the casts of one simmed fight up to
+  that second, prepull included: the time, the player's rage, energy, focus or mana
+  just before, the cost, and the rotation entry behind it, by the sim's own numbering.
+  "(queued)" is the press of an ability that waits for the next swing; the swing is its
+  own line. It is one fight at a fixed seed, an example and no average.
 - `sim_compare` and `close-calls` rank each alternative against the current
   item on the sim's own Batch ranking (see Ranking). The lists they pick
   themselves (`top_n`, close-calls) can hold more candidates than rows: all are

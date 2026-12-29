@@ -607,6 +607,72 @@ class RulesTemplateTest(unittest.TestCase):
                         "exclude_enemy_patterns": []})
 
 
+CAST_LOG = """[-1.00] [ (#1)] Casting {ItemID: 50} (Cost = 0.000, Cast Time = 0s, GCD = 0s, Effective Time = 0s) APL: prepull 1
+[0.00] [ (#1)] Gained 30.000 rage from {SpellID: 9} (10.000 --> 40.000) of 100 total.
+[0.00] [ (#1) - Cat] Casting {SpellID: 3} (Cost = 25.000, Cast Time = 0s, GCD = 1s, Effective Time = 0s) APL: priority 1
+[0.50] [Target 1] Casting {OtherID: 3, Tag: 14} (Cost = 0.000, Cast Time = 0s, GCD = 0s, Effective Time = 0s)
+[1.00] [ (#1)] Casting {SpellID: 1, Tag: 1} (Cost = 0.000, Cast Time = 0s, GCD = 0s, Effective Time = 0s) APL: priority 7
+[1.20] [ (#1)] Casting {SpellID: 2} (Cost = 20.000, Cast Time = 490ms, GCD = 1.5s, Effective Time = 490ms) APL: priority 2 > group 2.1
+[1.20] [ (#1)] Casting {SpellID: 4} (Cost = 0.000, Cast Time = 0s, GCD = 0s, Effective Time = 0s)
+[1.69] [ (#1)] Spent 20.000 rage from {SpellID: 2} (40.000 --> 20.000) of 100 total.
+[2.00] [ (#1)] Spent 50.000 health from {SpellID: 4} (900.000 --> 850.000) of 900 total.
+[2.10] [ (#1)] Casting {SpellID: 1} (Cost = 15.000, Cast Time = 0s, GCD = 0s, Effective Time = 0s) APL: priority 7
+[2.10] [ (#1)] Spent 15.000 rage from {SpellID: 1} (21.000 --> 6.000) of 100 total.
+"""
+
+
+class CastsTest(unittest.TestCase):
+    """What each ability did, and one fight's casts, from invented sim output."""
+
+    def setUp(self):
+        from scryer.modules.sim import casts
+        self.casts = casts
+        db = SimpleNamespace(spells={1: "Strike", 2: "Slam"}, consumables={50: {"name": "Potion"}},
+                             name=lambda i: f"item {i}")
+        p = mock.patch.object(casts, "db", lambda: db)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def client(self, spell):
+        return {3: "Claw", 4: "Spark"}.get(spell)
+
+    def test_durations(self):
+        for text, want in (("0s", 0), ("1.5s", 1.5), ("490ms", 0.49), ("434.782608ms", 0.434782608), ("1m2.5s", 62.5)):
+            self.assertAlmostEqual(self.casts.seconds(text), want)
+
+    def test_the_casts_of_a_log(self):
+        got, main = self.casts.read_log(CAST_LOG, self.client)
+        self.assertEqual(main, "rage")
+        self.assertEqual([(c.at, c.name, c.queued, c.cost, c.have, c.entry) for c in got], [
+            (-1, "Potion", False, 0, None, "prepull 1"), (1, "Strike", True, 0, 40, "priority 7"),
+            (1.2, "Slam", False, 20, 40, "priority 2 > group 2.1"), (2.1, "Strike", False, 15, 20, "priority 7")])
+        self.assertAlmostEqual(got[2].done, 1.69)
+        text = self.casts.order_table(CAST_LOG, 1.5, self.client)
+        self.assertIn("| 1.00 | Strike (queued) | 40 | 0 | priority 7 |", text)
+        self.assertNotIn("2.10", text)
+        self.assertIn("No cast", self.casts.order_table("", 5, self.client))
+
+    def test_what_each_ability_did(self):
+        out = {"Seconds": 120.0, "Actions": [
+            {"Spell": 1, "Pressed": True, "Casts": 10, "Damage": 12000, "Threat": 24000},
+            {"Spell": 1, "Tag": 2, "Casts": 10, "Damage": 0, "Threat": 1200},    # a part of it
+            {"Spell": 4, "Passive": True, "Casts": 0, "Damage": 1200, "Threat": 1200},
+            {"Spell": 3, "Pet": "Cat", "Casts": 20, "Damage": 2400, "Threat": 2400},
+            {"Other": 3, "Tag": 14, "Casts": 40, "Damage": 6000, "Threat": 6000},
+            {"Item": 50, "Pressed": True, "Casts": 0.5, "Damage": 0, "Threat": 0},
+            {"Spell": 2, "Casts": 0.02, "Damage": 0, "Threat": 0}]}     # too rare for the logged fights to show
+        self.assertEqual({x.name for x in self.casts.abilities(out, self.client) if x.casts is None}, {"Spark"})
+        text = self.casts.abilities_table(out, "Tps", self.client)
+        rows = [r for r in text.splitlines() if r.startswith("|")][2:]
+        self.assertEqual(rows, ["| Strike | 5.0 | 100.0 | 55.6 | 210.0 | 77.8 |",
+                                "| White hits | 20.0 | 50.0 | 27.8 | 50.0 | 18.5 |",
+                                "| Claw (Cat) | 10.0 | 20.0 | 11.1 | 20.0 | – |",
+                                "| Spark | – | 10.0 | 5.6 | 10.0 | 3.7 |"])
+
+    def test_an_older_sim(self):
+        self.assertIn("scryer sim build", self.casts.abilities_table({"Dps": 1}, "Dps", self.client))
+
+
 class ModuleTest(TempRoot):
     def test_registers_the_manifest_tools(self):
         spec = registry.discover({}, ()).modules["sim"].spec
@@ -1141,6 +1207,45 @@ class HarnessTest(TempRoot):
         self.assertEqual(o["Err"], "")
         self.assertGreater(o["Iterations"], 0)
         self.assertLessEqual(o["ErrorPct"], 0.5)
+
+    def test_abilities_and_casts_of_every_spec(self):
+        """The breakdown changes no result, adds up to it, and the log's lines read."""
+        from scryer.modules.sim import casts
+        job = {"name": "x", "seed": 77, "iterations": 400, "concurrent": True}
+        for spec in harness.load_specs():
+            with self.subTest(spec):
+                base = harness.preset_path(spec)
+                plain, o = harness.one(job, base), harness.one({**job, "actions": True, "castLog": True}, base)
+                self.assertEqual(o["Err"], "")
+                self.assertEqual([plain[k] for k in ("Dps", "Tps", "Dtps", "Tmi")], [o[k] for k in ("Dps", "Tps", "Dtps", "Tmi")])
+                self.assertNotIn("Actions", plain)
+                found = casts.abilities(o, lambda spell: None)
+                self.assertAlmostEqual(sum(x.damage for x in found) / 60 / o["Dps"], 1, delta=0.02)
+                self.assertAlmostEqual(sum(x.threat for x in found if not x.pet) / 60 / o["Tps"], 1, delta=0.02)
+                order, main = casts.read_log(o["Log"], lambda spell: None)
+                self.assertIn(main, casts.RESOURCES)
+                self.assertGreater(len(order), 40)
+                self.assertGreater(order[-1].at, 100)
+                # What the log shows the rotation casting is what the breakdown counts as cast.
+                counted = {x.name for x in found if x.casts is not None}
+                self.assertEqual({c.name for c in order} - counted, set())
+
+    def test_the_rotations_casts_are_not_counted_twice(self):
+        from scryer.modules.sim import casts
+        for spec, name, most in (("arcane_mage", "Arcane Missiles", 7), ("prot_paladin", "Judgement", 9)):
+            o = harness.one({"name": "x", "seed": 77, "iterations": 400, "actions": True}, harness.preset_path(spec))
+            got = {x.name: x.casts for x in casts.abilities(o, lambda spell: None)}
+            self.assertTrue(3 < got[name] < most, (name, got[name]))
+
+    def test_sim_gear_text(self):
+        from scryer.modules.sim import api
+        text = api.sim_gear("preset", "prot_warrior", iterations=200, rules="test_rules", cast_order=5)
+        self.assertRegex(text, r"\| Shield Slam \| \d+\.\d \|")
+        self.assertIn("to second 5**", text)
+        self.assertRegex(text, r"\| -6\.00 \| Bloodrage \|")
+        self.assertNotIn("Rotation entry", api.sim_gear("preset", "prot_warrior", iterations=200, rules="test_rules"))
+        with self.assertRaisesRegex(ValueError, "seconds"):
+            api.sim_gear("preset", "prot_warrior", cast_order=-1, rules="test_rules")
 
     def _bulk(self, candidates, **kw):
         from scryer.modules.sim.gear import Gear

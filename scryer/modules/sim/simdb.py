@@ -39,6 +39,7 @@ class SimDB:
         self.zones = {z["id"]: z["name"] for z in d["zones"]}
         self.npcs = {n["id"]: n.get("name") for n in d["npcs"]}
         self.factions = {f["id"]: f["name"] for f in d.get("factions", [])}
+        self.spells = {s["id"]: s["name"] for s in d.get("spellIcons", [])}
         self.consumables = {c["id"]: c for c in d.get("consumables", [])}
         self.enchants = {}
         for e in d["enchants"]:

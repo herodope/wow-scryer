@@ -15,6 +15,9 @@
 // A job with targetErrorPct runs Target ± (SimOptions.precision): blocks until the named metric's 95 % ± is at most
 // that percent of its mean, capped at the job's iterations.
 //
+// A job with actions also returns what each ability did (casts, damage and threat of a fight, on average), and one
+// with castLog the sim's own log of one more fight, whose Casting lines name the rotation entry that cast.
+//
 // `bulk` ranks gear sets on upstream's Batch ranking (bulk.go): one baseline and candidate lanes at common seeds,
 // decided round by round by the sim's own ranking rule, with every lane's DPS, TPS, DTPS and TMI kept.
 //
@@ -47,8 +50,10 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -94,6 +99,8 @@ type Job struct {
 	StatsOnly  bool  `json:"statsOnly"`  // ComputeStats only, no sim
 	Concurrent bool  `json:"concurrent"` // split iterations over every core (one big final sim)
 	PrintGear  bool  `json:"printGear"`  // return the equipped gear as .gear.siml text
+	Actions    bool  `json:"actions"`    // return every ability's casts, damage and threat
+	CastLog    bool  `json:"castLog"`    // sim one more fight at the job's seed and return the sim's log of it
 
 	// Above 0: a Target ± run (SimOptions.precision), in blocks until targetMetric's 95 % ± is at most this percent
 	// of its mean, or to the iterations cap.
@@ -112,7 +119,29 @@ type Out struct {
 	Sets                          []string
 	Items                         []Item `json:",omitempty"` // the gear simmed, one entry per filled slot
 	Siml                          string `json:",omitempty"`
+
+	Actions []Action `json:",omitempty"`
+	Seconds float64  `json:",omitempty"` // with Actions: the mean fight length
+	Log     string   `json:",omitempty"`
 }
+
+// Action is one ability of the player or a pet: what it did in a fight, on average over the iterations.
+type Action struct {
+	Spell   int32  `json:",omitempty"`
+	Item    int32  `json:",omitempty"`
+	Other   int32  `json:",omitempty"` // proto.OtherAction, such as a white hit
+	Tag     int32  `json:",omitempty"` // tells versions of one ability apart
+	Pet     string `json:",omitempty"`
+	Passive bool   `json:",omitempty"` // a proc: another action set it off
+	Pressed bool   `json:",omitempty"` // the rotation cast it itself in one of pressFights fights
+	Casts   float64
+	Damage  float64
+	Threat  float64
+}
+
+// The sim counts the casts of an ability's own effects and of many procs like any other, and only its log tells them
+// from what the rotation cast. This many more fights are logged for that.
+const pressFights = 20
 
 var (
 	names     *siml.Names
@@ -260,6 +289,7 @@ func run(j Job) (o Out) {
 	if j.StatsOnly {
 		return
 	}
+	plain := googleProto.Clone(req).(*proto.RaidSimRequest)
 	var res *proto.RaidSimResult
 	if j.Concurrent {
 		res = core.RunRaidSimConcurrent(req)
@@ -282,7 +312,104 @@ func run(j Job) (o Out) {
 		o.Iterations = res.IterationsDone
 	}
 	o.ErrorPct = res.ErrorPct
+	if j.Actions {
+		o.Seconds = res.AvgIterationDuration
+		o.Actions = actions(m, "", float64(o.Iterations))
+		log, err := fightLog(plain, pressFights)
+		if err != nil {
+			o.Err = err.Error()
+			return
+		}
+		o.Actions = markPressed(o.Actions, pressedIn(log))
+	}
+	if j.CastLog {
+		if o.Log, err = fightLog(plain, 1); err != nil {
+			o.Err = err.Error()
+		}
+	}
 	return
+}
+
+// fightLog returns the sim's log of this many fights of a request, from its seed on.
+func fightLog(req *proto.RaidSimRequest, fights int32) (string, error) {
+	req = googleProto.Clone(req).(*proto.RaidSimRequest)
+	req.SimOptions.Iterations, req.SimOptions.Precision = fights, nil
+	req.SimOptions.Debug, req.SimOptions.DebugFirstIteration = fights > 1, true
+	res := core.RunRaidSim(req)
+	if res.Error != nil {
+		return "", errors.New("cast log: " + res.Error.Message)
+	}
+	return res.Logs, nil
+}
+
+type actionKey struct{ spell, item, other, tag int32 }
+
+// A cast of the player's (a pet's label goes on after the number) by an entry of the rotation, in the sim's log.
+var rotationCast = regexp.MustCompile(`\(#1\)\] Casting \{(Spell|Item|Other)ID: (\d+)(?:, Tag: (-?\d+))?\}.* APL: `)
+
+// markPressed marks the abilities the rotation cast, and adds those the sim keeps no metrics of, such as a paladin's
+// Judgement, whose casts are the logged fights' average.
+func markPressed(done []Action, pressed map[actionKey]int) []Action {
+	for i, a := range done {
+		k := actionKey{a.Spell, a.Item, a.Other, a.Tag}
+		if a.Pet == "" && pressed[k] > 0 {
+			done[i].Pressed = true
+			delete(pressed, k)
+		}
+	}
+	kept := len(done)
+	for k, n := range pressed {
+		// Queued for the next swing: the press has tag 1, and the swing without one is the cast.
+		if k.tag == 1 && slices.ContainsFunc(done[:kept], func(a Action) bool {
+			return a.Pressed && a.Tag == 0 && a.Spell == k.spell && a.Item == k.item && a.Other == k.other
+		}) {
+			continue
+		}
+		done = append(done, Action{Spell: k.spell, Item: k.item, Other: k.other, Tag: k.tag, Pressed: true,
+			Casts: float64(n) / pressFights})
+	}
+	return done
+}
+
+// pressedIn returns the abilities the rotation itself cast in a log, and how often.
+func pressedIn(log string) map[actionKey]int {
+	out := map[actionKey]int{}
+	for _, m := range rotationCast.FindAllStringSubmatch(log, -1) {
+		id, _ := strconv.Atoi(m[2])
+		tag, _ := strconv.Atoi(m[3]) // none: 0
+		k := actionKey{tag: int32(tag)}
+		switch m[1] {
+		case "Spell":
+			k.spell = int32(id)
+		case "Item":
+			k.item = int32(id)
+		default:
+			k.other = int32(id)
+		}
+		out[k]++
+	}
+	return out
+}
+
+// actions returns what each ability of a unit and its pets did in a fight, on average; abilities that did nothing are
+// left out.
+func actions(u *proto.UnitMetrics, pet string, iterations float64) (out []Action) {
+	for _, a := range u.Actions {
+		x := Action{Spell: a.Id.GetSpellId(), Item: a.Id.GetItemId(), Other: int32(a.Id.GetOtherId()), Tag: a.Id.Tag,
+			Pet: pet, Passive: a.IsPassive}
+		for _, t := range a.Targets {
+			x.Casts += float64(t.Casts) / iterations
+			x.Damage += t.Damage / iterations
+			x.Threat += t.Threat / iterations
+		}
+		if x.Casts != 0 || x.Damage != 0 || x.Threat != 0 {
+			out = append(out, x)
+		}
+	}
+	for _, p := range u.Pets {
+		out = append(out, actions(p, p.Name, iterations)...)
+	}
+	return out
 }
 
 // build returns the job's request: the base request with the job's gear, player and encounter overrides applied. It

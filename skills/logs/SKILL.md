@@ -37,6 +37,7 @@ Two sources:
 | One player's spells in it | the same with `type=DamageDone source=<name>` (`Healing`, `Casts`) |
 | What hit the raid; who died to what | the same with `type=DamageTaken view=Ability`; `type=Deaths` |
 | A player's DPS against a sim of their gear in that fight | `logs_vs_sim player=` (newest local log, last boss; `log=`, `fight=`), or with `report=` |
+| A player's casts and opener against the sim's rotation | the same: read `casts` |
 | Trash, a dungeon or a target dummy | `logs_local_parse time=21:38-21:43`, or `fights=all` for the whole log |
 
 Choosing:
@@ -77,6 +78,9 @@ Answering:
   consumables cost (name the ones in `without`), `left` is the rest. Never say how
   much of `left` one cause explains. A report has no such split: when the user
   has the local log of the fight, use `log=`.
+- `casts` compares counts, not decisions: name the abilities furthest from the sim
+  and what may explain it (targets, not tanking, movement, a death) before
+  calling anything a mistake.
 - Give the finding, not the table: what stands out and what to change.
 - `name_from: report` or `log` means the user's client data lacks the name;
   `client_name` means it says otherwise. Both are normal for new bosses.

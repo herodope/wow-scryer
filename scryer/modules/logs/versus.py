@@ -19,7 +19,7 @@ from functools import partial
 from pathlib import Path
 
 from scryer.core.envelope import envelope
-from scryer.modules.logs import access, buffs, combatlog, events, ledger, localparse, refs, reports, tables
+from scryer.modules.logs import access, buffs, combatlog, events, ledger, localparse, refs, reports, rotation, tables
 from scryer.modules.logs.access import Api, LogsError
 from scryer.modules.logs.names import Names
 
@@ -54,6 +54,8 @@ class Logged:
     seconds: float
     guid: str | None = None     # a report does not give it
     seen: combatlog.AtPull | None = None            # a report does not show every buff
+    casts: list[combatlog.Cast] | None = None       # in order; None: not read, for the reason in no_casts
+    no_casts: str = ""
     facts: dict = field(default_factory=dict)       # more of what was logged
 
 
@@ -121,7 +123,8 @@ def from_log(cfg, log: str, fight: str, player: str, saved: list[dict], names: N
     seen.auras |= set(who.auras)
     logged = Logged(t.name(guid), who.spec_id, who.talents, who.gear,
                     sorted({names.client("spell", a) or f"spell {a}" for a in seen.auras}),
-                    sum(targets.values()), chosen["ms"] / 1000, guid, seen, facts)
+                    sum(targets.values()), chosen["ms"] / 1000, guid, seen,
+                    combatlog.casts(path, *chosen["span"], guid, rotation.BEFORE), facts=facts)
     head = {"log": path.name, "fight": localparse.fight_row(chosen, names)}
     return logged, head, f"combat log {path.name}"
 
@@ -157,7 +160,7 @@ def from_report(cfg, link: str, fight: str, player: str, saved: list[dict], name
         targets = sorted(((r["name"], r["total"]) for r in row.get("targets") or []), key=lambda r: -r[1])
         logged = Logged(names_by_id[ident], int(e["specID"]), {int(x["id"]): int(x["rank"]) for x in e["talentTree"]},
                         gear, [a.get("name") or f"spell {a.get('ability')}" for a in e.get("auras") or []],
-                        total, ms / 1000, None, None,
+                        total, ms / 1000, None, None, *rotation.of_report(api, ref, report, chosen, ident),
                         {"active_pct": round(100 * active / ms, 1) if active and ms else None,
                          "top_targets": [{"name": n, "total": x} for n, x in targets[:TOP]]})
     except (AttributeError, KeyError, TypeError, ValueError):
@@ -242,7 +245,7 @@ def simulate(who: dict, race: str | None, seconds: float, targets: int, target: 
     if not target > 0:
         raise ValueError(f"target is a percent of the mean above 0, such as 0.1; got {target:g}")
     job = gear.job("log", iterations=consts.RANKING_CAP, seed=consts.SEED_COMPARE, concurrent=True, race=race,
-                   talents=who["talents"], duration=round(seconds, 1), targetErrorPct=target,
+                   actions=True, castLog=True, talents=who["talents"], duration=round(seconds, 1), targetErrorPct=target,
                    targetMetric="PrecisionMetricDps", **({"targets": targets} if targets > 1 else {}))
 
     def run(base: Path, request: dict) -> dict:
@@ -250,7 +253,7 @@ def simulate(who: dict, race: str | None, seconds: float, targets: int, target: 
         if o["Err"]:
             raise ValueError(o["Err"])
         return {"dps": o["Dps"], "sd": o["DpsSd"], "error_pct": o.get("ErrorPct", 0.0), "iterations": o["Iterations"],
-                "request": request}
+                "request": request, "run": o}
 
     preset = Path(harness.preset_path(spec))
     request = json.loads(preset.read_text(encoding="utf-8"))
@@ -320,6 +323,8 @@ def logs_vs_sim(cfg, link: str = "", log: str = "", fight: str = "", player: str
             toon, got, assumes, origin = ask_sim(compare)
             changed = got.get("changed")
             now = assumed(changed["request"], names, targets) if changed else None
+            casts, cast_note = rotation.side_by_side(who, (changed or got)["run"], names,
+                                                     "sim_as_buffed" if changed else "sim")
             world = sorted({names.client("spell", a) or f"spell {a}" for a in who.seen.auras & buffs.WORLD}) if changed else []
     except localparse.ERRORS + access.ERRORS as exc:
         if api:
@@ -336,8 +341,8 @@ def logs_vs_sim(cfg, link: str = "", log: str = "", fight: str = "", player: str
             "sim": {"spec": got["spec"], "race": got["race"], "race_from": origin, "dps": round(got["dps"], 1),
                     "error_pct_95": round(got["error_pct"], 3), "iterations": got["iterations"],
                     "one_fight_sd": round(got["sd"], 1), "time_s": round(who.seconds, 1)},
-            "gap": gap, "not_simmed": toon["lost"] + got["lost"] + world, "auras_at_pull": who.auras, "sim_assumes": assumes}
-    notes = [GAP_NOTE, "both DPS count pets; the logged one counts every target", SEEN_NOTE if changed else REPORT_NOTE]
+            "gap": gap, **casts, "not_simmed": toon["lost"] + got["lost"] + world, "auras_at_pull": who.auras, "sim_assumes": assumes}
+    notes = [GAP_NOTE, "both DPS count pets; the logged one counts every target", SEEN_NOTE if changed else REPORT_NOTE, cast_note]
     if changed:
         full, had = ([*a["buffs"], *a["consumables"]] for a in (assumes, now))
         data["sim_as_buffed"] = {"dps": round(changed["dps"], 1), "error_pct_95": round(changed["error_pct"], 3),

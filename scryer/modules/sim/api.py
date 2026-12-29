@@ -9,7 +9,7 @@ import json
 import re
 from pathlib import Path
 
-from . import analysis, harness, jobs, pins, results, specs, tables
+from . import analysis, casts, harness, jobs, pins, results, specs, tables
 from . import characters as C
 from . import weights as W
 from .consts import (BUDGETS, DEFAULT_EP_CI, DEFAULT_TARGET, EP_TARGET_METRICS, METRICS,
@@ -284,16 +284,19 @@ def _metric_name(metric, spec):
 
 
 def sim_gear(gear="preset", spec=None, race=None, iterations=None, targets=1,
-             encounter="boss", tschool=None, rules=None, target=None, metric=None):
+             encounter="boss", tschool=None, rules=None, target=None, metric=None, cast_order=0):
     """iterations alone: that fixed count. Otherwise Target ± (target, percent of
     the mean, 95 %) on metric (default: the spec's), capped at iterations or
-    RANKING_CAP."""
+    RANKING_CAP. cast_order: list the casts of one more fight up to this second."""
+    if cast_order < 0:
+        raise ValueError("cast_order is how many seconds of one fight to list, 0 for none")
     spec, race, talents, prof = character_setup(gear, spec, race)
     ctx = context(spec, rules, race, talents=talents)
     g, label = load_gear(ctx, gear, prof)
     enc = _enc(encounter, targets, tschool)
     t, its = _precision(target, iterations)
     m = _metric_name(metric, ctx.spec)
+    enc |= {"actions": True, "castLog": cast_order > 0}
     o = analysis.sim_gear(ctx, g, iterations=its, target=t, metric=m, **enc)
     n = o.get("Iterations") or its
     if t:
@@ -302,6 +305,12 @@ def sim_gear(gear="preset", spec=None, race=None, iterations=None, targets=1,
     else:
         ran = f"{n} iterations"
     sets = ", ".join(o["Sets"]) or "none"
+    with casts.client_spells() as client:
+        done = ["", casts.abilities_table(o, m, client)]
+        if cast_order:
+            done += ["", f"**The casts of one fight, to second {cast_order:g}** (an example: the next fight differs)",
+                     casts.order_table(o["Log"], cast_order, client) if o.get("Log")
+                     else f"No cast order: {casts.OLD_BUILD}."]
     return "\n".join([
         header(ctx, f"{ran} · {_enc_label(encounter, targets, tschool)}"),
         f"gear: {label}", "",
@@ -309,7 +318,7 @@ def sim_gear(gear="preset", spec=None, race=None, iterations=None, targets=1,
         f"active sets: {sets}",
         "(± is the standard error of each mean; a Target ± is the 95 % interval, 1.96 of them. "
         "DTPS counts melee damage taken only; TMI is health-normalised spike damage net of the "
-        "preset's tank healing.)"])
+        "preset's tank healing.)", *done])
 
 
 def stat_weights(gear="preset", metrics=("tps", "dps", "dtps", "tmi"), targets=(1,), iterations=None,

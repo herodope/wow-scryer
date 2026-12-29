@@ -48,6 +48,7 @@ python -m scryer.modules.logs.probe call logs_vs_sim fight=last
 | `combatlog.py` | which combat logs exist, their format, their encounters |
 | `localparse.py` | `logs_local_parse` |
 | `versus.py` | `logs_vs_sim` |
+| `rotation.py` | the casts of a `logs_vs_sim` answer |
 | `formats.py` | what the API's untyped answers hold, for `probe formats` |
 | `probe.py` | live checks of the API, run by the user |
 
@@ -175,6 +176,7 @@ it needs no rules profile.
 | `sim` | DPS with its 95 % ± and iterations, and `one_fight_sd`: how much one simmed fight differs from the next |
 | `sim_as_buffed` | for a local log: the same sim with only the buffs and consumables seen at the pull; `without` and `with` name what differs from `sim_assumes` |
 | `gap` | logged less simmed DPS, as a share of the sim and in `one_fight_sd`s; with `sim_as_buffed` also `from_buffs` (what the missing buffs cost the sim) and `left` (the rest) |
+| `casts` | the player's casts next to the sim's: `per_minute` for each ability, and `opener`, the first 12 casts of both (see below) |
 | `not_simmed` | items, enchants, suffixes, talents and world buffs the sim lacks |
 | `auras_at_pull` | what was on the player at the pull; from a report only part of it |
 | `sim_assumes` | the preset's buffs, debuffs, consumables, targets and target level |
@@ -204,6 +206,26 @@ it needs no rules profile.
 | weapon oil or stone | it is a temporary enchant of the hand |
 | debuffs on the target, poisons and other weapon imbues, potions, explosives, runes, Dark Inspiration | always, as in the preset |
 
+`casts` compares the casts with the sim that `next_to` names: `sim_as_buffed` when there is
+one, else `sim`.
+
+- `per_minute` counts the logged casts over the whole fight and what the sim's rotation
+  casts on average, all ranks of an ability together. A death or time out of range
+  lowers the logged side. The 20 most cast abilities are listed; `more_abilities`
+  counts the rest, and one under 0.3 a minute on both sides is left out.
+- `opener` gives seconds from the pull, when a cast ends. The log's part starts up to 10
+  seconds before the pull, as far as the log goes back; a report holds nothing before it.
+  The sim's part is one simmed fight, an example.
+- Abilities are matched by spell ID, then by name; an item by the spell its use casts,
+  from the client data. White hits, Auto Shot and pets are left out. `not_compared`
+  names logged casts that the sim says no player makes, such as a proc. A logged cast
+  with 0 in the sim is one the sim's rotation does not use, or a proc it does not know.
+- It does not say which cast was wrong: that needs the cooldowns, resources and
+  procs of the moment, which are NOT MEASURED here.
+
+Measured on one fight of a prot warrior in a log and its report: the same casts per
+minute and the same opener.
+
 The game's own list of a player's buffs at the pull (`COMBATANT_INFO`) is not
 enough. Of 8,932 raid buffs that a refresh or removal in the fight proves were up,
 in eight logs, it holds 7 %, and never Battle Shout, Trueshot Aura, Leader of the Pack
@@ -226,8 +248,8 @@ which is also the ID of the sim's suffix options. A report's `CombatantInfo` eve
 hold the same (`bonusIDs`), and for two players of one fight the log and its
 report gave the same damage, build and simmed DPS on the preset's buffs.
 
-A report not read before costs up to 4 points: 2 for the report, 1 for its
-`CombatantInfo` events, 1 for the damage table. A sim takes seconds, and a local log
+A report not read before costs up to 5 points: 2 for the report, 1 for its
+`CombatantInfo` events, 1 for the damage table, 1 for the player's casts. A sim takes seconds, and a local log
 needs two.
 
 ## Warcraft Logs API

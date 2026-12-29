@@ -65,6 +65,14 @@ class Names:
         return {r[0] for r in self._con.execute(
             "SELECT EffectTriggerSpell FROM SpellEffect WHERE SpellID=? AND EffectTriggerSpell>0", (int(spell),))}
 
+    def used(self, item: int) -> set[int]:
+        """The spells that using an item casts, which is how a log names its use."""
+        if self._con is None or not {"ItemEffect", "ItemXItemEffect"} <= set(self._have):
+            return set()
+        return {r[0] for r in self._con.execute(
+            "SELECT e.SpellID FROM ItemXItemEffect x JOIN ItemEffect e ON e.ID=x.ItemEffectID "
+            "WHERE x.ItemID=? AND e.TriggerType=0 AND e.SpellID>0", (int(item),))}
+
     def label(self, kind: str, ident, name: str | None) -> dict:
         """{} when the client has the same name, else what differs: name_from
         the origin (the client lacks it) or the client's other name."""

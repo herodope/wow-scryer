@@ -38,6 +38,9 @@ def configure(ctx) -> paths.SimPaths | None:
     if cfg is None:
         return None
     from scryer.modules.characters import client_dir
+
+    from . import casts
+    casts.use_config(cfg)
     return paths.use(Path(cfg.data_root), client_dir(cfg))
 
 
@@ -95,7 +98,9 @@ def register(host):
 
     @host.tool("sim_gear", title="Sim one gear set", description=(
         "Sim one gear set: TPS/DPS/DTPS/TMI/CoD with standard errors, HP, armor, defense, active "
-        "set bonuses. gear: .gear.siml text, a sim result set id, a job id, 'preset', or "
+        "set bonuses, and what each ability did (casts per minute, DPS, TPS). cast_order: also list "
+        "the casts of one simmed fight up to this second, with the rotation entry behind each (30 "
+        "shows an opener). gear: .gear.siml text, a sim result set id, a job id, 'preset', or "
         "'character:<name>' (that character's equipped gear, race and talents). Runs to a Target "
         "± (target: percent of the mean, 95 %, default 0.1) on metric (dps|tps|dtps|tmi, default "
         "the spec's), capped at iterations (default 40000); iterations alone runs that fixed "
@@ -105,9 +110,10 @@ def register(host):
     def sim_gear(gear: str = "preset", spec: str | None = None, race: str | None = None,
                  iterations: int | None = None, targets: int = 1, encounter: str = "boss",
                  tschool: str | None = None, rules_profile: str | None = None,
-                 target: float | None = None, metric: str | None = None) -> dict:
+                 target: float | None = None, metric: str | None = None,
+                 cast_order: float = 0) -> dict:
         return call(api.sim_gear, gear, spec, race, iterations, targets, encounter, tschool,
-                    rules_profile, target, metric)
+                    rules_profile, target, metric, cast_order)
 
     @host.tool("sim_weights", title="Stat weights", description=(
         "Stat weights at a gear set on the sim's own stat weights run: per stat, paired runs "
@@ -277,6 +283,8 @@ def add_cli(sub, ctx):
     q.add_argument("--targets", type=int, default=1)
     q.add_argument("--encounter", default="boss")
     q.add_argument("--tschool")
+    q.add_argument("--cast-order", type=float, default=0, metavar="SECONDS",
+                   help="also list the casts of one simmed fight up to this second")
     q = add("weights", "stat weights at a gear set")
     q.add_argument("--gear", default="preset")
     q.add_argument("--metrics", default="tps,dps,dtps,tmi")
@@ -427,7 +435,7 @@ def _run(a) -> int:
     elif c == "sim":
         _print(api.sim_gear(a.gear, iterations=a.iterations, targets=a.targets,
                             encounter=a.encounter, tschool=a.tschool, target=a.target,
-                            metric=a.metric, **common))
+                            metric=a.metric, cast_order=a.cast_order, **common))
     elif c == "weights":
         _print(api.stat_weights(a.gear, _csv(a.metrics), [int(t) for t in _csv(a.targets)],
                                 a.iterations, encounter=a.encounter, tschool=a.tschool,

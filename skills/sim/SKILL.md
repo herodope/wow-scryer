@@ -17,8 +17,10 @@ default rules profile, metric and set toggles.
    profile hash), answer from it and say it is **saved data from <date>**, not
    a fresh sim. If it is stale, re-sim before quoting a number.
 2. **Fast tools next.** One item vs another: `sim_compare`. What a stat is
-   worth: `sim_weights`. A set's numbers: `sim_gear`. Each takes seconds to a
-   minute.
+   worth: `sim_weights`. A set's numbers, what each ability does and the order
+   of casts: `sim_gear` (`cast_order=30` lists the first 30 seconds of one simmed
+   fight). Each takes seconds to a minute. Quote casts per minute from the table;
+   the order is one example fight, so never call it the only right order.
 3. **The next upgrade, or what to farm: `sim_upgrades`** on the character
    (`gear="character:<key>"`). It tries every item the rules allow, one at a
    time in each slot it fits, and ranks the best `top_n` against the worn gear.

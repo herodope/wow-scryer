@@ -25,7 +25,7 @@ from unittest import mock
 from scryer.core import registry
 from scryer.modules.logs import client as C
 from scryer.modules import logs
-from scryer.modules.logs import access, buffs, cache, combatlog, credentials, events, formats, ledger, localparse, names, people, probe, rankings, refs, reports, signin, status, tables, versus
+from scryer.modules.logs import access, buffs, cache, combatlog, credentials, events, formats, ledger, localparse, names, people, probe, rankings, refs, reports, rotation, signin, status, tables, versus
 
 CODE = "aBcDeFgH12345678"
 SECRET, TOKEN = "s3cr3t-value", "t0ken-value"
@@ -1880,6 +1880,66 @@ class TestAtPull(LogsCase):
         self.assertEqual(self.read([totem % 10], totem % 11, totem.replace(BOB, BOSS) % 12).summoned, {10, 11})
 
 
+class TestCasts(LogsCase):
+    write = TestLocalParse.write
+
+    def test_a_players_casts(self):
+        (self.root / "Logs").mkdir()
+        path = self.write(cast(ANN, BOSS, 1, "One"), (2.5, cast(ANN, BOSS, 2, "Two")), (3, cast(BOB, BOSS, 3, "Three")),
+                          (4, cast(ANN, BOSS, 4, "Four").replace("SUCCESS", "FAILED")), before=[cast(ANN, BOSS, 5, "Long before")])
+        text = path.read_bytes()
+        path.write_bytes(text.replace(
+            line("21:01:00.000", 'ENCOUNTER_START,9,"Boss",3,10,1').encode(),
+            line("21:00:56.000", cast(ANN, BOSS, 6, "Just before")).encode()
+            + line("21:01:00.000", 'ENCOUNTER_START,9,"Boss",3,10,1').encode()) + line(
+            "21:02:10.000", cast(ANN, BOSS, 7, "After")).encode())
+        e = combatlog.index(path).encounters[0]
+        got = combatlog.casts(path, e.start, e.end, guid(ANN), 10)
+        self.assertEqual([(c.at_s, c.spell, c.name) for c in got], [(-4.0, 6, "Just before"), (1.0, 1, "One"), (2.5, 2, "Two")])
+
+
+SIM_DB = mock.Mock(spells={10: "Bolt", 11: "Bolt", 12: "Slam", 13: "Spark"}, consumables={50: {"name": "Potion"}})
+SIM_RUN = {"Seconds": 60.0, "Actions": [
+    {"Spell": 10, "Pressed": True, "Casts": 6, "Damage": 600, "Threat": 60},
+    {"Spell": 11, "Casts": 6, "Damage": 60, "Threat": 6},                   # what the bolt sets off
+    {"Spell": 12, "Pressed": True, "Casts": 3, "Damage": 0, "Threat": 30},
+    {"Spell": 13, "Casts": 9, "Damage": 90, "Threat": 9},
+    {"Item": 50, "Pressed": True, "Casts": 1, "Damage": 0, "Threat": 0},
+    {"Other": 3, "Casts": 30, "Damage": 300, "Threat": 30},
+    {"Spell": 12, "Pet": "Rex", "Casts": 5, "Damage": 50, "Threat": 5}],
+    "Log": "\n".join((
+        "[-2.00] [ (#1)] Casting {ItemID: 50} (Cost = 0.000, Cast Time = 0s, GCD = 0s, Effective Time = 0s) APL: prepull 1",
+        "[0.00] [ (#1)] Casting {SpellID: 10} (Cost = 5.000, Cast Time = 1.5s, GCD = 1.5s, Effective Time = 1.5s) APL: priority 2",
+        "[0.10] [ (#1)] Casting {SpellID: 12, Tag: 1} (Cost = 0.000, Cast Time = 0s, GCD = 0s, Effective Time = 0s) APL: priority 3",
+        "[0.90] [ (#1)] Casting {SpellID: 12} (Cost = 15.000, Cast Time = 0s, GCD = 0s, Effective Time = 0s) APL: priority 3"))}
+
+
+class TestRotation(unittest.TestCase):
+    def compare(self, *logged, run=SIM_RUN):
+        names_ = mock.Mock(client=lambda kind, i: None, used=lambda item: {500} if item == 50 else set())
+        with mock.patch("scryer.modules.sim.casts.db", lambda: SIM_DB):
+            return rotation.compare([combatlog.Cast(*c) for c in logged], 120, run, names_)
+
+    def test_per_minute_and_opener(self):
+        got = self.compare((-3, 500, "Quaff"), (1, 10, "Bolt"), (2, 9, "Bolt"), (2.1, 11, "Bolt"), (3, 13, "Spark"),
+                           (4, 99, "Kick"), (5, 75, "Auto Shot"))
+        # 9 is a rank the sim does not play; 11 and 13 the sim does not cast itself.
+        self.assertEqual(got["per_minute"], [
+            {"ability": "Bolt", "logged": 1.0, "sim": 6}, {"ability": "Slam", "logged": 0.0, "sim": 3},
+            {"ability": "Quaff", "logged": 0.0, "sim": 1}, {"ability": "Kick", "logged": 0.5, "sim": 0}])
+        self.assertEqual(got["not_compared"], ["Bolt", "Spark"])
+        self.assertEqual(got["opener"], {"logged": ["-3.0 Quaff", "1.0 Bolt", "2.0 Bolt", "4.0 Kick"],
+                                         "sim": ["-2.0 Potion", "0.9 Slam", "1.5 Bolt"]})
+
+    def test_rows_are_capped(self):
+        got = self.compare(*((1, 1000 + i, f"Spell {i}") for i in range(30)))
+        self.assertEqual((len(got["per_minute"]), got["more_abilities"], len(got["opener"]["logged"])),
+                         (rotation.ROWS, 33 - rotation.ROWS, rotation.OPENER))
+
+    def test_an_older_sim(self):
+        self.assertIsNone(self.compare((1, 10, "Bolt"), run={"Dps": 1}))
+
+
 class TestBuffs(unittest.TestCase):
     PRESET = {"raid": {"buffs": {"battleShout": 1, "windfuryTotem": True, "markOfTheWild": True}, "debuffs": {"sunderArmor": True},
                        "parties": [{"buffs": {"manaSpringTotem": "TristateEffectImproved", "darkInspiration": 5}, "players": [
@@ -1929,7 +1989,7 @@ class TestBuffs(unittest.TestCase):
 class TestVersus(LogsCase):
     NAMES = {("class_of_spec", 9): 8, ("talent", 901): 1001, ("talent", 903): 1003, ("spell", 61): "Spirit"}
     SIM = {"spec": "a_mage", "race": "RaceTroll", "dps": 50.0, "sd": 5.0, "error_pct": 0.1, "iterations": 900,
-           "lost": [], "request": {"raid": {"parties": [{"players": [{"consumables": {
+           "lost": [], "run": SIM_RUN, "request": {"raid": {"parties": [{"players": [{"consumables": {
                "flaskId": 1, "potions": [2, 3], "elixirIds": [4, 1]}, "buffs": {"thorns": True}}],
                "buffs": {"manaSpringTotem": "TristateEffectMissing"}}], "buffs": {"battleShout": 1, "windfuryTotem": False},
                "debuffs": {"sunderArmor": True}}, "encounter": {"targets": [{"level": 63}]}}}
@@ -1939,6 +1999,7 @@ class TestVersus(LogsCase):
         super().setUp()
         # These keep the simdb.db they find when first imported: load them before it is faked.
         importlib.import_module("scryer.modules.sim.characters")
+        importlib.import_module("scryer.modules.sim.casts")
         self.cfg.client = self.root
         (self.root / "Logs").mkdir()
         self.saved, self.asked = [self.PROFILE], []
@@ -1959,6 +2020,7 @@ class TestVersus(LogsCase):
                           ("scryer.modules.logs.versus.saved_characters", lambda cfg: self.saved),
                           ("scryer.modules.logs.versus.simulate", simulate),
                           ("scryer.modules.sim.simdb.db", lambda: mock.Mock(consumables=DRINKS)),
+                          ("scryer.modules.sim.casts.db", lambda: SIM_DB),
                           ("scryer.modules.sim.paths._current", None),      # put back after the test
                           ("scryer.modules.logs.names.Names.client", lambda _, kind, i: self.NAMES.get((kind, i)))):
             p = mock.patch(what, new)
@@ -2006,6 +2068,18 @@ class TestVersus(LogsCase):
         self.assertEqual(d["sim_assumes"], {"buffs": ["battle shout", "thorns"], "debuffs": ["sunder armor"],
                                             "consumables": ["item 1", "item 4"], "targets": 1, "target_level": 63})
         self.assertEqual((out["verified"], out["source"]), ("simulated", "combat log WoWCombatLog-122226_210000.txt; the sim"))
+
+    def test_casts(self):
+        self.log((1, cast(ANN, BOSS, 10, "Bolt")), (2, cast(ANN, BOSS, 99, "Kick")), (3, cast(BOB, BOSS, 12, "Slam")))
+        out = self.ask()
+        got = out["data"]["casts"]
+        self.assertEqual((got["next_to"], got["opener"]["logged"]), ("sim_as_buffed", ["1.0 Bolt", "2.0 Kick"]))
+        self.assertEqual(got["per_minute"][0], {"ability": "Bolt", "logged": 1.0, "sim": 6})
+        self.assertIn(rotation.NOTE, out["notes"])
+        with mock.patch.dict(self.SIM, run={"Dps": 1}):
+            out = self.ask()
+        self.assertNotIn("casts", out["data"])
+        self.assertIn("scryer sim build", " ".join(out["notes"]))
 
     def test_buffs_of_the_log(self):
         """Buffs the pull line lacks count when the log's events show them."""
@@ -2070,7 +2144,13 @@ class TestVersus(LogsCase):
                               "targets": [{"name": "Add", "total": 300}, {"name": "First Boss", "total": 1500}]}],
                  "totalTime": 90000}
         return (report_answer(report()), report_answer({"revision": 1, "visibility": "public", "events": {
-            "data": [info], "nextPageTimestamp": None}}, 1), table_answer(table))
+            "data": [info], "nextPageTimestamp": None}}, 1), table_answer(table), self.cast_answer())
+
+    def cast_answer(self, **page):
+        def event(at, what="cast", source=1):
+            return {"timestamp": 80000 + at, "type": what, "sourceID": source, "abilityGameID": 10, "fight": 3}
+        return report_answer({"revision": 1, "visibility": "public", "events": {
+            "data": [event(500, "begincast"), event(2000), event(3000, source=2)], "nextPageTimestamp": None, **page}}, 1)
 
     def test_from_a_report(self):
         out = self.ask(link=CODE, fight="3", api=self.api(*self.report_answers()))
@@ -2082,8 +2162,15 @@ class TestVersus(LogsCase):
         self.assertNotIn("left", d["gap"])
         self.assertIn(versus.REPORT_NOTE, out["notes"])
         self.assertEqual((d["cached"], d["private"], d["source_url"][-8:], d["sim"]["race"], self.queries),
-                         (False, False, "#fight=3", "RaceUndead", 3))
+                         (False, False, "#fight=3", "RaceUndead", 4))
+        self.assertEqual((d["casts"]["next_to"], len(d["casts"]["opener"]["logged"])), ("sim", 1))
+        self.assertTrue(d["casts"]["opener"]["logged"][0].startswith("2.0 "))
         self.assertTrue(self.ask(link=f"https://www.warcraftlogs.com/reports/{CODE}#fight=3", api=self.api())["data"]["cached"])
+
+    def test_a_report_without_its_casts_still_answers(self):
+        out = self.ask(link=CODE, fight="3", api=self.api(*self.report_answers()[:3], self.cast_answer(nextPageTimestamp=90000)))
+        self.assertEqual((out["data"]["logged"]["dps"], "casts" in out["data"]), (20.0, False))
+        self.assertIn("do not fit one page", " ".join(out["notes"]))
 
     def test_report_format(self):
         out = self.ask(link=CODE, fight="3", api=self.api(*self.report_answers(talentTree=[{"id": 1}])))

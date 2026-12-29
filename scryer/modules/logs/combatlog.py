@@ -203,6 +203,37 @@ def at_pull(path: Path, start: int, end: int, guid: str, before: float) -> AtPul
     return out
 
 
+@dataclass(frozen=True)
+class Cast:
+    at_s: float                             # from the pull; before it negative
+    spell: int
+    name: str
+
+
+def casts(path: Path, start: int, end: int, guid: str, before: float) -> list[Cast]:
+    """The spells the player `guid` finished casting between two byte offsets, and
+    up to `before` seconds before the first, in order. A log also holds casts the
+    game makes by itself, such as a trinket's proc."""
+    found: list[tuple[datetime, int, str]] = []
+    pull: datetime | None = None
+    me = b"SPELL_CAST_SUCCESS," + guid.encode() + b","
+    with Path(path).open("rb") as fh:
+        at = 0
+        for line in fh:
+            here, at = at, at + len(line)
+            if here >= end or not line.endswith(b"\n"):
+                break
+            if pull is None and here >= start:
+                pull = when(line)
+            if line.startswith(me, line.find(b"  ") + 2):
+                time, f = split(line)
+                found.append((time, int(f[9]), f[10]))
+    if pull is None:
+        return []
+    timed = (Cast(round((time - pull).total_seconds(), 2), spell, name) for time, spell, name in found)
+    return [c for c in timed if c.at_s >= -before]
+
+
 def _layout(fields: list[str]) -> tuple[int, bool]:
     """A COMBAT_LOG_VERSION line's version and whether advanced logging is on."""
     h = dict(zip(fields[::2], fields[1::2]))
