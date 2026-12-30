@@ -509,7 +509,7 @@ The rules this module keeps (section numbers are the terms'):
 | 4a | no general pass-through of the API for others to use |
 | 4b | the client ID, the secret and the sign-in stay in the Credential Manager and out of the repo |
 | 5c | another user's private report is refused, also when the signed-in account can read it |
-| 5d | copies are kept only as the [API documentation](https://www.archon.gg/wow/articles/help/api-documentation) ("Caching Responses") advises, in one store the user can delete; analysis, not mirrored tables; no in-game display; the source is always named |
+| 5d | copies are kept only as the [API documentation](https://www.archon.gg/wow/articles/help/api-documentation) ("Caching Responses") advises, in one store the user can delete; analysis, not mirrored tables: content is not shown substantially unchanged in a new place, such as an addon, an overlay or another site, while results worked out from it may be; the source is always named |
 | 5e | the API only, never pages of an RPGLogs site |
 | 8b | when API access ends, everything stored from it is deleted |
 

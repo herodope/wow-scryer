@@ -107,5 +107,7 @@ Limits:
   command they run. Other people's private reports are refused; do not look for
   a way around it.
 - `logs_cache_purge` only when the user asks.
-- Never write an addon or overlay that shows Warcraft Logs data: its terms
-  forbid it.
+- An addon or overlay may use what was worked out from Warcraft Logs data, with
+  the source named; it may not show their tables or rankings substantially
+  unchanged (terms, 5d). Sims, best-in-slot lists and the user's own combat logs
+  are not Warcraft Logs data: these terms do not limit them.
